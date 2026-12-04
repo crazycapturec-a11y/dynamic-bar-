@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,20 +41,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.liquidglass.suite.HomeActivity
 import com.liquidglass.suite.dynamicbar.DynamicIsland
 import com.liquidglass.suite.dynamicbar.IslandActions
-import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandGeometry
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.dynamicbar.IslandService
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+import com.liquidglass.suite.HomeActivity
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
+import com.liquidglass.suite.lockscreen.LockPrefs
+import com.liquidglass.suite.lockscreen.LockTrigger
 
 @Composable
 fun LiquidGlassApp() {
@@ -68,8 +69,14 @@ fun LiquidGlassApp() {
     val showNotices by IslandPrefs.notices.collectAsState()
     val showCharging by IslandPrefs.charging.collectAsState()
     val iconStyle by HomePrefs.iconStyle.collectAsState()
+    val autoAnchor by IslandPrefs.autoAnchor.collectAsState()
+    val lockEnabled by LockPrefs.enabled.collectAsState()
+    val lockDepth by LockPrefs.depth.collectAsState()
 
-    LaunchedEffect(Unit) { HomePrefs.init(context) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        HomePrefs.init(context)
+        LockPrefs.init(context)
+    }
 
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var canNotify by remember { mutableStateOf(listenerEnabled(context)) }
@@ -150,7 +157,7 @@ fun LiquidGlassApp() {
                     letterSpacing = 2.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("v1.2", color = Glass.TextDim, fontSize = 11.sp)
+                Text("v1.3", color = Glass.TextDim, fontSize = 11.sp)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -164,7 +171,7 @@ fun LiquidGlassApp() {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "A real island over your status bar: music, calls, charging and notifications from the system, not demos.",
+                text = "A real island over your status bar \u2014 music, calls, charging and notifications from the system, not demos.",
                 color = Glass.TextDim,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
@@ -215,7 +222,7 @@ fun LiquidGlassApp() {
                             text = when {
                                 !canOverlay -> "Needs the \"display over other apps\" permission."
                                 running -> "Running. Tap the pill anywhere to open it."
-                                else -> "Permission granted — switch it on."
+                                else -> "Permission granted \u2014 switch it on."
                             },
                             color = Glass.TextDim,
                             fontSize = 11.sp,
@@ -308,11 +315,18 @@ fun LiquidGlassApp() {
                 SectionLabel("FIT")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Line the pill up with your camera hole.",
+                    text = "The pill snaps to your camera hole by itself. Use these sliders if you want to nudge it.",
                     color = Glass.TextDim,
                     fontSize = 11.5.sp,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
+                SourceRow(
+                    title = "Snap to camera cutout",
+                    subtitle = if (autoAnchor) "Cutout detected on this phone" else "Using the sliders below",
+                    enabled = autoAnchor,
+                    onEnabledChange = { IslandPrefs.setAutoAnchor(it) },
+                )
+                Spacer(Modifier.height(6.dp))
                 LiquidSlider(
                     value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
                     onValueChange = {
@@ -354,7 +368,7 @@ fun LiquidGlassApp() {
                 SectionLabel("HOME SCREEN")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "iOS-style launcher with a 4×6 grid, dock, folders, app library and search.",
+                    text = "iOS-style launcher with a 4\u00D76 grid, dock, folders, app library and search.",
                     color = Glass.TextDim,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
@@ -396,9 +410,45 @@ fun LiquidGlassApp() {
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("LOCK SCREEN")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "An iOS-style clock, widgets and notifications painted over your lock screen. The clock slips behind the person in your wallpaper. Swipe up and your normal PIN / fingerprint screen is right there.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                SourceRow(
+                    title = "Show over lock screen",
+                    subtitle = if (lockEnabled) {
+                        "Runs with the island service and needs overlay access"
+                    } else {
+                        "Off \u2014 your normal lock screen is unchanged"
+                    },
+                    enabled = lockEnabled,
+                    onEnabledChange = { LockPrefs.setEnabled(it) },
+                )
+                SourceRow(
+                    title = "Clock behind wallpaper subject",
+                    subtitle = "Finds the person in your wallpaper and lifts them in front of the clock",
+                    enabled = lockDepth,
+                    onEnabledChange = { LockPrefs.setDepth(it) },
+                )
+                Spacer(Modifier.height(12.dp))
+                GlassButton(
+                    "Preview lock screen",
+                    onClick = { LockTrigger.show(context, preview = true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    primary = false,
+                )
+            }
+
             Spacer(Modifier.height(20.dp))
             Text(
-                text = "Android 8+ · no root · everything stays on device",
+                text = "Android 8+ \u00B7 no root \u00B7 everything stays on device",
                 color = Glass.TextDim,
                 fontSize = 10.5.sp,
                 textAlign = TextAlign.Center,
@@ -435,22 +485,22 @@ private fun SourceRow(
 private fun listenerEnabled(context: android.content.Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-private fun hint(content: IslandContent): String = when (content) {
-    IslandContent.Idle ->
-        "Nothing live right now — this is the resting pill that sits on your camera."
+private fun hint(content: com.liquidglass.suite.dynamicbar.IslandContent): String = when (content) {
+    com.liquidglass.suite.dynamicbar.IslandContent.Idle ->
+        "Nothing live right now \u2014 this is the resting pill that sits on your camera."
 
-    is IslandContent.Music ->
+    is com.liquidglass.suite.dynamicbar.IslandContent.Music ->
         "Playing from your media session. Tap to open the player card."
 
-    is IslandContent.Call ->
+    is com.liquidglass.suite.dynamicbar.IslandContent.Call ->
         "A call is ringing or active."
 
-    is IslandContent.Charging ->
+    is com.liquidglass.suite.dynamicbar.IslandContent.Charging ->
         "Charger plugged in."
 
-    is IslandContent.Timer ->
+    is com.liquidglass.suite.dynamicbar.IslandContent.Timer ->
         "Timer running. Tap for the countdown."
 
-    is IslandContent.Notice ->
+    is com.liquidglass.suite.dynamicbar.IslandContent.Notice ->
         "A notification just arrived."
 }
