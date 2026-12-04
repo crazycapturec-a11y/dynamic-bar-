@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
@@ -40,6 +41,7 @@ import com.liquidglass.suite.MainActivity
 import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.ui.LiquidGlassTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -62,6 +65,7 @@ class IslandService : Service() {
     private var overlayOwner: OverlayOwner? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
+    private var anchor: IslandAnchor? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,11 +80,21 @@ class IslandService : Service() {
         PhoneWatcher.start(this)
         attachOverlay()
 
+        LockTrigger.start(this)
+
         val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = coroutineScope
         coroutineScope.launch {
-            IslandPrefs.geometry.collect { applyOffset(it) }
+            combine(IslandPrefs.geometry, IslandPrefs.autoAnchor) { geometry, _ -> geometry }
+                .collect { applyGeometry(it) }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Rotation moves the camera hole; re-read it and re-anchor the pill.
+        anchor = CutoutAnchor.find(this)
+        applyGeometry(IslandPrefs.geometry.value)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -88,6 +102,7 @@ class IslandService : Service() {
     override fun onDestroy() {
         scope?.cancel()
         scope = null
+        LockTrigger.stop(this)
         BatteryWatcher.stop(this)
         detachOverlay()
         runningFlag.value = false
@@ -102,6 +117,10 @@ class IslandService : Service() {
 
         val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = manager
+
+        // Find the real camera hole instead of assuming a status bar height.
+        val cutout = CutoutAnchor.find(this)
+        anchor = cutout
 
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner
@@ -132,7 +151,8 @@ class IslandService : Service() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
 
-            y = restingY(IslandPrefs.geometry.value.offsetY)
+            x = anchorOffsetX(cutout)
+            y = restingY(IslandPrefs.geometry.value.offsetY, cutout)
         }
 
         val added = runCatching { manager.addView(view, layout) }.isSuccess
@@ -156,26 +176,44 @@ class IslandService : Service() {
         windowManager = null
     }
 
-    private fun applyOffset(geometry: IslandGeometry) {
+    private fun applyGeometry(geometry: IslandGeometry) {
         val layout = params ?: return
         val manager = windowManager ?: return
-        val y = restingY(geometry.offsetY)
-        if (layout.y == y) return
+        val current = anchor ?: CutoutAnchor.find(this).also { anchor = it }
+        val x = anchorOffsetX(current, geometry)
+        val y = restingY(geometry.offsetY, current)
+        if (layout.x == x && layout.y == y) return
+        layout.x = x
         layout.y = y
         runCatching { manager.updateViewLayout(composeView, layout) }
     }
 
-    /** Centre the 38dp pill inside the status / cutout band. */
-    private fun restingY(offset: Int): Int {
-        val islandHeight = dp(38)
-        val centred = (statusBarHeightPx() - islandHeight) / 2
-        return (centred + offset).coerceAtLeast(0)
+    /**
+     * Horizontal shift of the full-width overlay window so the pill lands on
+     * the camera hole. Zero when the phone has no cutout or the user turned
+     * auto-fit off.
+     */
+    private fun anchorOffsetX(
+        anchor: IslandAnchor,
+        geometry: IslandGeometry = IslandPrefs.geometry.value,
+    ): Int {
+        if (!IslandPrefs.autoAnchor.value) return 0
+        val cutout = anchor.cutout ?: return 0
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val half = screenWidth / 2f
+        val restingWidth = 104f * geometry.widthScale * resources.displayMetrics.density
+        val limit = (half - restingWidth / 2f - dp(6)).coerceAtLeast(0f)
+        return (cutout.centerX() - half).coerceIn(-limit, limit).toInt()
     }
 
-    private fun statusBarHeightPx(): Int {
-        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) resources.getDimensionPixelSize(id) else dp(28)
+    /** Centre the 38dp pill on the camera hole, or in the status band when there is none. */
+    private fun restingY(offset: Int, anchor: IslandAnchor): Int {
+        val islandHeight = dp(38)
+        val bandCentre = if (IslandPrefs.autoAnchor.value) anchor.centerY else statusBarHeightPx() / 2
+        return (bandCentre - islandHeight / 2 + offset).coerceAtLeast(0)
     }
+
+    private fun statusBarHeightPx(): Int = CutoutAnchor.statusBarHeight(this)
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 

@@ -82,6 +82,13 @@ object AppRepository {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         runCatching { context.startActivity(intent) }
     }
+
+    /** Opens an app by package name, used when a notification has no tap action. */
+    fun launchPackage(context: Context, packageName: String) {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent != null) runCatching { context.startActivity(intent) }
+    }
 }
 
 /** Folders and dock, persisted as JSON. Nothing leaves the device. */
