@@ -1,54 +1,62 @@
 # Island (Liquid Glass Suite)
 
-A native Android app (Kotlin + Jetpack Compose) that puts an iPhone-style
-Dynamic Island on any phone with a punch-hole or notch.
-
-**v1.1 rebuild:** the island is no longer a demo. It is a pure-black capsule
-that sits on the camera band and shows what the system is actually doing —
-media, calls, charging, notifications — with a spring morph when you tap it.
+A native Android app (Kotlin + Jetpack Compose) that gives any phone the iPhone
+treatment: a Dynamic Island overlay and an iOS-style home screen.
 
 ## Download
 
-Releases → [`v1.1`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest)
+Releases → [`latest`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest)
 → `LiquidGlass.apk`. Every push to `main` rebuilds it.
 
-## Setup
+## What is in v1.2
 
-1. Install the APK (allow "install unknown apps" when asked).
-2. Open **Island** and switch on **Show over other apps** → allow the overlay.
-3. Optional but needed for music and notifications: **Notification access**.
-4. Optional for calls: **Phone access** (READ_PHONE_STATE, ANSWER_PHONE_CALLS).
-5. Use the **Fit** sliders to line the pill up with your camera hole.
+### Dynamic island
 
-Tap the pill to open it, tap again or swipe up to close it.
+- Pure black capsule that sits in the camera / status band, spring morph on tap.
+- Real sources: `MediaSession` playback (artwork, title, progress, play/pause/skip),
+  calls, charging, notification previews, built-in timer.
+- Priority order: call → playing music → charging → timer → notice.
 
-## What is live
+### iOS-style home screen
 
-| Source | Behaviour |
+Set **Island** as your default home app (the app offers it, or Settings → Home
+screen → Set as default).
+
+- Paged 4×6 grid with page dots, drawn over your real wallpaper.
+- Glass dock with four apps — long-press any app to add or remove it.
+- Folders: long-press → “New folder with this app”, then move more apps in.
+- **App Library** on the last page, grouped A–Z.
+- **Search** pill above the dock for instant app search.
+- Icon styles: **Glass**, **Original** or **Tinted** (Settings → Home screen).
+- Long-press menu: Open, dock toggle, new folder, move to folder, App info.
+
+## Permissions
+
+| Permission | Used for |
 | --- | --- |
-| Music | Artwork, title, artist, live progress and working play / pause / next / previous through the active `MediaSession` |
-| Calls | Ringing and active calls, with answer / decline when `ANSWER_PHONE_CALLS` is granted, dialer otherwise |
-| Charging | Card with the real battery percentage when you plug in |
-| Notifications | Every notification previews in the island, tap to open the app |
-| Timer | Built-in timer with a live countdown |
+| Display over other apps | The island overlay |
+| Notification access | Music metadata and notification previews |
+| Phone state / answer calls | Call card and answer / decline |
+| Default home app | Only if you choose the iOS home screen |
 
 ## How it works
 
 | Path | What it does |
 | --- | --- |
-| `dynamicbar/IslandService.kt` | Overlay window (`TYPE_APPLICATION_OVERLAY`) positioned in the cutout band, plus the foreground service |
-| `dynamicbar/IslandUi.kt` | The island itself: pure black capsule, spring sizing, per-content layouts, swipe gestures |
-| `dynamicbar/IslandContent.kt` | Priority-ordered live content model (call > playing music > charging > timer > notice) |
-| `dynamicbar/sources/NotificationRelay.kt` | `NotificationListenerService` that reads media sessions and notification previews |
-| `dynamicbar/sources/PhoneWatcher.kt` | Telephony call state |
-| `dynamicbar/sources/BatteryWatcher.kt` | Charger events |
-| `ui/Settings.kt` | Permission flow, source toggles and the fit sliders |
+| `HomeActivity.kt` | HOME intent filter; the launcher entry point |
+| `launcher/HomeScreen.kt` | Pager, 4×6 grid, dock, library, search, menus |
+| `launcher/HomeModel.kt` | Installed apps, folders, dock and icon style persistence |
+| `launcher/Icons.kt` | Squircle icons with glass / original / tinted treatments |
+| `dynamicbar/IslandService.kt` | Overlay window in the cutout band |
+| `dynamicbar/IslandUi.kt` | Island rendering, gestures and layouts |
+| `dynamicbar/sources/*` | Media, notification, call and battery sources |
+| `ui/Settings.kt` | Permissions, sources, fit sliders, home screen setup |
 
 ## What a third-party app cannot do
 
-Replacing the real lock screen, and replacing the real system status bar over
-other apps, need root or OEM privileges. Owl Island and similar apps simulate
-those inside their own screens; this app does not claim otherwise.
+Replacing the real lock screen, or the real system status bar over other apps,
+needs root or OEM privileges. Owl Island and similar apps simulate those inside
+their own screens; this app does not claim otherwise.
 
 ## Build
 
@@ -57,7 +65,6 @@ Requires JDK 17 and Android SDK 35.
 ```bash
 gradle wrapper            # once — regenerates ./gradlew (Gradle 8.9)
 ./gradlew assembleDebug
-# APK → app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Android 8.0 (API 26) or newer.
