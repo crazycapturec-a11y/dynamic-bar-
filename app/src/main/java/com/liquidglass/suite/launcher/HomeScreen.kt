@@ -4,6 +4,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -36,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,14 +63,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.liquidglass.suite.ui.ControlCenter
 import com.liquidglass.suite.ui.IosStatusBar
 
 private val DockShape = RoundedCornerShape(34.dp)
 private val Dim = Color(0xFFC7CCD6)
+
+/** Which of the two iOS panels is pulled down, if any. */
+private enum class HomePanel { None, Notification, Control }
 
 @Composable
 fun HomeScreen(onOpenSettings: () -> Unit) {
@@ -81,7 +93,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val style by HomePrefs.iconStyle.collectAsState()
 
     var searching by remember { mutableStateOf(false) }
-    var shade by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(HomePanel.None) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var openFolder by remember { mutableStateOf<Folder?>(null) }
     var defaultHome by remember { mutableStateOf(isDefaultHome(context)) }
@@ -104,14 +116,23 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            // Pull down anywhere for the notification centre. The app library's
-            // own list consumes its scrolls first, so this only sees empty space.
+            // Pull down for a panel. The right corner is Control Centre, the rest
+            // of the screen is Notification Centre, the way iOS splits it.
             .pointerInput(Unit) {
                 var pulled = 0f
+                var fromRight = false
                 detectVerticalDragGestures(
-                    onDragStart = { pulled = 0f },
+                    onDragStart = { offset ->
+                        pulled = 0f
+                        fromRight = offset.x > size.width * 0.62f
+                    },
                     onVerticalDrag = { _, delta -> pulled += delta },
-                    onDragEnd = { if (pulled > 140f) shade = true },
+                    onDragEnd = {
+                        if (pulled > 130f) {
+                            panel = if (fromRight) HomePanel.Control else HomePanel.Notification
+                        }
+                        pulled = 0f
+                    },
                 )
             }
     ) {
@@ -212,8 +233,21 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             )
         }
 
-        if (shade) {
-            NotificationShade(onDismiss = { shade = false })
+        Box(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = panel == HomePanel.Notification,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            ) {
+                NotificationCentre(onDismiss = { panel = HomePanel.None })
+            }
+            AnimatedVisibility(
+                visible = panel == HomePanel.Control,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            ) {
+                ControlCenter(onDismiss = { panel = HomePanel.None })
+            }
         }
 
         val folder = openFolder
@@ -590,7 +624,7 @@ private fun SearchOverlay(
                 .background(Color.Black.copy(alpha = 0.62f))
                 .padding(16.dp)
         ) {
-            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(
                     Modifier
                         .fillMaxWidth()

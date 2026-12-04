@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.3 > /dev/null 2>&1 || \
-            gh release create v1.3 --title "Island v1.3" \
-              --notes "iOS-style lock screen with a clock that slips behind the person in your wallpaper, widgets and real notifications. The island now snaps to the detected camera cutout, and the home screen has an iOS status bar and pull-down notification centre."
-          gh release upload v1.3 LiquidGlass.apk --clobber
+          gh release view v1.4 > /dev/null 2>&1 || \
+            gh release create v1.4 --title "Island v1.4" \
+              --notes "Control Centre and Notification Centre as separate panels: swipe down from the top-right corner for Control Centre (brightness, volume, Wi-Fi, Bluetooth, silence, torch, camera, timer, player) and from anywhere else for Notification Centre with the big clock. Plus StandBy: a full-screen clock and widget column that takes over while charging on a locked phone."
+          gh release upload v1.4 LiquidGlass.apk --clobber

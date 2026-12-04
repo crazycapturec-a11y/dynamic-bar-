@@ -57,6 +57,8 @@ import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
 import com.liquidglass.suite.lockscreen.LockPrefs
 import com.liquidglass.suite.lockscreen.LockTrigger
+import com.liquidglass.suite.standby.StandByPrefs
+import com.liquidglass.suite.standby.StandByTrigger
 
 @Composable
 fun LiquidGlassApp() {
@@ -72,10 +74,12 @@ fun LiquidGlassApp() {
     val autoAnchor by IslandPrefs.autoAnchor.collectAsState()
     val lockEnabled by LockPrefs.enabled.collectAsState()
     val lockDepth by LockPrefs.depth.collectAsState()
+    val standby by StandByPrefs.enabled.collectAsState()
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         HomePrefs.init(context)
         LockPrefs.init(context)
+        StandByPrefs.init(context)
     }
 
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -157,7 +161,7 @@ fun LiquidGlassApp() {
                     letterSpacing = 2.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("v1.3", color = Glass.TextDim, fontSize = 11.sp)
+                Text("v1.4", color = Glass.TextDim, fontSize = 11.sp)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -441,6 +445,48 @@ fun LiquidGlassApp() {
                 GlassButton(
                     "Preview lock screen",
                     onClick = { LockTrigger.show(context, preview = true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    primary = false,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("PANELS")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Swipe down from the right side of the home screen for Control Centre: brightness, volume, Wi-Fi, Bluetooth, silence, torch, camera, a 5-minute timer and your player. Swipe down anywhere else for Notification Centre with the clock and the real notifications.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("STANDY")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Plug the phone in while it is locked and the screen becomes a big clock with battery, alarm and now-playing widgets. Pull the cable or tap the screen to leave. It needs overlay access to open over the lock screen.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                SourceRow(
+                    title = "Show while charging",
+                    subtitle = if (standby) {
+                        "Opens over the lock screen when the cable goes in"
+                    } else {
+                        "Off \u2014 charging leaves the screen alone"
+                    },
+                    enabled = standby,
+                    onEnabledChange = { StandByPrefs.setEnabled(it) },
+                )
+                Spacer(Modifier.height(12.dp))
+                GlassButton(
+                    "Preview StandBy",
+                    onClick = { StandByTrigger.show(context, preview = true) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = false,
                 )
