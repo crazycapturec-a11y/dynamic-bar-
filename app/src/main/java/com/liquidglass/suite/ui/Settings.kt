@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,13 +45,17 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.liquidglass.suite.HomeActivity
 import com.liquidglass.suite.dynamicbar.DynamicIsland
 import com.liquidglass.suite.dynamicbar.IslandActions
+import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandGeometry
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.dynamicbar.IslandService
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+import com.liquidglass.suite.launcher.HomePrefs
+import com.liquidglass.suite.launcher.IconStyle
 
 @Composable
 fun LiquidGlassApp() {
@@ -62,6 +67,9 @@ fun LiquidGlassApp() {
     val showCalls by IslandPrefs.calls.collectAsState()
     val showNotices by IslandPrefs.notices.collectAsState()
     val showCharging by IslandPrefs.charging.collectAsState()
+    val iconStyle by HomePrefs.iconStyle.collectAsState()
+
+    LaunchedEffect(Unit) { HomePrefs.init(context) }
 
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var canNotify by remember { mutableStateOf(listenerEnabled(context)) }
@@ -142,7 +150,7 @@ fun LiquidGlassApp() {
                     letterSpacing = 2.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("v1.1", color = Glass.TextDim, fontSize = 11.sp)
+                Text("v1.2", color = Glass.TextDim, fontSize = 11.sp)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -341,6 +349,53 @@ fun LiquidGlassApp() {
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("HOME SCREEN")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "iOS-style launcher with a 4×6 grid, dock, folders, app library and search.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(
+                        "Open home",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(context, HomeActivity::class.java))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        primary = false,
+                    )
+                    GlassButton(
+                        "Set as default",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        primary = false,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Icon style", color = Glass.TextDim, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconStyle.entries.forEach { candidate ->
+                        GlassChip(
+                            text = candidate.name,
+                            selected = iconStyle == candidate,
+                            onClick = { HomePrefs.setIconStyle(candidate) },
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(20.dp))
             Text(
                 text = "Android 8+ · no root · everything stays on device",
@@ -380,22 +435,22 @@ private fun SourceRow(
 private fun listenerEnabled(context: android.content.Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-private fun hint(content: com.liquidglass.suite.dynamicbar.IslandContent): String = when (content) {
-    com.liquidglass.suite.dynamicbar.IslandContent.Idle ->
+private fun hint(content: IslandContent): String = when (content) {
+    IslandContent.Idle ->
         "Nothing live right now — this is the resting pill that sits on your camera."
 
-    is com.liquidglass.suite.dynamicbar.IslandContent.Music ->
+    is IslandContent.Music ->
         "Playing from your media session. Tap to open the player card."
 
-    is com.liquidglass.suite.dynamicbar.IslandContent.Call ->
+    is IslandContent.Call ->
         "A call is ringing or active."
 
-    is com.liquidglass.suite.dynamicbar.IslandContent.Charging ->
+    is IslandContent.Charging ->
         "Charger plugged in."
 
-    is com.liquidglass.suite.dynamicbar.IslandContent.Timer ->
+    is IslandContent.Timer ->
         "Timer running. Tap for the countdown."
 
-    is com.liquidglass.suite.dynamicbar.IslandContent.Notice ->
+    is IslandContent.Notice ->
         "A notification just arrived."
 }
