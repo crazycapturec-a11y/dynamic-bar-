@@ -19,7 +19,9 @@ import com.liquidglass.suite.dynamicbar.IslandPrefs
 
 /**
  * Feeds the island with real system events: whatever media session is playing
- * and incoming notifications. Needs notification access.
+ * (Spotify, YouTube Music, podcasts...) and incoming notifications.
+ *
+ * Needs notification access, which the user grants in system settings.
  */
 class NotificationRelay : NotificationListenerService() {
 
@@ -39,7 +41,6 @@ class NotificationRelay : NotificationListenerService() {
         override fun run() {
             if (controller == null) {
                 attachBestSession()
-                publish()
             } else {
                 publish()
             }
@@ -53,6 +54,7 @@ class NotificationRelay : NotificationListenerService() {
         instance = this
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+        refreshActive()
     }
 
     override fun onListenerDisconnected() {
@@ -63,6 +65,7 @@ class NotificationRelay : NotificationListenerService() {
         controller = null
         MediaActions.controller = null
         IslandController.setMedia(null)
+        NoticeStore.publish(emptyList())
     }
 
     override fun onDestroy() {
@@ -75,6 +78,7 @@ class NotificationRelay : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         if (posted.packageName == packageName) return
+        refreshActive()
 
         if (posted.notification.category == Notification.CATEGORY_TRANSPORT) {
             attachBestSession()
@@ -86,7 +90,6 @@ class NotificationRelay : NotificationListenerService() {
         val notification = posted.notification
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (notification.category == Notification.CATEGORY_SERVICE) return
-        @Suppress("DEPRECATION")
         if (notification.priority <= Notification.PRIORITY_MIN) return
 
         val extras = notification.extras ?: return
@@ -115,11 +118,51 @@ class NotificationRelay : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        refreshActive()
         if (sbn == null) return
         val current = IslandController.content.value
         if (current is IslandContent.Notice && current.packageName == sbn.packageName) {
             IslandController.clearNotice()
         }
+    }
+
+    /** Copies the live notification shade into [NoticeStore] for the lock screen and home shade. */
+    private fun refreshActive() {
+        val posted = runCatching { activeNotifications?.toList() ?: emptyList() }
+            .getOrDefault(emptyList())
+
+        val items = posted.asSequence()
+            .filter { it.packageName != packageName }
+            .filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .sortedByDescending { it.postTime }
+            .take(12)
+            .mapNotNull { sbn ->
+                val extras = sbn.notification.extras ?: return@mapNotNull null
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)
+                    ?.toString()?.trim().orEmpty()
+                if (title.isEmpty()) return@mapNotNull null
+                val body = (extras.getCharSequence(Notification.EXTRA_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+                    ?.toString()?.trim().orEmpty()
+                val icon = runCatching {
+                    sbn.notification.smallIcon.loadDrawable(this)
+                        ?.toBitmap(width = 72, height = 72)
+                        ?.asImageBitmap()
+                }.getOrNull()
+                ActiveNotice(
+                    key = sbn.key,
+                    packageName = sbn.packageName,
+                    app = appLabel(sbn.packageName),
+                    title = title,
+                    body = body,
+                    postedAt = sbn.postTime,
+                    icon = icon,
+                    contentIntent = runCatching { sbn.notification.contentIntent }.getOrNull(),
+                )
+            }
+            .toList()
+
+        NoticeStore.publish(items)
     }
 
     private fun attachBestSession() {
@@ -184,5 +227,11 @@ class NotificationRelay : NotificationListenerService() {
         @Volatile
         var instance: NotificationRelay? = null
             private set
+
+        /** Clears every posted notification, like the system shade's "Clear all". */
+        fun clearAll() {
+            runCatching { instance?.cancelAllNotifications() }
+            NoticeStore.publish(emptyList())
+        }
     }
 }
