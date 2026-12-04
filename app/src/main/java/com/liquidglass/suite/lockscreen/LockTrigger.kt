@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.liquidglass.suite.standby.StandByActivity
 
 /**
  * Watches the screen going on. When the phone is locked we put the iOS-style
@@ -49,6 +50,8 @@ object LockTrigger {
         LockPrefs.init(context)
         if (!preview && !LockPrefs.enabled.value) return
         if (showing) return
+        // StandBy is already the lock screen while charging; do not cover it.
+        if (!preview && StandByActivity.visible) return
         // Starting an activity from the background needs the overlay grant,
         // which is also why the island asks for it.
         if (!preview && !Settings.canDrawOverlays(context)) return
