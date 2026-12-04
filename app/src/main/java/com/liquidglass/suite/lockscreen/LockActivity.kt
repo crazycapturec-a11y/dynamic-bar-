@@ -1,0 +1,98 @@
+package com.liquidglass.suite.lockscreen
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.liquidglass.suite.ui.LiquidGlassTheme
+import androidx.core.content.ContextCompat
+
+/**
+ * The iOS-style lock screen. It is an activity shown over the system keyguard
+ * (`showWhenLocked`), so the real lock screen and its security stay in place —
+ * we only paint the clock, widgets and notifications on top. It dismisses with
+ * a swipe up, Back, or after half a minute, and whenever the phone is unlocked.
+ */
+class LockActivity : ComponentActivity() {
+
+    private var unlockWatcher: BroadcastReceiver? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        LockPrefs.init(this)
+
+        val preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (!preview && keyguard?.isKeyguardLocked != true) {
+            finish()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+
+        enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        LockTrigger.showing = true
+        watchUnlock()
+
+        setContent {
+            LiquidGlassTheme {
+                LockScreenHost(onClose = { finish() })
+            }
+        }
+    }
+
+    /** If the phone is unlocked some other way (fingerprint, smart lock), step aside. */
+    private fun watchUnlock() {
+        val watcher = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_USER_PRESENT) finish()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        runCatching {
+            ContextCompat.registerReceiver(this, watcher, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.onSuccess { unlockWatcher = watcher }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    override fun onDestroy() {
+        unlockWatcher?.let { runCatching { unregisterReceiver(it) } }
+        unlockWatcher = null
+        LockTrigger.showing = false
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_PREVIEW = "preview"
+    }
+}

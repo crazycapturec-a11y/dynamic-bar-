@@ -1,0 +1,108 @@
+package com.liquidglass.suite.lockscreen
+
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import java.util.concurrent.TimeUnit
+
+/**
+ * Splits the user's wallpaper into two layers: the photo, and the person (or
+ * object) ML Kit finds in it. Drawing the clock between the two is what makes
+ * the clock slip behind the subject on the lock screen, like the iOS depth
+ * effect. The model runs on-device; nothing is uploaded.
+ */
+object WallpaperDepth {
+
+    data class Layers(
+        val background: ImageBitmap,
+        /** The subject cut out of the photo, or null when there is nobody. */
+        val foreground: ImageBitmap?,
+    )
+
+    private var cacheKey: String? = null
+    private var cache: Layers? = null
+
+    /** Blocking; call from a background dispatcher. */
+    fun load(context: Context, depth: Boolean): Layers? {
+        val key = cacheKey(context, depth)
+        cache?.let { if (cacheKey == key) return it }
+
+        val source = wallpaper(context) ?: return null
+        val scaled = downscale(source, MAX_EDGE)
+        val foreground = if (depth) runCatching { cutSubject(scaled) }.getOrNull() else null
+        val layers = Layers(scaled.asImageBitmap(), foreground?.asImageBitmap())
+        cache = layers
+        cacheKey = key
+        return layers
+    }
+
+    private fun cacheKey(context: Context, depth: Boolean): String = runCatching {
+        val manager = WallpaperManager.getInstance(context)
+        "${manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)}-$depth"
+    }.getOrDefault("$depth")
+
+    private fun wallpaper(context: Context): Bitmap? = runCatching {
+        val manager = WallpaperManager.getInstance(context)
+        val drawable = manager.drawable ?: return@runCatching null
+        (drawable as? BitmapDrawable)?.bitmap ?: drawable.toBitmap()
+    }.getOrNull()
+
+    private fun downscale(source: Bitmap, maxEdge: Int): Bitmap {
+        val longest = maxOf(source.width, source.height)
+        if (longest <= maxEdge) return source
+        val ratio = maxEdge.toFloat() / longest
+        val width = (source.width * ratio).toInt().coerceAtLeast(1)
+        val height = (source.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, width, height, true)
+    }
+
+    /** Returns the subject with everything else transparent, or null if none. */
+    private fun cutSubject(bitmap: Bitmap): Bitmap? {
+        val options = SubjectSegmenterOptions.Builder()
+            .enableForegroundBitmap()
+            .build()
+        val segmenter = SubjectSegmentation.getClient(options)
+        try {
+            val result = Tasks.await(
+                segmenter.process(InputImage.fromBitmap(bitmap, 0)),
+                20,
+                TimeUnit.SECONDS,
+            )
+            val foreground = result.foregroundBitmap ?: return null
+            val cut = if (foreground.width != bitmap.width || foreground.height != bitmap.height) {
+                Bitmap.createScaledBitmap(foreground, bitmap.width, bitmap.height, true)
+            } else {
+                foreground
+            }
+            return if (hasSubject(cut)) cut else null
+        } finally {
+            runCatching { segmenter.close() }
+        }
+    }
+
+    private fun hasSubject(bitmap: Bitmap): Boolean {
+        val step = 8
+        val row = IntArray(bitmap.width)
+        var y = 0
+        while (y < bitmap.height) {
+            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            var x = 0
+            while (x < row.size) {
+                if (row[x] ushr 24 > 24) return true
+                x += step
+            }
+            y += step
+        }
+        return false
+    }
+
+    private const val MAX_EDGE = 900
+}
