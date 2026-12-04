@@ -1,26 +1,58 @@
-# Liquid Glass Suite
+# Island (Liquid Glass Suite)
 
-A native Android app (Kotlin + Jetpack Compose) that adds two things stock Android does not have:
+A native Android app (Kotlin + Jetpack Compose) that puts an iPhone-style
+Dynamic Island on any phone with a punch-hole or notch.
 
-1. **Dynamic bar** — a Dynamic Island style pill that floats above every app in a system overlay.
-2. **Liquid glass** — a hand-built glass material (translucent fill, refracting rim, specular highlight, ambient shadow) used across the UI.
+**v1.1 rebuild:** the island is no longer a demo. It is a pure-black capsule
+that sits on the camera band and shows what the system is actually doing —
+media, calls, charging, notifications — with a spring morph when you tap it.
 
-## Download the APK
+## Download
 
-Open **Releases** → [`v1.0`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest) → download `LiquidGlass.apk`.
+Releases → [`v1.1`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest)
+→ `LiquidGlass.apk`. Every push to `main` rebuilds it.
 
-1. Open the APK on the phone and allow "install unknown apps" when asked.
-2. Launch **Liquid Glass**.
-3. Tap **Grant overlay permission** → enable "Display over other apps".
-4. Tap **Launch dynamic bar**.
+## Setup
 
-The pill appears under the camera cutout. Tap it to expand, tap again to collapse. The state chips (Idle / Music / Timer / Call / Charge) switch what it shows — the overlay updates live.
+1. Install the APK (allow "install unknown apps" when asked).
+2. Open **Island** and switch on **Show over other apps** → allow the overlay.
+3. Optional but needed for music and notifications: **Notification access**.
+4. Optional for calls: **Phone access** (READ_PHONE_STATE, ANSWER_PHONE_CALLS).
+5. Use the **Fit** sliders to line the pill up with your camera hole.
 
-Every push to `main` rebuilds the APK with GitHub Actions and re-attaches it to the `v1.0` release, so the download link always points at the newest build. You can also grab it per-run from the **Actions** tab (`LiquidGlass-apk` artifact).
+Tap the pill to open it, tap again or swipe up to close it.
 
-## Build from source
+## What is live
 
-Requires JDK 17 and Android SDK 35 (`compileSdk` / `targetSdk` are 35, `minSdk` is 26).
+| Source | Behaviour |
+| --- | --- |
+| Music | Artwork, title, artist, live progress and working play / pause / next / previous through the active `MediaSession` |
+| Calls | Ringing and active calls, with answer / decline when `ANSWER_PHONE_CALLS` is granted, dialer otherwise |
+| Charging | Card with the real battery percentage when you plug in |
+| Notifications | Every notification previews in the island, tap to open the app |
+| Timer | Built-in timer with a live countdown |
+
+## How it works
+
+| Path | What it does |
+| --- | --- |
+| `dynamicbar/IslandService.kt` | Overlay window (`TYPE_APPLICATION_OVERLAY`) positioned in the cutout band, plus the foreground service |
+| `dynamicbar/IslandUi.kt` | The island itself: pure black capsule, spring sizing, per-content layouts, swipe gestures |
+| `dynamicbar/IslandContent.kt` | Priority-ordered live content model (call > playing music > charging > timer > notice) |
+| `dynamicbar/sources/NotificationRelay.kt` | `NotificationListenerService` that reads media sessions and notification previews |
+| `dynamicbar/sources/PhoneWatcher.kt` | Telephony call state |
+| `dynamicbar/sources/BatteryWatcher.kt` | Charger events |
+| `ui/Settings.kt` | Permission flow, source toggles and the fit sliders |
+
+## What a third-party app cannot do
+
+Replacing the real lock screen, and replacing the real system status bar over
+other apps, need root or OEM privileges. Owl Island and similar apps simulate
+those inside their own screens; this app does not claim otherwise.
+
+## Build
+
+Requires JDK 17 and Android SDK 35.
 
 ```bash
 gradle wrapper            # once — regenerates ./gradlew (Gradle 8.9)
@@ -28,17 +60,4 @@ gradle wrapper            # once — regenerates ./gradlew (Gradle 8.9)
 # APK → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The `gradle-wrapper.jar` is intentionally not committed; `gradle wrapper` recreates it.
-
-## How the pieces work
-
-| Path | What it does |
-| --- | --- |
-| `dynamicbar/DynamicBarService.kt` | Foreground service hosting a Compose overlay window (`TYPE_APPLICATION_OVERLAY`). On Android 12+ it enables `FLAG_BLUR_BEHIND`, so the pill really blurs whatever is behind it. |
-| `dynamicbar/DynamicIsland.kt` | Pill ↔ squircle spring animation, one layout per state: music, timer, call, charging, idle. |
-| `dynamicbar/BarState.kt` | Shared `StateFlow` so the control center and the overlay stay in sync. |
-| `ui/Glass.kt` | The liquid glass modifier, animated aurora backdrop, glass buttons, chips, switch and slider. |
-| `ui/ControlCenter.kt` | The in-app control center screen. |
-| `.github/workflows/build-apk.yml` | Builds the debug APK on every push and uploads it to the `v1.0` release. |
-
-Requirements: Android 8.0 (API 26) or newer. Window blur needs Android 12+; everything else works below that.
+Android 8.0 (API 26) or newer.

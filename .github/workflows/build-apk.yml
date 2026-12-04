@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.0 > /dev/null 2>&1 || \
-            gh release create v1.0 --title "Liquid Glass v1.0" \
-              --notes "Debug APK for the Liquid Glass Suite: floating dynamic bar + liquid glass UI."
-          gh release upload v1.0 LiquidGlass.apk --clobber
+          gh release view v1.1 > /dev/null 2>&1 || \
+            gh release create v1.1 --title "Island v1.1" \
+              --notes "Island rebuilt: pure black capsule on the camera band, real media sessions, calls, charging and notification previews."
+          gh release upload v1.1 LiquidGlass.apk --clobber
