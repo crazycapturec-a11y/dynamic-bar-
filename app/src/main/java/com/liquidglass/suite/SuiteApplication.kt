@@ -5,6 +5,7 @@ import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.LayoutStore
 import com.liquidglass.suite.lockscreen.LockPrefs
+import com.liquidglass.suite.standby.StandByPrefs
 
 /** Loads the saved settings before any activity or service needs them. */
 class SuiteApplication : Application() {
@@ -15,5 +16,6 @@ class SuiteApplication : Application() {
         HomePrefs.init(this)
         LayoutStore.init(this)
         LockPrefs.init(this)
+        StandByPrefs.init(this)
     }
 }
