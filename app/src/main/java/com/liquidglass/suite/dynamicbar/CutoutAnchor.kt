@@ -1,0 +1,77 @@
+package com.liquidglass.suite.dynamicbar
+
+import android.content.Context
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
+import android.view.WindowManager
+
+/**
+ * Where the island belongs on this particular phone: the centre of the camera
+ * hole and the band it lives in, in screen pixels.
+ *
+ * The old build used a fixed "status bar height" guess, which is why the pill
+ * ended up floating in the middle on phones with a tall cutout band. Every
+ * Android phone exposes its real cutout through [WindowManager] insets, so we
+ * ask for it instead of guessing.
+ */
+data class IslandAnchor(
+    /** Horizontal centre of the camera hole (or screen centre when there is none). */
+    val centerX: Int,
+    /** Vertical centre of the camera hole (or the middle of the status band). */
+    val centerY: Int,
+    /** The cutout rectangle, when the phone reports one. */
+    val cutout: Rect?,
+)
+
+object CutoutAnchor {
+
+    fun find(context: Context): IslandAnchor {
+        val (width, _) = screenSize(context)
+        val cutout = cutoutRect(context)
+        if (cutout != null && cutout.width() > 0 && cutout.height() > 0) {
+            return IslandAnchor(cutout.centerX(), cutout.centerY(), cutout)
+        }
+        return IslandAnchor(width / 2, statusBarHeight(context) / 2, null)
+    }
+
+    fun screenSize(context: Context): Pair<Int, Int> {
+        val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching { manager.currentWindowMetrics.bounds }.getOrNull()
+            if (bounds != null && bounds.width() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        }
+        val point = Point()
+        @Suppress("DEPRECATION")
+        manager.defaultDisplay.getRealSize(point)
+        return point.x to point.y
+    }
+
+    fun statusBarHeight(context: Context): Int {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val px = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        return if (px > 0) px else (28 * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun cutoutRect(context: Context): Rect? {
+        val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val rects = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.currentWindowMetrics.windowInsets.displayCutout?.boundingRects
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                manager.defaultDisplay.cutout?.boundingRects
+            } else {
+                null
+            }
+        }.getOrNull() ?: return null
+
+        // A notch reports a rect for every side; the camera hole itself is the
+        // narrowest one. Picking it keeps the island on the lens, not the notch.
+        return rects
+            .filter { it.width() > 0 && it.height() > 0 && it.top <= it.height() * 2 }
+            .minByOrNull { it.width() }
+    }
+}
