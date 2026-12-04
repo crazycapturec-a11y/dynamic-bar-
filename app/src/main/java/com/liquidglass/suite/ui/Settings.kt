@@ -1,0 +1,401 @@
+package com.liquidglass.suite.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.liquidglass.suite.dynamicbar.DynamicIsland
+import com.liquidglass.suite.dynamicbar.IslandActions
+import com.liquidglass.suite.dynamicbar.IslandController
+import com.liquidglass.suite.dynamicbar.IslandGeometry
+import com.liquidglass.suite.dynamicbar.IslandPrefs
+import com.liquidglass.suite.dynamicbar.IslandService
+import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+
+@Composable
+fun LiquidGlassApp() {
+    val context = LocalContext.current
+    val content by IslandController.content.collectAsState()
+    val running by IslandService.running.collectAsState()
+    val geometry by IslandPrefs.geometry.collectAsState()
+    val showMusic by IslandPrefs.music.collectAsState()
+    val showCalls by IslandPrefs.calls.collectAsState()
+    val showNotices by IslandPrefs.notices.collectAsState()
+    val showCharging by IslandPrefs.charging.collectAsState()
+
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var canNotify by remember { mutableStateOf(listenerEnabled(context)) }
+    var canPhone by remember { mutableStateOf(PhoneWatcher.hasPermission(context)) }
+    var canAnswer by remember { mutableStateOf(PhoneWatcher.canAnswer(context)) }
+
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { canOverlay = Settings.canDrawOverlays(context) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        canPhone = PhoneWatcher.hasPermission(context)
+        canAnswer = PhoneWatcher.canAnswer(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canOverlay = Settings.canDrawOverlays(context)
+                canNotify = listenerEnabled(context)
+                canPhone = PhoneWatcher.hasPermission(context)
+                canAnswer = PhoneWatcher.canAnswer(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun askOverlay() {
+        runCatching {
+            overlayLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            )
+        }
+    }
+
+    fun askListener() {
+        runCatching {
+            overlayLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+    }
+
+    fun askPhone() {
+        val wanted = mutableListOf<String>()
+        if (!canPhone) wanted += android.Manifest.permission.READ_PHONE_STATE
+        if (!canAnswer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wanted += android.Manifest.permission.ANSWER_PHONE_CALLS
+        }
+        if (wanted.isNotEmpty()) permissionLauncher.launch(wanted.toTypedArray())
+    }
+
+    Box(Modifier.fillMaxSize().background(Glass.Background)) {
+        LiquidBackground(Modifier.fillMaxSize())
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+        ) {
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Glass.Mint))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "ISLAND",
+                    color = Glass.Text.copy(alpha = 0.8f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Text("v1.1", color = Glass.TextDim, fontSize = 11.sp)
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "Live\nIsland",
+                color = Glass.Text,
+                fontSize = 38.sp,
+                lineHeight = 40.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.2).sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "A real island over your status bar: music, calls, charging and notifications from the system, not demos.",
+                color = Glass.TextDim,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+            )
+
+            Spacer(Modifier.height(20.dp))
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("PREVIEW")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (running) "live" else "inside this screen",
+                        color = Glass.TextDim,
+                        fontSize = 10.sp,
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DynamicIsland(
+                        content = content,
+                        widthScale = geometry.widthScale,
+                        onAction = { IslandActions.handle(context, it) },
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = hint(content),
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Show over other apps",
+                            color = Glass.Text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = when {
+                                !canOverlay -> "Needs the \"display over other apps\" permission."
+                                running -> "Running. Tap the pill anywhere to open it."
+                                else -> "Permission granted — switch it on."
+                            },
+                            color = Glass.TextDim,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    GlassSwitch(
+                        checked = running && canOverlay,
+                        onCheckedChange = { on ->
+                            if (on) {
+                                if (canOverlay) IslandService.start(context) else askOverlay()
+                            } else {
+                                IslandService.stop(context)
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                if (!canOverlay) {
+                    GlassButton("Allow overlay", onClick = { askOverlay() }, modifier = Modifier.fillMaxWidth())
+                } else if (running) {
+                    GlassButton(
+                        "Stop island",
+                        onClick = { IslandService.stop(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = false,
+                    )
+                } else {
+                    GlassButton(
+                        "Start island",
+                        onClick = { IslandService.start(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("SOURCES")
+                Spacer(Modifier.height(10.dp))
+                SourceRow(
+                    title = "Music",
+                    subtitle = if (canNotify) "Any player through the media session" else "Needs notification access",
+                    enabled = showMusic,
+                    onEnabledChange = { IslandPrefs.setMusic(it) },
+                )
+                SourceRow(
+                    title = "Calls",
+                    subtitle = if (canPhone) "Ringing and active calls" else "Needs phone permission",
+                    enabled = showCalls,
+                    onEnabledChange = { IslandPrefs.setCalls(it) },
+                )
+                SourceRow(
+                    title = "Notifications",
+                    subtitle = if (canNotify) "Preview every notification" else "Needs notification access",
+                    enabled = showNotices,
+                    onEnabledChange = { IslandPrefs.setNotices(it) },
+                )
+                SourceRow(
+                    title = "Charging",
+                    subtitle = "Card when you plug in",
+                    enabled = showCharging,
+                    onEnabledChange = { IslandPrefs.setCharging(it) },
+                )
+
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!canNotify) {
+                        GlassButton(
+                            "Notification access",
+                            onClick = { askListener() },
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                        )
+                    }
+                    if (!canPhone || !canAnswer) {
+                        GlassButton(
+                            "Phone access",
+                            onClick = { askPhone() },
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("FIT")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Line the pill up with your camera hole.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                LiquidSlider(
+                    value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
+                    onValueChange = {
+                        IslandPrefs.setGeometry(geometry.copy(widthScale = 0.8f + it * 0.5f))
+                    },
+                    label = "Width",
+                    accent = Glass.Cyan,
+                )
+                Spacer(Modifier.height(10.dp))
+                LiquidSlider(
+                    value = ((geometry.offsetY + 24f) / 56f).coerceIn(0f, 1f),
+                    onValueChange = {
+                        IslandPrefs.setGeometry(geometry.copy(offsetY = (-24 + (it * 56).toInt())))
+                    },
+                    label = "Vertical offset",
+                    accent = Glass.Violet,
+                )
+                Spacer(Modifier.height(14.dp))
+                GlassDivider()
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(
+                        "Timer 5 min",
+                        onClick = { IslandController.startTimer(5) },
+                        modifier = Modifier.weight(1f),
+                        primary = false,
+                    )
+                    GlassButton(
+                        "Reset fit",
+                        onClick = { IslandPrefs.setGeometry(IslandGeometry()) },
+                        modifier = Modifier.weight(1f),
+                        primary = false,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = "Android 8+ · no root · everything stays on device",
+                color = Glass.TextDim,
+                fontSize = 10.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onEnabledChange(!enabled) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Glass.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Glass.TextDim, fontSize = 10.5.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        GlassSwitch(checked = enabled, onCheckedChange = onEnabledChange)
+    }
+}
+
+private fun listenerEnabled(context: android.content.Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+private fun hint(content: com.liquidglass.suite.dynamicbar.IslandContent): String = when (content) {
+    com.liquidglass.suite.dynamicbar.IslandContent.Idle ->
+        "Nothing live right now — this is the resting pill that sits on your camera."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Music ->
+        "Playing from your media session. Tap to open the player card."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Call ->
+        "A call is ringing or active."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Charging ->
+        "Charger plugged in."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Timer ->
+        "Timer running. Tap for the countdown."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Notice ->
+        "A notification just arrived."
+}
