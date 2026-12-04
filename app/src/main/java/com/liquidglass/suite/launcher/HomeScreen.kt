@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.liquidglass.suite.ui.IosStatusBar
 
 private val DockShape = RoundedCornerShape(34.dp)
 private val Dim = Color(0xFFC7CCD6)
@@ -80,6 +81,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val style by HomePrefs.iconStyle.collectAsState()
 
     var searching by remember { mutableStateOf(false) }
+    var shade by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var openFolder by remember { mutableStateOf<Folder?>(null) }
     var defaultHome by remember { mutableStateOf(isDefaultHome(context)) }
@@ -95,9 +97,24 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val pages = remember(apps, folders) { buildPages(apps, folders) }
     val pagerState = rememberPagerState(pageCount = { pages.size + 1 })
 
-    LaunchedEffect(Unit) { defaultHome = isDefaultHome(context) }
+    LaunchedEffect(Unit) {
+        defaultHome = isDefaultHome(context)
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Pull down anywhere for the notification centre. The app library's
+            // own list consumes its scrolls first, so this only sees empty space.
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onVerticalDrag = { _, delta -> pulled += delta },
+                    onDragEnd = { if (pulled > 140f) shade = true },
+                )
+            }
+    ) {
         // Legibility scrim over the user's wallpaper.
         Box(
             Modifier
@@ -115,9 +132,9 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
+            IosStatusBar()
             TopBar(
                 defaultHome = defaultHome,
                 onSettings = onOpenSettings,
@@ -193,6 +210,10 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     menuApp = null
                 },
             )
+        }
+
+        if (shade) {
+            NotificationShade(onDismiss = { shade = false })
         }
 
         val folder = openFolder
@@ -439,12 +460,7 @@ private fun TopBar(
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF30D158)))
                 Spacer(Modifier.width(7.dp))
-                Text(
-                    "Set as home app",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Text("Set as home app", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -574,7 +590,7 @@ private fun SearchOverlay(
                 .background(Color.Black.copy(alpha = 0.62f))
                 .padding(16.dp)
         ) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -663,7 +679,7 @@ private fun AppMenu(
             MenuRow(if (pinned) "Remove from dock" else "Add to dock") { onPin() }
             MenuRow("New folder with this app") { onNewFolder() }
             folders.forEach { folder ->
-                MenuRow("Move to \u201c${folder.name}\u201d") { onAddToFolder(folder) }
+                MenuRow("Move to \u201C${folder.name}\u201D") { onAddToFolder(folder) }
             }
             MenuRow("App info") { onInfo() }
         }
