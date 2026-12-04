@@ -5,6 +5,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.liquidglass.suite.launcher.HomeScreen
 import com.liquidglass.suite.ui.LiquidGlassTheme
 
@@ -17,6 +20,10 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // There is no way to repaint the real system bar from a third-party
+        // app, so on the home screen we hide it and draw the iOS-style bar
+        // ourselves in the same band.
+        showOwnStatusBar()
         setContent {
             LiquidGlassTheme {
                 HomeScreen(
@@ -25,6 +32,20 @@ class HomeActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) showOwnStatusBar()
+    }
+
+    private fun showOwnStatusBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 

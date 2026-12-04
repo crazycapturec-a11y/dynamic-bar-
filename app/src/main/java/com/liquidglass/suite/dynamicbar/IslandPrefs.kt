@@ -33,6 +33,9 @@ object IslandPrefs {
     private val _charging = MutableStateFlow(true)
     val charging: StateFlow<Boolean> = _charging.asStateFlow()
 
+    private val _autoAnchor = MutableStateFlow(true)
+    val autoAnchor: StateFlow<Boolean> = _autoAnchor.asStateFlow()
+
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -45,6 +48,7 @@ object IslandPrefs {
         _calls.value = p.getBoolean("calls", true)
         _notices.value = p.getBoolean("notices", true)
         _charging.value = p.getBoolean("charging", true)
+        _autoAnchor.value = p.getBoolean("auto_anchor", true)
     }
 
     fun setGeometry(geometry: IslandGeometry) {
@@ -73,5 +77,10 @@ object IslandPrefs {
     fun setCharging(value: Boolean) {
         _charging.value = value
         prefs?.edit()?.putBoolean("charging", value)?.apply()
+    }
+
+    fun setAutoAnchor(value: Boolean) {
+        _autoAnchor.value = value
+        prefs?.edit()?.putBoolean("auto_anchor", value)?.apply()
     }
 }
