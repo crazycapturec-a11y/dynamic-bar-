@@ -2,6 +2,7 @@ package com.liquidglass.suite.dynamicbar
 
 import android.content.Context
 import android.content.Intent
+import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.CallActions
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
 
@@ -14,6 +15,8 @@ enum class IslandAction {
     OpenSource,
     DismissNotice,
     CancelTimer,
+    ToggleTorch,
+    DismissStatus,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -28,7 +31,18 @@ object IslandActions {
             IslandAction.Decline -> CallActions.decline(context)
             IslandAction.DismissNotice -> IslandController.clearNotice()
             IslandAction.CancelTimer -> IslandController.cancelTimer()
+            IslandAction.ToggleTorch -> QuickSettings.toggleTorch(context)
+            IslandAction.DismissStatus -> dismissStatus()
             IslandAction.OpenSource -> openSource(context)
+        }
+    }
+
+    private fun dismissStatus() {
+        val status = IslandController.content.value as? IslandContent.Status ?: return
+        if (status.kind == StatusKind.LowBattery) {
+            BatteryWatcher.dismissLowBattery()
+        } else {
+            IslandController.clearStatus(status.kind)
         }
     }
 
