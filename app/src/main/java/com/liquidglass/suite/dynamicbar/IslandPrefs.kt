@@ -33,6 +33,24 @@ object IslandPrefs {
     private val _charging = MutableStateFlow(true)
     val charging: StateFlow<Boolean> = _charging.asStateFlow()
 
+    private val _batteryAlerts = MutableStateFlow(true)
+    val batteryAlerts: StateFlow<Boolean> = _batteryAlerts.asStateFlow()
+
+    private val _pills = MutableStateFlow(true)
+    val pills: StateFlow<Boolean> = _pills.asStateFlow()
+
+    private val _ringerPill = MutableStateFlow(true)
+    val ringerPill: StateFlow<Boolean> = _ringerPill.asStateFlow()
+
+    private val _torchPill = MutableStateFlow(true)
+    val torchPill: StateFlow<Boolean> = _torchPill.asStateFlow()
+
+    private val _vpnPill = MutableStateFlow(true)
+    val vpnPill: StateFlow<Boolean> = _vpnPill.asStateFlow()
+
+    private val _headsetPill = MutableStateFlow(true)
+    val headsetPill: StateFlow<Boolean> = _headsetPill.asStateFlow()
+
     private val _autoAnchor = MutableStateFlow(true)
     val autoAnchor: StateFlow<Boolean> = _autoAnchor.asStateFlow()
 
@@ -48,6 +66,12 @@ object IslandPrefs {
         _calls.value = p.getBoolean("calls", true)
         _notices.value = p.getBoolean("notices", true)
         _charging.value = p.getBoolean("charging", true)
+        _batteryAlerts.value = p.getBoolean("battery_alerts", true)
+        _pills.value = p.getBoolean("pills", true)
+        _ringerPill.value = p.getBoolean("ringer_pill", true)
+        _torchPill.value = p.getBoolean("torch_pill", true)
+        _vpnPill.value = p.getBoolean("vpn_pill", true)
+        _headsetPill.value = p.getBoolean("headset_pill", true)
         _autoAnchor.value = p.getBoolean("auto_anchor", true)
     }
 
@@ -77,6 +101,36 @@ object IslandPrefs {
     fun setCharging(value: Boolean) {
         _charging.value = value
         prefs?.edit()?.putBoolean("charging", value)?.apply()
+    }
+
+    fun setBatteryAlerts(value: Boolean) {
+        _batteryAlerts.value = value
+        prefs?.edit()?.putBoolean("battery_alerts", value)?.apply()
+    }
+
+    fun setPills(value: Boolean) {
+        _pills.value = value
+        prefs?.edit()?.putBoolean("pills", value)?.apply()
+    }
+
+    fun setRingerPill(value: Boolean) {
+        _ringerPill.value = value
+        prefs?.edit()?.putBoolean("ringer_pill", value)?.apply()
+    }
+
+    fun setTorchPill(value: Boolean) {
+        _torchPill.value = value
+        prefs?.edit()?.putBoolean("torch_pill", value)?.apply()
+    }
+
+    fun setVpnPill(value: Boolean) {
+        _vpnPill.value = value
+        prefs?.edit()?.putBoolean("vpn_pill", value)?.apply()
+    }
+
+    fun setHeadsetPill(value: Boolean) {
+        _headsetPill.value = value
+        prefs?.edit()?.putBoolean("headset_pill", value)?.apply()
     }
 
     fun setAutoAnchor(value: Boolean) {
