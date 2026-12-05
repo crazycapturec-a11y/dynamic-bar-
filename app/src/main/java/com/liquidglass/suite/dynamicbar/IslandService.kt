@@ -184,10 +184,19 @@ class IslandService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            // Measure from the very top of the screen, not from below the status
+            // bar: Android 11+ otherwise pushes overlay windows under the status
+            // bar, which left the island hanging below the camera.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+                isFitInsetsIgnoringVisibility = true
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
@@ -198,7 +207,7 @@ class IslandService : Service() {
             }
 
             x = anchorOffsetX(cutout)
-            y = restingY(IslandPrefs.geometry.value.offsetY, cutout)
+            y = restingY(IslandPrefs.geometry.value, cutout)
         }
 
         val added = runCatching { manager.addView(view, layout) }.isSuccess
@@ -227,7 +236,7 @@ class IslandService : Service() {
         val manager = windowManager ?: return
         val current = anchor ?: CutoutAnchor.find(this).also { anchor = it }
         val x = anchorOffsetX(current, geometry)
-        val y = restingY(geometry.offsetY, current)
+        val y = restingY(geometry, current)
         if (layout.x == x && layout.y == y) return
         layout.x = x
         layout.y = y
@@ -243,20 +252,27 @@ class IslandService : Service() {
         anchor: IslandAnchor,
         geometry: IslandGeometry = IslandPrefs.geometry.value,
     ): Int {
-        if (!IslandPrefs.autoAnchor.value) return 0
-        val cutout = anchor.cutout ?: return 0
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         val half = screenWidth / 2f
         val restingWidth = 104f * geometry.widthScale * resources.displayMetrics.density
         val limit = (half - restingWidth / 2f - dp(6)).coerceAtLeast(0f)
-        return (cutout.centerX() - half).coerceIn(-limit, limit).toInt()
+        val cutout = anchor.cutout
+        val camera = if (IslandPrefs.autoAnchor.value && cutout != null) cutout.centerX() - half else 0f
+        return (camera + dp(geometry.offsetX)).coerceIn(-limit, limit).toInt()
     }
 
-    /** Centre the 38dp pill on the camera hole, or in the status band when there is none. */
-    private fun restingY(offset: Int, anchor: IslandAnchor): Int {
+    /**
+     * Centre the 38dp pill on the camera hole (or in the status band when there
+     * is none), then apply the user's up/down fine-tuning.
+     */
+    private fun restingY(geometry: IslandGeometry, anchor: IslandAnchor): Int {
         val islandHeight = dp(38)
-        val bandCentre = if (IslandPrefs.autoAnchor.value) anchor.centerY else statusBarHeightPx() / 2
-        return (bandCentre - islandHeight / 2 + offset).coerceAtLeast(0)
+        val bandCentre = if (IslandPrefs.autoAnchor.value && anchor.cutout != null) {
+            anchor.centerY
+        } else {
+            statusBarHeightPx() / 2
+        }
+        return (bandCentre - islandHeight / 2 + dp(geometry.offsetY)).coerceAtLeast(-islandHeight / 2)
     }
 
     private fun statusBarHeightPx(): Int = CutoutAnchor.statusBarHeight(this)

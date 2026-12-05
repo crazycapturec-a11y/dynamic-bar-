@@ -46,7 +46,8 @@ fun AppIcon(
     style: IconStyle,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(size * 0.265f)
+    // The iOS app icon corner: about 22.4% of the side.
+    val shape = RoundedCornerShape(size * 0.2237f)
     if (style == IconStyle.Clear) {
         ClearIcon(app, size, shape, modifier)
         return
@@ -93,16 +94,25 @@ fun AppIcon(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.34f),
-                                0.45f to Color.White.copy(alpha = 0.04f),
-                                1f to Color.White.copy(alpha = 0.14f),
+                                0f to Color.White.copy(alpha = 0.20f),
+                                0.38f to Color.Transparent,
+                                1f to Color.White.copy(alpha = 0.06f),
                             )
                         )
                 )
+                // iOS 26 edge light: bright at the top, fading round the sides.
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .border(0.8.dp, Color.White.copy(alpha = 0.34f), shape)
+                        .border(
+                            0.7.dp,
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.42f),
+                                0.5f to Color.White.copy(alpha = 0.08f),
+                                1f to Color.White.copy(alpha = 0.22f),
+                            ),
+                            shape,
+                        )
                 )
             }
 

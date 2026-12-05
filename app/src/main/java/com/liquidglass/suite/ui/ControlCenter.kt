@@ -26,6 +26,18 @@ import com.liquidglass.suite.lockscreen.rememberLivePosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -139,12 +151,35 @@ fun ControlCenter(onDismiss: () -> Unit) {
         state = QuickSettings.read(context)
     }
 
+    // Bluetooth: Android's one-tap “Allow” popup turns it on or off for real.
+    val bluetoothRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh()
+    }
+    fun askBluetooth() {
+        val launched = runCatching { bluetoothRequest.launch(QuickSettings.bluetoothRequest(!state.bluetooth)) }.isSuccess
+        if (!launched) QuickSettings.openBluetooth(context)
+    }
+    val nearbyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) askBluetooth() else QuickSettings.openBluetooth(context)
+    }
+    fun toggleBluetooth() {
+        if (QuickSettings.canRequestBluetooth(context)) {
+            askBluetooth()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            nearbyPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+
+    var playerOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = playerOpen) { playerOpen = false }
+    val blurs = remember { WindowBlur.supported(context) }
+
     Box(
         Modifier
             .fillMaxSize()
             // The home screen behind is blurred on Android 12+ (see HomeScreen);
             // older versions cannot blur, so they get a darker tint instead.
-            .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.40f else 0.78f))
+            .background(Color.Black.copy(alpha = if (blurs) 0.34f else 0.74f))
             .pointerInput(Unit) {
                 var pulled = 0f
                 detectVerticalDragGestures(
@@ -210,7 +245,11 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 StatusRow(net, state)
                 Spacer(Modifier.height(14.dp))
 
-                MediaCard(music, Modifier.fillMaxWidth().height(tall)) { QuickSettings.openCast(context) }
+                MediaCard(
+                    music = music,
+                    modifier = Modifier.fillMaxWidth().height(tall),
+                    onExpand = { playerOpen = true },
+                ) { QuickSettings.openCast(context) }
 
                 Spacer(Modifier.height(gap))
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -221,7 +260,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         on = state.bluetooth,
                         width = pill,
                         height = unit,
-                    ) { QuickSettings.openBluetooth(context) }
+                    ) { toggleBluetooth() }
                     CcPill(
                         icon = R.drawable.ic_cc_wifi,
                         title = "Wi-Fi",
@@ -232,10 +271,23 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         on = state.wifi,
                         width = pill,
                         height = unit,
-                    ) { QuickSettings.openInternet(context) }
+                    ) { QuickSettings.openWifiPanel(context) }
                 }
                 Spacer(Modifier.height(gap))
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    CcPill(
+                        icon = R.drawable.ic_cc_cellular,
+                        title = "Mobile Data",
+                        subtitle = when {
+                            state.airplane -> "Aeroplane Mode"
+                            state.mobileData -> net.carrier.ifBlank { "On" }
+                            else -> "Off"
+                        },
+                        on = state.mobileData && !state.airplane,
+                        width = pill,
+                        height = unit,
+                        onColor = IosGreen,
+                    ) { QuickSettings.openInternet(context) }
                     CcPill(
                         icon = R.drawable.ic_cc_vpn,
                         title = if (net.vpn) "Turn off" else "VPN",
@@ -244,31 +296,16 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         width = pill,
                         height = unit,
                     ) { openVpnSettings(context) }
-                    CcPill(
-                        icon = R.drawable.ic_cc_timer,
-                        title = "Timer",
-                        subtitle = "5 min",
-                        on = false,
-                        width = pill,
-                        height = unit,
-                        onColor = IosOrange,
-                    ) {
-                        IslandActions.startTimer(context, 5)
-                        toast(context, "5-minute timer started")
-                        onDismiss()
-                    }
                 }
                 Spacer(Modifier.height(gap))
+                // iOS: the small round controls.
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CcPill(
+                    CircleButton(
                         icon = R.drawable.ic_cc_torch,
-                        title = "Torch",
-                        subtitle = if (state.torch) "On" else "Off",
-                        on = state.torch,
-                        width = pill,
-                        height = unit,
-                        onColor = IosYellow,
-                        onIcon = Ink,
+                        label = "Torch",
+                        size = unit,
+                        background = if (state.torch) IosYellow else null,
+                        tint = if (state.torch) Ink else Color.White,
                     ) {
                         if (QuickSettings.hasTorch(context)) {
                             QuickSettings.toggleTorch(context)
@@ -277,16 +314,30 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             toast(context, "This phone has no flashlight")
                         }
                     }
-                    CcPill(
+                    CircleButton(
+                        icon = R.drawable.ic_cc_timer,
+                        label = "Timer",
+                        size = unit,
+                    ) {
+                        IslandActions.startTimer(context, 5)
+                        toast(context, "5-minute timer started")
+                        onDismiss()
+                    }
+                    CircleButton(
                         icon = R.drawable.ic_cc_calculator,
-                        title = "Calculator",
-                        subtitle = "Open",
-                        on = false,
-                        width = pill,
-                        height = unit,
+                        label = "Calculator",
+                        size = unit,
                     ) {
                         if (QuickSettings.openCalculator(context)) onDismiss()
                         else toast(context, "No calculator app found")
+                    }
+                    CircleButton(
+                        icon = R.drawable.ic_cc_camera,
+                        label = "Camera",
+                        size = unit,
+                    ) {
+                        if (openCameraApp(context)) onDismiss()
+                        else toast(context, "No camera app found")
                     }
                 }
 
@@ -368,6 +419,33 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     )
                 }
             }
+        }
+
+        // Tap the player: it grows into the big iOS now-playing card.
+        AnimatedVisibility(
+            visible = playerOpen,
+            enter = fadeIn(tween(180)) + scaleIn(spring(0.78f, 380f), initialScale = 0.86f, transformOrigin = TransformOrigin(0.5f, 0.22f)),
+            exit = fadeOut(tween(150)) + scaleOut(tween(180), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0.22f)),
+        ) {
+            ExpandedPlayer(
+                music = music,
+                volume = state.volume.toFloat() / state.volumeMax.coerceAtLeast(1).toFloat(),
+                onVolume = { value ->
+                    val volume = Math.round(value * state.volumeMax).coerceIn(0, state.volumeMax)
+                    QuickSettings.setVolume(context, volume)
+                    state = state.copy(volume = volume)
+                },
+                onOutput = { QuickSettings.openCast(context) },
+                onOpenApp = {
+                    music?.packageName?.let { pkg ->
+                        context.packageManager.getLaunchIntentForPackage(pkg)?.let { intent ->
+                            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            onDismiss()
+                        }
+                    }
+                },
+                onClose = { playerOpen = false },
+            )
         }
     }
 }
@@ -534,11 +612,18 @@ private fun BatteryGlyph(percent: Int, charging: Boolean) {
 
 /** Wide glass now-playing card: artwork, title, AirPlay, controls and a scrub bar with times. */
 @Composable
-private fun MediaCard(music: IslandContent.Music?, modifier: Modifier, onOutput: () -> Unit) {
+private fun MediaCard(
+    music: IslandContent.Music?,
+    modifier: Modifier,
+    onExpand: () -> Unit,
+    onOutput: () -> Unit,
+) {
     val enabled = music != null
     Column(
         modifier
             .liquidGlass(RoundedCornerShape(32.dp), fill = 0.07f, border = 0.42f, elevation = 8.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .clickable(onClickLabel = "Open player", onClick = onExpand)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -819,3 +904,218 @@ private fun applyWindowBrightness(context: Context, value: Float) {
     attributes.screenBrightness = value.coerceIn(0.02f, 1f)
     activity.window.attributes = attributes
 }
+
+/**
+ * The big now-playing card Control Centre opens when the player is tapped, as
+ * on iOS: large artwork, title and artist, the scrub bar, big transport
+ * controls, a volume slider and the audio output button. Tap outside or swipe
+ * down to put it back.
+ */
+@Composable
+private fun ExpandedPlayer(
+    music: IslandContent.Music?,
+    volume: Float,
+    onVolume: (Float) -> Unit,
+    onOutput: () -> Unit,
+    onOpenApp: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(44.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.25f))
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onVerticalDrag = { _, delta -> pulled += delta },
+                    onDragEnd = { if (kotlin.math.abs(pulled) > 90f) onClose() },
+                )
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose,
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .padding(top = 44.dp)
+                .fillMaxWidth()
+                .liquidGlass(shape, fill = 0.10f, border = 0.42f, elevation = 18.dp)
+                .clip(shape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf((music?.accent ?: Color(0xFF3A3A3C)).copy(alpha = 0.30f), Color.Black.copy(alpha = 0.35f))
+                    )
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(horizontal = 26.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(0.86f)
+                    .aspectRatio(1f)
+                    .shadow(24.dp, RoundedCornerShape(22.dp), clip = false)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .clickable(onClickLabel = "Open app", onClick = onOpenApp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val art = music?.artwork
+                if (art != null) {
+                    Image(
+                        bitmap = art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.ic_cc_play),
+                        null,
+                        tint = Color.White.copy(alpha = 0.35f),
+                        modifier = Modifier.size(64.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(26.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = music?.title ?: "Not Playing",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = music?.artist?.takeIf { it.isNotBlank() } ?: "Music",
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(role = Role.Button, onClickLabel = "Audio output", onClick = onOutput),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_cc_airplay), "Audio output", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (music != null && music.durationMs > 0) {
+                val position = rememberLivePosition(music)
+                ScrubBar(position, music.durationMs, Color.White) { MediaActions.seekTo(it) }
+                Row(Modifier.fillMaxWidth()) {
+                    Text(clockText(position), color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("-" + clockText(music.durationMs - position), color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val enabled = music != null
+                val tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f)
+                PlainIcon(R.drawable.ic_cc_previous, "Previous", tint, 40.dp, enabled) { MediaActions.previous() }
+                PlainIcon(
+                    if (music?.playing == true) R.drawable.ic_cc_pause else R.drawable.ic_cc_play,
+                    if (music?.playing == true) "Pause" else "Play",
+                    tint,
+                    52.dp,
+                    enabled,
+                ) { MediaActions.toggle() }
+                PlainIcon(R.drawable.ic_cc_next, "Next", tint, 40.dp, enabled) { MediaActions.next() }
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_cc_volume), null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(10.dp))
+                HorizontalLevel(volume, onVolume, Modifier.weight(1f))
+                Spacer(Modifier.width(10.dp))
+                Icon(painterResource(R.drawable.ic_cc_volume), "Volume", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+/** A thin iOS level bar that you drag anywhere along, like the player volume. */
+@Composable
+private fun HorizontalLevel(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val onChange by rememberUpdatedState(onValueChange)
+    var dragging by remember { mutableStateOf(false) }
+    val thickness by androidx.compose.animation.core.animateDpAsState(if (dragging) 12.dp else 7.dp, label = "levelThickness")
+    Box(
+        modifier
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset -> onChange((offset.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        onChange((offset.x / size.width).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { change, _ ->
+                    change.consume()
+                    onChange((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(thickness)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(value.coerceIn(0f, 1f))
+                    .background(Color.White)
+            )
+        }
+    }
+}
+
+/** Opens the camera app, like the iOS Camera control. */
+private fun openCameraApp(context: Context): Boolean = runCatching {
+    context.startActivity(
+        Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}.isSuccess

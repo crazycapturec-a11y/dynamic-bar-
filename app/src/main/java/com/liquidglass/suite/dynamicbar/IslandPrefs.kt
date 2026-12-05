@@ -7,8 +7,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Width multiplier and vertical offset of the overlay, in device pixels. */
-data class IslandGeometry(val widthScale: Float = 1f, val offsetY: Int = 0)
+/**
+ * Width multiplier of the island and the user's fine-tuning of where it sits,
+ * in dp: [offsetY] down (negative = up), [offsetX] right (negative = left).
+ */
+data class IslandGeometry(val widthScale: Float = 1f, val offsetY: Int = 0, val offsetX: Int = 0) {
+    companion object {
+        const val MAX_SHIFT_Y = 60
+        const val MAX_SHIFT_X = 80
+    }
+}
 
 /**
  * Small persisted settings store shared by the settings screen and the overlay
@@ -59,9 +67,11 @@ object IslandPrefs {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
+        // v1.14 moved the offsets to dp under new keys; the old pixel value is dropped.
         _geometry.value = IslandGeometry(
             widthScale = p.getFloat("width_scale", 1f),
-            offsetY = p.getInt("offset_y", 0),
+            offsetY = p.getInt("offset_y_dp", 0),
+            offsetX = p.getInt("offset_x_dp", 0),
         )
         all.forEach { it.load(p) }
     }
@@ -70,7 +80,8 @@ object IslandPrefs {
         _geometry.value = geometry
         prefs?.edit()
             ?.putFloat("width_scale", geometry.widthScale)
-            ?.putInt("offset_y", geometry.offsetY)
+            ?.putInt("offset_y_dp", geometry.offsetY)
+            ?.putInt("offset_x_dp", geometry.offsetX)
             ?.apply()
     }
 

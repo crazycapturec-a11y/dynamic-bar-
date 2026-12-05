@@ -3,6 +3,78 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.14
+
+Installs over 1.13. Fixes from your device feedback: blur, notification cards,
+Control Centre switches, the island's position and animation, a more iOS-like
+home screen, and lock screen wallpaper switching.
+
+**Blur**
+
+- Blur strength (Blur & Liquid Glass) now really blurs the wallpaper behind
+  Control Centre, Notification Centre and the app menu on the home screen.
+  This needs Android 12 or newer with cross-window blur on.
+  - Battery saver can turn cross-window blur off.
+  - Older phones get a darker tint instead.
+
+**Notifications**
+
+- Notification Centre uses the same cards as the lock screen, so card colour,
+  brightness, Hide text, Group by app and Messengers first all apply there too.
+- Changing a Filter & Summary option re-sorts the notifications you already
+  have straight away.
+
+**Control Centre**
+
+- **Bluetooth:** tapping it shows Android's "Allow to turn Bluetooth on/off?"
+  popup, so one tap switches it for real.
+- **Wi-Fi:** opens the small system Wi-Fi panel.
+- **New Mobile Data tile:** opens the system internet panel.
+- Torch, Timer, Calculator and Camera are now round iOS buttons.
+- **Expandable player:** tap the music card to open the big iOS player with
+  artwork, scrub bar, controls, volume and audio output.
+
+**Island**
+
+- The island sits on the camera hole, at the very top of the screen.
+- **Settings → Position:**
+  - Choose **On camera** or **Centre**.
+  - Move the island by hand with Up/Down, Left/Right and Width sliders. It moves
+    live while you drag.
+  - Offsets are now saved in dp, so a position you set before resets once.
+- **Smoother animation:** the overlay window no longer resizes on every frame,
+  which removes the stutter. The springs and the content cross-fade have been
+  retuned to feel like iOS.
+
+**Home screen**
+
+- **App menu:** long-press an app and a menu opens right beside the icon while
+  the screen blurs, like iOS. It offers Edit Home Screen, Add to Dock,
+  New Folder, App Info and Remove App.
+- **Remove App:** choose Delete App (uninstalls it) or Remove from Home Screen
+  (the app stays in the App Library).
+- **Edit mode:** every app gets a **–** badge.
+  - **Edit** (top left) offers Add Widget, Customise and Liquid Glass Settings.
+  - **Customise** lets you pick Small or Large icons and the Default, Glass,
+    Clear or Tinted icon look.
+- **Layout:**
+  - Apps open with a zoom from their icon.
+  - The dock holds up to 4 apps, and apps in the dock leave the pages.
+  - A fresh dock is filled with Phone, Messages, browser and camera.
+  - Bigger icons with iOS corner rounding, and no top bar.
+- **Weather:** the widget shows the iOS layout with dashes while the first
+  forecast loads.
+
+**Lock screen**
+
+- **Lock screen gallery:** long-press the lock screen (away from the clock) to
+  swipe through your saved lock screens.
+  - Tap one to switch the phone's lock wallpaper, and optionally the home
+    wallpaper too.
+  - Use **+** to add a photo, **Remove** to delete one, and **Customise** to
+    open Font & Colour.
+  - Long-pressing the clock still opens Customise directly.
+
 ## 1.13
 
 Installs over 1.12. Home screen widgets, Clear icons, lock screen Customise,

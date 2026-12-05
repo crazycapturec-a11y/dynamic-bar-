@@ -160,16 +160,19 @@ fun LockScreenHost(onClose: () -> Unit) {
 
     // Long-press the clock: the iOS Customise panel (Font & Colour).
     var customising by remember { mutableStateOf(false) }
+    // Long-press anywhere else: the lock screen gallery (switch wallpapers).
+    var gallery by remember { mutableStateOf(false) }
 
     // Never trap the user: if nobody touches it, step back to the real lock screen.
-    // Not while the clock is being customised.
-    LaunchedEffect(customising) {
-        if (customising) return@LaunchedEffect
+    // Not while the clock is being customised or a lock screen is being picked.
+    LaunchedEffect(customising, gallery) {
+        if (customising || gallery) return@LaunchedEffect
         delay(AUTO_DISMISS_MS)
         onClose()
     }
 
     BackHandler(enabled = customising) { customising = false }
+    BackHandler(enabled = gallery) { gallery = false }
 
     if (capturing) {
         // Draw nothing: the system paints the bare lock wallpaper for the screenshot.
@@ -190,6 +193,14 @@ fun LockScreenHost(onClose: () -> Unit) {
                 if (!isKeyguardLocked(context)) onClose()
             }
         },
+        gallery = gallery,
+        onGallery = { open ->
+            gallery = open
+            if (!open && !customising && LockActivity.keepOnUnlock) {
+                LockActivity.keepOnUnlock = false
+                if (!isKeyguardLocked(context)) onClose()
+            }
+        },
     )
 }
 
@@ -200,6 +211,8 @@ private fun LockScreen(
     onClose: () -> Unit,
     customising: Boolean,
     onCustomise: (Boolean) -> Unit,
+    gallery: Boolean = false,
+    onGallery: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -268,8 +281,12 @@ private fun LockScreen(
         Modifier
             .fillMaxSize()
             .backdropArea(area)
-            .pointerInput(customising) {
-                if (customising) return@pointerInput
+            .pointerInput(customising, gallery) {
+                if (customising || gallery) return@pointerInput
+                detectTapGestures(onLongPress = { requestUnlocked(context) { onGallery(true) } })
+            }
+            .pointerInput(customising, gallery) {
+                if (customising || gallery) return@pointerInput
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, delta ->
                         drag = (drag + delta).coerceAtMost(0f)
@@ -466,6 +483,17 @@ private fun LockScreen(
                 }
                 LockCircleButton(R.drawable.ic_cc_camera, "Camera") { openCamera(context) }
             }
+        }
+
+        // Long-press the lock screen: the iOS gallery of lock screens.
+        if (gallery) {
+            LockGallery(
+                onCustomise = {
+                    onGallery(false)
+                    onCustomise(true)
+                },
+                onClose = { onGallery(false) },
+            )
         }
     }
     }

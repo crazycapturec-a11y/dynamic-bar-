@@ -68,8 +68,10 @@ internal object HomeGrid {
         apps: List<AppEntry>,
         folders: List<Folder>,
         widgets: List<HomeWidget>,
+        /** Apps kept off the pages: the dock's, and ones removed from the Home Screen. */
+        hidden: Set<String> = emptySet(),
     ): List<HomeItem> {
-        val grouped = folders.flatMap { it.keys }.toSet()
+        val grouped = folders.flatMap { it.keys }.toSet() + hidden
         val byToken = LinkedHashMap<String, HomeItem>()
         widgets.forEach { byToken[widgetToken(it.id)] = HomeItem.WidgetItem(it) }
         folders.forEach { byToken[folderToken(it.id)] = HomeItem.FolderItem(it) }

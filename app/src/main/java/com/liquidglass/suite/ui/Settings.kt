@@ -374,7 +374,7 @@ private fun MainPage(
             "Position & Camera",
             R.drawable.ic_set_fit,
             SetUi.Blue,
-            value = if (autoAnchor) "Auto" else "Manual \u00b7 ${(geometry.widthScale * 100).roundToInt()}%",
+            value = if (autoAnchor) "On camera" else "Centre",
         ) { open(Page.Position) }
 
         SectionHeader("System")
@@ -562,33 +562,47 @@ private fun PositionPage() {
     }
 
     SectionHeader("Island position")
-    SegmentedCard(listOf("Auto", "Manual"), if (autoAnchor) 0 else 1) { IslandPrefs.setAutoAnchor(it == 0) }
+    SegmentedCard(listOf("On camera", "Centre"), if (autoAnchor) 0 else 1) { IslandPrefs.setAutoAnchor(it == 0) }
     Footnote(
         if (autoAnchor) {
-            "Snaps to the camera your phone reports."
+            "Centred on the camera hole your phone reports. Fine-tune it with the sliders below."
         } else {
-            "Uses the size and height below."
+            "Centred at the top of the screen. Move it by hand with the sliders below."
         }
     )
 
-    SectionHeader("Size")
+    SectionHeader("Move by hand")
+    val maxY = IslandGeometry.MAX_SHIFT_Y
+    val maxX = IslandGeometry.MAX_SHIFT_X
     IosSlider(
-        label = "Width",
-        value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
-        onValueChange = { IslandPrefs.setGeometry(geometry.copy(widthScale = 0.8f + it * 0.5f)) },
-        valueText = "${(geometry.widthScale * 100).roundToInt()}%",
-    )
-    RowGap()
-    IosSlider(
-        label = "Height",
-        value = ((geometry.offsetY + 24f) / 56f).coerceIn(0f, 1f),
-        onValueChange = { IslandPrefs.setGeometry(geometry.copy(offsetY = -24 + (it * 56).roundToInt())) },
+        label = "Up / Down",
+        value = ((geometry.offsetY + maxY) / (2f * maxY)).coerceIn(0f, 1f),
+        onValueChange = { IslandPrefs.setGeometry(geometry.copy(offsetY = (-maxY + it * 2 * maxY).roundToInt())) },
         valueText = when {
             geometry.offsetY > 0 -> "\u2193 ${geometry.offsetY} dp"
             geometry.offsetY < 0 -> "\u2191 ${-geometry.offsetY} dp"
             else -> "0 dp"
         },
     )
+    RowGap()
+    IosSlider(
+        label = "Left / Right",
+        value = ((geometry.offsetX + maxX) / (2f * maxX)).coerceIn(0f, 1f),
+        onValueChange = { IslandPrefs.setGeometry(geometry.copy(offsetX = (-maxX + it * 2 * maxX).roundToInt())) },
+        valueText = when {
+            geometry.offsetX > 0 -> "\u2192 ${geometry.offsetX} dp"
+            geometry.offsetX < 0 -> "\u2190 ${-geometry.offsetX} dp"
+            else -> "0 dp"
+        },
+    )
+    RowGap()
+    IosSlider(
+        label = "Width",
+        value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
+        onValueChange = { IslandPrefs.setGeometry(geometry.copy(widthScale = 0.8f + it * 0.5f)) },
+        valueText = "${(geometry.widthScale * 100).roundToInt()}%",
+    )
+    Footnote("The island moves live while you drag, so you can line it up over the camera.")
     RowGap()
     SetRow("Reset position", onClick = { IslandPrefs.setGeometry(IslandGeometry()) })
     RowGap()
