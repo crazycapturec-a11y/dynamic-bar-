@@ -43,6 +43,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -1081,7 +1082,7 @@ private fun HorizontalLevel(value: Float, onValueChange: (Float) -> Unit, modifi
                 detectTapGestures { offset -> onChange((offset.x / size.width).coerceIn(0f, 1f)) }
             }
             .pointerInput(Unit) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         dragging = true
                         onChange((offset.x / size.width).coerceIn(0f, 1f))
