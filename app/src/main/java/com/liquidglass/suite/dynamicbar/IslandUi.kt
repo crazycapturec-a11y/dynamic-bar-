@@ -1,23 +1,29 @@
 package com.liquidglass.suite.dynamicbar
 
 import android.os.SystemClock
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +32,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -35,57 +43,95 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.liquidglass.suite.ui.TabularDigits
-import com.liquidglass.suite.R
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import com.liquidglass.suite.ui.PulsingDot
+import com.liquidglass.suite.ui.TabularDigits
 import kotlinx.coroutines.delay
-import kotlin.math.PI
+import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sin
+import kotlin.math.roundToInt
 
 private val RestingHeight = 38.dp
+private val WideHeight = 44.dp
+private val CameraGap = 34.dp
+private val BubbleGap = 7.dp
+
+/** Room around the island inside the overlay window for the shadow, shake and spring overshoot. */
+private val EdgeRoom = 10.dp
 private val PureBlack = Color(0xFF000000)
 private val MutedWhite = Color(0xFFB9BEC9)
 
 private val Green = Color(0xFF30D158)
 private val Red = Color(0xFFFF453A)
-private val Cyan = Color(0xFF64D2FF)
 
 /**
- * The island. At rest it is a pure black capsule that hides the camera; tap it
- * and it springs open into a card for whatever is live right now.
+ * How the island is presenting right now, from smallest to largest. The order
+ * matters: moving up the list "opens", moving down "closes".
  */
+private enum class Presentation { Resting, Lock, Compact, WideAlert, CardAlert, Expanded }
+
+/** Snapshot of what the body draws, so a leaving body keeps drawing its own content. */
+private data class BodyState(
+    val presentation: Presentation,
+    val content: IslandContent,
+    val badge: LockBadge,
+    val width: Dp,
+    val height: Dp,
+)
+
+/** Same key = same body, updated in place; a new key = blur / scale transition. */
+private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + when (state.presentation) {
+    Presentation.Resting, Presentation.Lock -> ""
+    else -> activityKey(state.content)
+}
+
+private fun activityKey(content: IslandContent): String = when (content) {
+    IslandContent.Idle -> "idle"
+    is IslandContent.Music -> "music"
+    is IslandContent.Call -> "call"
+    is IslandContent.Charging -> "charging"
+    is IslandContent.Timer -> "timer"
+    is IslandContent.Notice -> "notice:" + (content.key ?: content.title)
+    is IslandContent.Status -> "status:${content.kind.name}:${content.title}"
+}
+
+/**
+ * The island. At rest it is a pure black capsule over the camera. Live
+ * activities split into a leading and a trailing part either side of the
+ * camera; system events pop it open on their own for a moment; a tap or a pull
+ * down springs it open into a card; a second activity splits off as a bubble.
+ *
+ * Every change is a spring on width and height with content that blurs and
+ * scales in and out, modelled on the iOS Dynamic Island.
+ */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun DynamicIsland(
     content: IslandContent,
@@ -97,108 +143,265 @@ fun DynamicIsland(
     collapseKey: Int = 0,
     /** Lock / open-lock icon beside the camera while the island is idle on the lock screen. */
     lockBadge: LockBadge = LockBadge.None,
+    /** A second live activity, shown in a bubble that splits off the island. */
+    secondary: IslandContent? = null,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val expandable = content != IslandContent.Idle
     val badge = if (content == IslandContent.Idle) lockBadge else LockBadge.None
-    var expanded by remember { mutableStateOf(false) }
-    var drag by remember { mutableFloatStateOf(0f) }
 
+    var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(content::class) { expanded = false }
     LaunchedEffect(collapseKey) { expanded = false }
-    // Timer expiry lives in IslandController, so it also fires while hidden.
+    // A ringing call opens the island by itself, like iOS.
+    val ringing = content is IslandContent.Call && content.incoming
+    LaunchedEffect(ringing) { if (ringing) expanded = true }
 
-    val open = expanded && expandable
-    val baseWidth = when {
-        open -> 348.dp
-        badge == LockBadge.Unlocked -> 150.dp
-        badge == LockBadge.Locked -> 128.dp
-        else -> restingWidth(content)
+    // System events pop the island open for a moment (see IslandAlerts.kt).
+    val alert = alertFor(content)
+    var shownAlert by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(alert?.key) {
+        val current = alert
+        if (current == null) {
+            shownAlert = null
+            return@LaunchedEffect
+        }
+        shownAlert = current.key
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        delay(current.durationMs)
+        shownAlert = null
     }
-    val targetWidth = baseWidth * widthScale
-    val targetHeight = if (open) expandedHeight(content) else RestingHeight
+    val activeAlert = alert?.takeIf { it.key == shownAlert }
 
-    val geometry = spring<Dp>(dampingRatio = 0.74f, stiffness = 620f)
-    val width by animateDpAsState(targetWidth, geometry, label = "islandWidth")
-    val height by animateDpAsState(targetHeight, geometry, label = "islandHeight")
-    val corner by animateDpAsState(
-        if (open) 36.dp else RestingHeight / 2,
-        spring(dampingRatio = 0.82f, stiffness = 620f),
-        label = "islandCorner",
+    val presentation = when {
+        expanded && expandable -> Presentation.Expanded
+        activeAlert?.style == AlertStyle.Card -> Presentation.CardAlert
+        activeAlert?.style == AlertStyle.Wide -> Presentation.WideAlert
+        badge != LockBadge.None -> Presentation.Lock
+        content == IslandContent.Idle -> Presentation.Resting
+        else -> Presentation.Compact
+    }
+
+    val maxWidth = (LocalConfiguration.current.screenWidthDp.dp - 14.dp).coerceAtLeast(200.dp)
+    val baseWidth = when (presentation) {
+        Presentation.Expanded, Presentation.CardAlert -> 348.dp
+        Presentation.WideAlert -> 292.dp
+        Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
+        Presentation.Resting -> 104.dp
+        Presentation.Compact -> compactWidth(content)
+    }
+    val targetWidth = (baseWidth * widthScale).coerceAtMost(maxWidth)
+    val targetHeight = when (presentation) {
+        Presentation.Expanded -> expandedHeight(content)
+        Presentation.CardAlert -> alertCardHeight(content)
+        Presentation.WideAlert -> WideHeight
+        else -> RestingHeight
+    }
+
+    // Opening: soft and bouncy, width slightly ahead of height so it stretches
+    // like liquid. Closing: firmer, with only a hint of overshoot.
+    val opening = presentation >= Presentation.WideAlert
+    val width by animateDpAsState(
+        targetWidth,
+        if (opening) spring(0.64f, 290f, 0.5.dp) else spring(0.80f, 400f, 0.5.dp),
+        label = "islandWidth",
     )
+    val height by animateDpAsState(
+        targetHeight,
+        if (opening) spring(0.70f, 240f, 0.5.dp) else spring(0.86f, 440f, 0.5.dp),
+        label = "islandHeight",
+    )
+
+    // Touch: the island swells under your finger and stretches when pulled.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val swell by animateFloatAsState(
+        if (pressed && expandable) 1f else 0f,
+        spring(0.55f, 700f),
+        label = "islandSwell",
+    )
+    val pull = remember { Animatable(0f) }
+    val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
+
+    val boxWidth = width + (if (opening) 5.dp else 10.dp) * swell + maxOf(stretch, 0.dp) * 0.3f
+    val boxHeight = (height + 3.dp * swell + stretch).coerceAtLeast(RestingHeight * 0.8f)
+    val corner = minOf(boxHeight / 2, 44.dp)
     val shape = RoundedCornerShape(corner)
 
+    // Shake for alarms and low battery.
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(activeAlert?.key) {
+        if (activeAlert?.shake == true) {
+            delay(180)
+            shakeOnce(shake, with(density) { 9.dp.toPx() })
+        }
+    }
+
+    // Second activity: a bubble that splits off to the right with a gooey neck.
+    var bubbleContent by remember { mutableStateOf<IslandContent?>(null) }
+    LaunchedEffect(secondary) { if (secondary != null) bubbleContent = secondary }
+    val showBubble = secondary != null && presentation == Presentation.Compact
+    val split by animateFloatAsState(
+        if (showBubble) 1f else 0f,
+        if (showBubble) spring(0.58f, 150f) else spring(0.9f, 320f),
+        label = "islandSplit",
+    )
+    val bubble = bubbleContent
+    val bubbleOn = split > 0.001f && bubble != null
+    val reserve = if (bubbleOn || showBubble) BubbleGap + RestingHeight else 0.dp
+
+    fun setExpanded(value: Boolean) {
+        if (value == expanded) return
+        expanded = value
+        if (value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
     Box(
-        modifier = modifier
-            .width(width)
-            .height(height)
-            .shadow(
-                elevation = if (open) 26.dp else 12.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.55f),
-                spotColor = Color.Black.copy(alpha = 0.65f),
-            )
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B0D), PureBlack)))
-            .border(
-                width = 0.7.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f))
-                ),
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { if (expandable) expanded = !expanded }
-            .pointerInput(expandable) {
-                if (!expandable) return@pointerInput
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (drag < -32f) expanded = false
-                        if (drag > 32f) expanded = true
-                        drag = 0f
-                    },
-                    onDragCancel = { drag = 0f },
-                ) { change, amount ->
-                    drag += amount
-                    change.consume()
-                }
-            }
-            .drawWithContent {
-                drawContent()
-                // Glass sheen across the top third, like the real thing.
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.055f),
-                        0.35f to Color.Transparent,
-                    )
-                )
-            },
-        contentAlignment = Alignment.Center,
+        modifier
+            .padding(start = EdgeRoom, end = EdgeRoom, bottom = EdgeRoom)
+            .offset { IntOffset(shake.value.roundToInt(), 0) }
+            .width(boxWidth + reserve * 2)
+            .height(boxHeight),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Crossfade(targetState = open, animationSpec = tween(200), label = "islandBody") { isOpen ->
-            if (isOpen) {
-                Expanded(content, onAction, onSeek)
-            } else {
-                if (badge != LockBadge.None) LockPill(badge) else Collapsed(content, onAction)
+        if (bubbleOn && bubble != null) {
+            val hidden = boxWidth / 2 - RestingHeight / 2
+            val out = boxWidth / 2 + BubbleGap + RestingHeight / 2
+            val offsetX = lerp(hidden, out, split)
+            Canvas(Modifier.matchParentSize()) {
+                val cx = size.width / 2f
+                val r = RestingHeight.toPx() / 2f
+                drawGooeyBubble(
+                    islandRight = cx + boxWidth.toPx() / 2f,
+                    centerX = cx + offsetX.toPx(),
+                    centerY = r,
+                    radius = r,
+                    restingHalf = r,
+                    neckReach = 10.dp.toPx(),
+                )
+            }
+            Box(
+                Modifier
+                    .offset(x = offsetX)
+                    .size(RestingHeight)
+                    .graphicsLayer {
+                        alpha = ((split - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                        val s = 0.55f + 0.45f * split
+                        scaleX = s
+                        scaleY = s
+                    },
+                contentAlignment = Alignment.Center,
+            ) { BubbleContent(bubble) }
+        }
+
+        Box(
+            Modifier
+                .width(boxWidth)
+                .height(boxHeight)
+                .shadow(
+                    elevation = if (opening) 22.dp else 8.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.55f),
+                    spotColor = Color.Black.copy(alpha = 0.65f),
+                )
+                .clip(shape)
+                .background(PureBlack)
+                .border(
+                    width = 0.7.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f))
+                    ),
+                    shape = shape,
+                )
+                .clickable(interactionSource = interaction, indication = null) {
+                    if (expandable) setExpanded(!expanded)
+                }
+                .pointerInput(expandable) {
+                    if (!expandable) return@pointerInput
+                    val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            val p = pull.value
+                            if (p > 34.dp.toPx()) setExpanded(true)
+                            if (p < -22.dp.toPx()) setExpanded(false)
+                            settle()
+                        },
+                        onDragCancel = { settle() },
+                    ) { change, amount ->
+                        change.consume()
+                        scope.launch { pull.snapTo(pull.value + amount) }
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.04f),
+                            0.3f to Color.Transparent,
+                        )
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = BodyState(presentation, content, badge, targetWidth, targetHeight),
+                modifier = Modifier.fillMaxSize(),
+                contentKey = { bodyKey(it) },
+                contentAlignment = Alignment.Center,
+                transitionSpec = {
+                    val grows = targetState.presentation >= initialState.presentation
+                    val enter = fadeIn(tween(if (grows) 260 else 200, delayMillis = if (grows) 90 else 50)) +
+                        scaleIn(spring(0.72f, 320f), initialScale = if (grows) 0.80f else 1.12f)
+                    val exit = fadeOut(tween(120)) +
+                        scaleOut(tween(200), targetScale = if (grows) 1.10f else 0.84f)
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                label = "islandBody",
+            ) { state ->
+                val blur by transition.animateDp(
+                    transitionSpec = { tween(230) },
+                    label = "islandBlur",
+                ) { if (it == EnterExitState.Visible) 0.dp else 10.dp }
+                val emerge by transition.animateFloat(
+                    transitionSpec = { spring(0.68f, 300f) },
+                    label = "islandEmerge",
+                ) { if (it == EnterExitState.Visible) 1f else 0f }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .requiredSize(state.width, state.height)
+                            .blur(blur, BlurredEdgeTreatment.Unbounded)
+                    ) {
+                        Body(state, emerge, onAction, onSeek)
+                    }
+                }
             }
         }
     }
+}
+
+/** iOS-style rubber band: follows the finger at first, then resists. */
+private fun rubberBand(distance: Dp, limit: Dp): Dp {
+    val x = abs(distance.value) / limit.value
+    val eased = limit * (x / (1f + x))
+    return if (distance.value < 0f) -eased * 0.5f else eased
 }
 
 /* ------------------------------------------------------------------ */
 /* Sizing                                                              */
 /* ------------------------------------------------------------------ */
 
-private fun restingWidth(content: IslandContent): Dp = when (content) {
+private fun compactWidth(content: IslandContent): Dp = when (content) {
     IslandContent.Idle -> 104.dp
-    is IslandContent.Music -> 192.dp
-    is IslandContent.Call -> 180.dp
-    is IslandContent.Charging -> 118.dp
-    is IslandContent.Timer -> 140.dp
-    is IslandContent.Notice -> 186.dp
-    is IslandContent.Status -> 168.dp
+    is IslandContent.Music -> 196.dp
+    is IslandContent.Call -> 206.dp
+    is IslandContent.Charging -> 168.dp
+    is IslandContent.Timer -> 186.dp
+    is IslandContent.Notice -> 214.dp
+    is IslandContent.Status -> 200.dp
 }
 
 private fun expandedHeight(content: IslandContent): Dp = when (content) {
@@ -211,155 +414,261 @@ private fun expandedHeight(content: IslandContent): Dp = when (content) {
     is IslandContent.Status -> 136.dp
 }
 
+private fun alertCardHeight(content: IslandContent): Dp = when (content) {
+    is IslandContent.Notice -> 90.dp
+    else -> expandedHeight(content)
+}
+
 /* ------------------------------------------------------------------ */
-/* Collapsed pill                                                      */
+/* Bodies                                                              */
 /* ------------------------------------------------------------------ */
 
-/** Resting pill on the lock screen: a lock left of the camera, an open lock when unlocked. */
 @Composable
-private fun LockPill(badge: LockBadge) {
+private fun Body(
+    state: BodyState,
+    emerge: Float,
+    onAction: (IslandAction) -> Unit,
+    onSeek: (Long) -> Unit,
+) {
+    when (state.presentation) {
+        Presentation.Resting -> Unit
+        Presentation.Lock -> LockPill(state.badge, emerge)
+        Presentation.Compact -> CompactBody(state.content, emerge)
+        Presentation.WideAlert -> WideAlertBody(state.content, emerge)
+        Presentation.CardAlert -> {
+            val c = state.content
+            if (c is IslandContent.Notice) ExpandedNotice(c, onAction) else Expanded(c, onAction, onSeek)
+        }
+        Presentation.Expanded -> Expanded(state.content, onAction, onSeek)
+    }
+}
+
+/**
+ * Leading and trailing halves either side of the camera. They slide out of the
+ * camera as the body appears and back into it as it leaves.
+ */
+@Composable
+private fun Split(
+    emerge: Float,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    val travel = with(LocalDensity.current) { 18.dp.toPx() }
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    translationX = (1f - emerge) * travel
+                    alpha = emerge.coerceIn(0f, 1f)
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) { leading() }
+        Spacer(Modifier.width(CameraGap))
+        Box(
+            Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    translationX = -(1f - emerge) * travel
+                    alpha = emerge.coerceIn(0f, 1f)
+                },
+            contentAlignment = Alignment.CenterEnd,
+        ) { trailing() }
+    }
+}
+
+/** Resting pill on the lock screen: a padlock left of the camera that springs open on unlock. */
+@Composable
+private fun LockPill(badge: LockBadge, emerge: Float) {
+    val travel = with(LocalDensity.current) { 16.dp.toPx() }
     Box(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 13.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Crossfade(targetState = badge, animationSpec = tween(220), label = "lockBadge") { state ->
-            Icon(
-                painter = painterResource(
-                    if (state == LockBadge.Unlocked) R.drawable.ic_cc_lock_open else R.drawable.ic_cc_lock
-                ),
-                contentDescription = if (state == LockBadge.Unlocked) "Unlocked" else "Locked",
-                tint = Color.White,
-                modifier = Modifier.size(15.dp),
-            )
+        Box(
+            Modifier.graphicsLayer {
+                translationX = (1f - emerge) * travel
+                alpha = emerge.coerceIn(0f, 1f)
+            }
+        ) {
+            PopIn { SpringLock(open = badge == LockBadge.Unlocked, color = Color.White, size = 17.dp) }
         }
     }
 }
 
 @Composable
-private fun Collapsed(content: IslandContent, onAction: (IslandAction) -> Unit) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (content) {
-            IslandContent.Idle -> Unit
+private fun SmallLabel(text: String, color: Color = Color.White) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = TabularDigits,
+    )
+}
 
-            is IslandContent.Music -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Artwork(content.artwork, 25.dp, 8.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = content.title,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Bars(content.accent, 4, 14.dp, content.playing)
-            }
+@Composable
+private fun AlertLabel(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = TabularDigits,
+    )
+}
 
-            is IslandContent.Call -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PulsingDot(Green, 5.dp)
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = content.name,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = formatTime(rememberCallElapsed(content)),
-                    color = Green,
-                    fontSize = 11.5.sp,
-                    style = TabularDigits,
-                )
-            }
+@Composable
+private fun CompactBody(content: IslandContent, emerge: Float) {
+    when (content) {
+        IslandContent.Idle -> Unit
 
-            is IslandContent.Charging -> Row(verticalAlignment = Alignment.CenterVertically) {
-                val colour = chargeColor(content.percent, content.full)
-                Bolt(colour, 12.dp, content.fast && !content.full)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (content.full) "Full" else "${content.percent}%",
-                    color = if (content.full) colour else Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TabularDigits,
-                )
-            }
+        is IslandContent.Music -> Split(
+            emerge,
+            leading = { key(content.title) { PopIn { Artwork(content.artwork, 24.dp, 7.dp) } } },
+            trailing = { Waveform(content.accent, 5, 16.dp, content.playing) },
+        )
 
-            is IslandContent.Status -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(statusGlyph(content.kind), content.accent, 13.dp)
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = content.title,
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            is IslandContent.Timer -> {
-                val remaining = rememberRemaining(content.endsAt)
+        is IslandContent.Call -> Split(
+            emerge,
+            leading = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(GlyphKind.Clock, Cyan, 12.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = formatTime(remaining),
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TabularDigits,
+                    Glyph(GlyphKind.Answer, IosGreen, 14.dp)
+                    Spacer(Modifier.width(5.dp))
+                    SmallLabel(
+                        if (content.incoming) "Call" else formatTime(rememberCallElapsed(content)),
+                        IosGreen,
                     )
                 }
+            },
+            trailing = { Waveform(IosGreen, 4, 14.dp, !content.incoming) },
+        )
+
+        is IslandContent.Charging -> {
+            val colour = chargeColor(content.percent, content.full)
+            Split(
+                emerge,
+                leading = { Bolt(colour, 14.dp, content.fast && !content.full) },
+                trailing = { SmallLabel(if (content.full) "Full" else "${content.percent}%", if (content.full) colour else Color.White) },
+            )
+        }
+
+        is IslandContent.Timer -> {
+            val remaining = rememberRemaining(content.endsAt)
+            Split(
+                emerge,
+                leading = { TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 17.dp) },
+                trailing = { SmallLabel(formatTime(remaining), IosOrange) },
+            )
+        }
+
+        is IslandContent.Notice -> Split(
+            emerge,
+            leading = { PopIn { Artwork(content.icon, 22.dp, 11.dp) } },
+            trailing = { SmallLabel(content.title) },
+        )
+
+        is IslandContent.Status -> Split(
+            emerge,
+            leading = { Glyph(statusGlyph(content.kind), content.accent, 15.dp) },
+            trailing = { SmallLabel(content.title) },
+        )
+    }
+}
+
+/** The wider pill system events pop open into: icon left of the camera, label right. */
+@Composable
+private fun WideAlertBody(content: IslandContent, emerge: Float) {
+    when (content) {
+        is IslandContent.Status -> when (content.kind) {
+            StatusKind.Ringer -> {
+                val mode = bellMode(content.title)
+                val tint = if (mode == BellMode.Silent) IosRed else Color.White
+                Split(
+                    emerge,
+                    leading = { RingingBell(tint, mode, 21.dp) },
+                    trailing = {
+                        AlertLabel(
+                            when (mode) {
+                                BellMode.Silent -> "Silent"
+                                BellMode.Vibrate -> "Vibrate"
+                                BellMode.Ring -> "Ring"
+                            },
+                            tint,
+                        )
+                    },
+                )
             }
 
-            is IslandContent.Notice -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Artwork(content.icon, 22.dp, 6.dp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = content.title,
-                        color = Color.White,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = content.app,
-                        color = MutedWhite,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            StatusKind.LowBattery -> {
+                val percent = leadingPercent(content.detail) ?: 15
+                Split(
+                    emerge,
+                    leading = { AlertLabel("Low Battery", Color.White) },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AlertLabel("$percent%", IosRed)
+                            Spacer(Modifier.width(6.dp))
+                            FillingBattery(percent, IosRed, 13.dp, bolt = false)
+                        }
+                    },
+                )
             }
+
+            else -> Split(
+                emerge,
+                leading = { PopIn { Glyph(statusGlyph(content.kind), content.accent, 20.dp) } },
+                trailing = { AlertLabel(content.title, Color.White) },
+            )
         }
+
+        is IslandContent.Charging -> {
+            val colour = chargeColor(content.percent, content.full)
+            Split(
+                emerge,
+                leading = { AlertLabel(if (content.full) "Charged" else "Charging", Color.White) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AlertLabel("${content.percent}%", colour)
+                        Spacer(Modifier.width(6.dp))
+                        FillingBattery(content.percent, colour, 13.dp, bolt = !content.full)
+                    }
+                },
+            )
+        }
+
+        else -> CompactBody(content, emerge)
+    }
+}
+
+/** What sits in the split-off bubble. */
+@Composable
+private fun BubbleContent(content: IslandContent) {
+    when (content) {
+        IslandContent.Idle -> Unit
+        is IslandContent.Music ->
+            if (content.artwork != null) {
+                Artwork(content.artwork, 24.dp, 12.dp)
+            } else {
+                Waveform(content.accent, 3, 13.dp, content.playing)
+            }
+        is IslandContent.Call -> Glyph(GlyphKind.Answer, IosGreen, 15.dp)
+        is IslandContent.Timer -> {
+            val remaining = rememberRemaining(content.endsAt)
+            TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 20.dp)
+        }
+        is IslandContent.Status -> Glyph(statusGlyph(content.kind), content.accent, 15.dp)
+        is IslandContent.Charging -> Bolt(chargeColor(content.percent, content.full), 14.dp, false)
+        is IslandContent.Notice -> Artwork(content.icon, 22.dp, 11.dp)
     }
 }
 
@@ -431,19 +740,26 @@ private fun ExpandedMusic(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundButton(GlyphKind.Prev, 32.dp, Color.White.copy(alpha = 0.12f)) {
-                onAction(IslandAction.Previous)
+            // Controls land one after another, left to right.
+            PopIn(delayMs = 110L, from = 0.6f) {
+                RoundButton(GlyphKind.Prev, 32.dp, Color.White.copy(alpha = 0.12f)) {
+                    onAction(IslandAction.Previous)
+                }
             }
             Spacer(Modifier.width(20.dp))
-            RoundButton(
-                if (content.playing) GlyphKind.Pause else GlyphKind.Play,
-                42.dp,
-                Color.White.copy(alpha = 0.92f),
-                iconColor = Color.Black,
-            ) { onAction(IslandAction.PlayPause) }
+            PopIn(delayMs = 150L, from = 0.6f) {
+                RoundButton(
+                    if (content.playing) GlyphKind.Pause else GlyphKind.Play,
+                    42.dp,
+                    Color.White.copy(alpha = 0.92f),
+                    iconColor = Color.Black,
+                ) { onAction(IslandAction.PlayPause) }
+            }
             Spacer(Modifier.width(20.dp))
-            RoundButton(GlyphKind.Next, 32.dp, Color.White.copy(alpha = 0.12f)) {
-                onAction(IslandAction.Next)
+            PopIn(delayMs = 190L, from = 0.6f) {
+                RoundButton(GlyphKind.Next, 32.dp, Color.White.copy(alpha = 0.12f)) {
+                    onAction(IslandAction.Next)
+                }
             }
         }
     }
@@ -494,12 +810,16 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (content.incoming) {
-                RoundButton(GlyphKind.Decline, 42.dp, Red, iconColor = Color.White) {
-                    onAction(IslandAction.Decline)
+                PopIn(delayMs = 120L, from = 0.5f) {
+                    RoundButton(GlyphKind.Decline, 42.dp, Red, iconColor = Color.White) {
+                        onAction(IslandAction.Decline)
+                    }
                 }
                 Spacer(Modifier.width(46.dp))
-                RoundButton(GlyphKind.Answer, 42.dp, Green, iconColor = Color.White) {
-                    if (content.canAnswer) onAction(IslandAction.Answer) else onAction(IslandAction.OpenSource)
+                PopIn(delayMs = 170L, from = 0.5f) {
+                    RoundButton(GlyphKind.Answer, 42.dp, Green, iconColor = Color.White) {
+                        if (content.canAnswer) onAction(IslandAction.Answer) else onAction(IslandAction.OpenSource)
+                    }
                 }
             } else {
                 RoundButton(GlyphKind.Decline, 42.dp, Red, iconColor = Color.White) {
@@ -518,8 +838,8 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Bolt(colour, 24.dp, content.fast && !content.full)
-        Spacer(Modifier.height(2.dp))
+        PopIn(delayMs = 80L) { FillingBattery(content.percent, colour, 22.dp, bolt = !content.full) }
+        Spacer(Modifier.height(6.dp))
         Text(
             text = "${content.percent}%",
             color = Color.White,
@@ -567,7 +887,7 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
             style = TabularDigits,
         )
         Spacer(Modifier.height(9.dp))
-        ProgressBar(content.totalMs - remaining, content.totalMs, Cyan)
+        ProgressBar(content.totalMs - remaining, content.totalMs, IosOrange)
         Spacer(Modifier.height(10.dp))
         Pill("Cancel") { onAction(IslandAction.CancelTimer) }
     }
@@ -625,7 +945,11 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Glyph(statusGlyph(content.kind), content.accent, 24.dp)
+        if (content.kind == StatusKind.Ringer) {
+            RingingBell(content.accent, bellMode(content.title), 26.dp)
+        } else {
+            PopIn(delayMs = 90L) { Glyph(statusGlyph(content.kind), content.accent, 24.dp) }
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = content.title,

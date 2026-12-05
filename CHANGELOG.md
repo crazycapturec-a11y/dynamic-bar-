@@ -3,6 +3,33 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.10
+
+Installs over 1.9.
+
+New island animations, modelled on the iOS Dynamic Island:
+
+- **Liquid springs everywhere:** the island stretches open with a soft bounce
+  (width slightly ahead of height) and settles back firmly. Corners follow the
+  height, so the capsule morphs into the card without a jump.
+- **Content blooms in and out:** every change blurs, scales and fades, and the
+  small icons slide out of the camera to each side and back into it.
+- **Split layout like iOS:** live things sit either side of the camera instead
+  of under it: artwork + waveform for music, phone + timer for calls, an
+  orange countdown ring + time for timers, bolt + percent for charging.
+- **Pops open for events:** silent switch (the bell rings, then a slash draws
+  across it for Silent; it buzzes for Vibrate), charging (battery fills up),
+  low battery (shakes), headphones / VPN / torch, new notifications, and a
+  finished timer (opens and shakes). Then it shrinks back.
+- **Incoming calls open the island by themselves**; the Decline / Accept
+  buttons pop in one after the other. Music controls land the same way.
+- **Two activities at once:** the second one splits off into a bubble with a
+  gooey neck, and merges back when the island opens.
+- **Lock screen padlock springs open** with a bounce when you unlock.
+- **Touch:** the island swells under your finger, stretches like rubber when you
+  pull it down (pull to open, push up to close), with a haptic tick.
+- Waveform bars each move on their own rhythm; the timer is iOS orange.
+
 ## 1.9
 
 Installs over 1.8.
