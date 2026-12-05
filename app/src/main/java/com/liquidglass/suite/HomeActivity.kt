@@ -26,20 +26,24 @@ class HomeActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        // A launcher never closes on back.
+        // A launcher never closes on back, and must not push itself behind the
+        // last app either (that brought old apps back to the front). Folders and
+        // search handle back themselves; otherwise back does nothing here.
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    moveTaskToBack(true)
-                }
+                override fun handleOnBackPressed() = Unit
             },
         )
         setContent {
             LiquidGlassTheme {
                 HomeScreen(
                     onOpenSettings = {
-                        startActivity(Intent(this, MainActivity::class.java))
+                        // Its own task: settings must not live inside the home task, or the
+                        // home screen shows up in Recents as a "running" app.
+                        startActivity(
+                            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
                     }
                 )
             }
