@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
 import com.liquidglass.suite.lockscreen.LockPrefs
 import com.liquidglass.suite.lockscreen.LockTrigger
+import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.standby.StandByPrefs
 import com.liquidglass.suite.standby.StandByTrigger
@@ -115,6 +117,7 @@ fun LiquidGlassApp() {
     ) { }
 
     var canReadWallpaper by remember { mutableStateOf(WallpaperDepth.canRead(context)) }
+    var depthHelper by remember { mutableStateOf(DepthCaptureService.isEnabled(context)) }
     val wallpaperLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { canReadWallpaper = WallpaperDepth.canRead(context) }
@@ -138,6 +141,7 @@ fun LiquidGlassApp() {
                 canPhone = PhoneWatcher.hasPermission(context)
                 canAnswer = PhoneWatcher.canAnswer(context)
                 canReadWallpaper = WallpaperDepth.canRead(context)
+                depthHelper = DepthCaptureService.isEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -521,12 +525,59 @@ fun LiquidGlassApp() {
                     title = "Clock behind wallpaper subject",
                     subtitle = when {
                         canReadWallpaper -> "Finds the person in your wallpaper and lifts them in front of the clock"
+                        DepthCaptureService.canCapture && depthHelper ->
+                            "On: the accessibility helper looks at your lock wallpaper once, and again only when it changes"
+                        DepthCaptureService.canCapture ->
+                            "Needs the accessibility helper to see your lock wallpaper (Android blocks reading it directly)"
                         WallpaperDepth.canRequest() -> "Needs photo access to read your wallpaper"
-                        else -> "Unavailable on Android 13+: apps can no longer read the wallpaper. Your normal wallpaper is shown instead."
+                        else -> "Not available on this Android version"
                     },
                     enabled = lockDepth,
                     onEnabledChange = { LockPrefs.setDepth(it) },
                 )
+                if (lockDepth && !canReadWallpaper && DepthCaptureService.canCapture && !depthHelper) {
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(
+                        "Turn on accessibility helper",
+                        onClick = { DepthCaptureService.openSettings(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "In Accessibility, open Installed apps \u2192 Liquid Glass lock screen depth and switch it on. If the switch is greyed out (\u201cRestricted setting\u201d), tap below, then \u22EE \u2192 Allow restricted settings, and try again.",
+                        color = Glass.TextDim,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    GlassButton(
+                        "Open app info",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}"),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = false,
+                    )
+                }
+                if (lockDepth && !canReadWallpaper && DepthCaptureService.canCapture && depthHelper) {
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(
+                        "Redo depth (after changing wallpaper)",
+                        onClick = {
+                            WallpaperDepth.clearCapture(context)
+                            Toast.makeText(context, "Lock the phone to see the new depth effect", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = false,
+                    )
+                }
                 if (lockDepth && !canReadWallpaper && WallpaperDepth.canRequest()) {
                     Spacer(Modifier.height(8.dp))
                     GlassButton(
@@ -550,7 +601,7 @@ fun LiquidGlassApp() {
                 SectionLabel("PANELS")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Swipe down from the right side of the home screen for Control Centre: brightness, volume, Wi-Fi, Bluetooth, silence, torch, camera, a 5-minute timer and your player. Swipe down anywhere else for Notification Centre with the clock and the real notifications.",
+                    text = "Swipe down from the right side of the home screen for the iOS-style Control Centre: Wi-Fi, Bluetooth, mobile data, aeroplane mode, your player, brightness and volume sliders, rotation lock, torch, timer, Focus, silent mode, calculator and camera. Swipe down anywhere else for Notification Centre.",
                     color = Glass.TextDim,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,

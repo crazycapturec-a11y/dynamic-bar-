@@ -1,0 +1,117 @@
+package com.liquidglass.suite.lockscreen
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.Settings
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+/**
+ * Accessibility helper. Android 13+ does not let apps read the wallpaper, so
+ * the lock-screen depth effect cannot get the wallpaper's pixels directly.
+ * Instead, the lock screen briefly draws nothing (the system paints the real
+ * lock wallpaper behind its window) and this service takes one screenshot of
+ * that bare wallpaper. The person in it is cut out on-device and cached; it is
+ * only taken again when the wallpaper changes.
+ *
+ * The service reads no screen content and receives no events beyond the
+ * minimum Android requires. It also opens the power menu and the system Quick
+ * Settings for the Control Centre buttons that need them.
+ */
+class DepthCaptureService : AccessibilityService() {
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        private var instance: DepthCaptureService? = null
+
+        /** True while the user has the service switched on and Android has bound it. */
+        val isRunning: Boolean get() = instance != null
+
+        /** Screenshots need Android 11. */
+        val canCapture: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        /** Whether the service is switched on in Accessibility settings (bound or not). */
+        fun isEnabled(context: Context): Boolean {
+            val ours = ComponentName(context, DepthCaptureService::class.java)
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ) ?: return false
+            return enabled.split(':').any { ComponentName.unflattenFromString(it) == ours }
+        }
+
+        fun openSettings(context: Context) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+
+        /** Takes a screenshot of the whole display, or returns null if it cannot. */
+        suspend fun captureScreen(): Bitmap? {
+            val service = instance ?: return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            return capture(service)
+        }
+
+        @RequiresApi(Build.VERSION_CODES.R)
+        private suspend fun capture(service: DepthCaptureService): Bitmap? =
+            suspendCancellableCoroutine { continuation ->
+                val callback = object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val bitmap = runCatching {
+                            val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                            // Hardware bitmaps cannot be read pixel by pixel; ML Kit needs a copy.
+                            val copy = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                            hardware?.recycle()
+                            copy
+                        }.getOrNull()
+                        runCatching { result.hardwareBuffer.close() }
+                        if (continuation.isActive) continuation.resume(bitmap)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        if (continuation.isActive) continuation.resume(null)
+                    }
+                }
+                runCatching {
+                    service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, callback)
+                }.onFailure { if (continuation.isActive) continuation.resume(null) }
+            }
+
+        /** Opens the system power menu. False when the service is off. */
+        fun openPowerMenu(): Boolean =
+            instance?.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) == true
+
+        /** Pulls down the system Quick Settings (screen recorder, cast, rotation tiles). */
+        fun openQuickSettings(): Boolean =
+            instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
+    }
+}

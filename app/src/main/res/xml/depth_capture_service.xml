@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screenshots only (for the lock-screen depth effect) plus the power-menu and
+     Quick Settings global actions. No window content, no key events. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:accessibilityEventTypes="typeAnnouncement"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
+    android:description="@string/depth_service_description"
+    android:notificationTimeout="1000"
+    android:settingsActivity="com.liquidglass.suite.MainActivity"
+    tools:ignore="UnusedAttribute" />

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -68,8 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.liquidglass.suite.ui.AppFont
 import com.liquidglass.suite.ui.ControlCenter
-import com.liquidglass.suite.ui.IosStatusBar
 
 private val DockShape = RoundedCornerShape(34.dp)
 private val Dim = Color(0xFFC7CCD6)
@@ -150,12 +152,20 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 )
         )
 
+        // Frosted home screen behind an open panel, like iOS (Android 12+).
+        val panelBlur by animateDpAsState(
+            targetValue = if (panel == HomePanel.None) 0.dp else 28.dp,
+            label = "panelBlur",
+        )
+
         Column(
             Modifier
                 .fillMaxSize()
+                .blur(panelBlur)
                 .navigationBarsPadding(),
         ) {
-            IosStatusBar()
+            // Android's own status bar is shown (transparent) above the home screen.
+            Spacer(Modifier.statusBarsPadding())
             TopBar(
                 defaultHome = defaultHome,
                 onSettings = onOpenSettings,
@@ -638,7 +648,7 @@ private fun SearchOverlay(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = AppFont),
                         cursorBrush = SolidColor(Color.White),
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         decorationBox = { inner ->

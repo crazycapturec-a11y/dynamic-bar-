@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -17,6 +18,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,15 +29,24 @@ import java.util.concurrent.TimeUnit
  *
  * Reading the wallpaper's pixels needs storage access: READ_EXTERNAL_STORAGE on
  * Android 8.1–12, and all-files access on 13+ (which this app does not ask for).
- * When it cannot be read, [load] returns null and the lock screen falls back
- * to the system wallpaper drawn behind its window, without the depth effect.
+ * When it cannot be read, [load] returns null.
+ *
+ * Android 11+ has a second route that needs no storage access: with the
+ * [DepthCaptureService] accessibility service on, the lock screen takes one
+ * screenshot of the bare lock wallpaper ([fromCapture]). Only the cut-out
+ * person is kept, on disk, keyed to the wallpaper ID, so it is reused until
+ * the wallpaper changes. Captured layers are screen-aligned: the system keeps
+ * drawing the real wallpaper and only the person is painted over the clock.
  */
 object WallpaperDepth {
 
     data class Layers(
-        val background: ImageBitmap,
+        /** The wallpaper itself, or null when the system draws it behind the window. */
+        val background: ImageBitmap?,
         /** The subject cut out of the photo, or null when there is nobody. */
         val foreground: ImageBitmap?,
+        /** True when [foreground] matches the screen exactly (from a screenshot). */
+        val screenAligned: Boolean = false,
     )
 
     private var cacheKey: String? = null
@@ -70,6 +81,82 @@ object WallpaperDepth {
         cacheKey = key
         return layers
     }
+
+    /* ---------------- Screenshot route (accessibility, Android 11+) ---------------- */
+
+    /** Changes whenever the lock (or home) wallpaper or the screen size changes. */
+    fun lockWallpaperKey(context: Context): String {
+        val metrics = context.resources.displayMetrics
+        val ids = runCatching {
+            val manager = WallpaperManager.getInstance(context)
+            "${manager.getWallpaperId(WallpaperManager.FLAG_LOCK)}-${manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)}"
+        }.getOrDefault("unknown")
+        return "$ids-${metrics.widthPixels}x${metrics.heightPixels}"
+    }
+
+    /** True when the lock screen uses the same picture as the home screen. */
+    fun lockSharesHomeWallpaper(context: Context): Boolean = runCatching {
+        WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK) < 0
+    }.getOrDefault(false)
+
+    /** The saved cut-out for the current wallpaper, or null if a new screenshot is needed. */
+    fun cachedCapture(context: Context): Layers? {
+        val prefs = capturePrefs(context)
+        if (prefs.getString(KEY_WALLPAPER, null) != lockWallpaperKey(context)) return null
+        if (prefs.getBoolean(KEY_NO_SUBJECT, false)) return Layers(null, null, screenAligned = true)
+        val file = subjectFile(context)
+        val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() ?: return null
+        return Layers(null, bitmap.asImageBitmap(), screenAligned = true)
+    }
+
+    /**
+     * Cuts the person out of a screenshot of the bare wallpaper and saves it.
+     * Blocking; call from a background dispatcher. If segmentation fails (for
+     * example the ML Kit model is still downloading) nothing is saved, so the
+     * next lock screen tries again.
+     */
+    fun fromCapture(context: Context, screenshot: Bitmap): Layers {
+        val key = lockWallpaperKey(context)
+        val scaled = downscale(screenshot, CAPTURE_EDGE)
+        val result = runCatching { cutSubject(scaled) }
+        if (result.isFailure) return Layers(null, null, screenAligned = true)
+        val subject = result.getOrNull()
+
+        val file = subjectFile(context)
+        val saved = if (subject != null) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                file.outputStream().use { subject.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }.isSuccess
+        } else {
+            file.delete()
+            true
+        }
+        if (saved) {
+            capturePrefs(context).edit()
+                .putString(KEY_WALLPAPER, key)
+                .putBoolean(KEY_NO_SUBJECT, subject == null)
+                .apply()
+        }
+        return Layers(null, subject?.asImageBitmap(), screenAligned = true)
+    }
+
+    /** Forgets the saved cut-out so the next lock screen takes a new screenshot. */
+    fun clearCapture(context: Context) {
+        capturePrefs(context).edit().clear().apply()
+        subjectFile(context).delete()
+    }
+
+    private fun capturePrefs(context: Context) =
+        context.getSharedPreferences("depth_capture", Context.MODE_PRIVATE)
+
+    private fun subjectFile(context: Context) = File(File(context.filesDir, "depth"), "subject.png")
+
+    private const val KEY_WALLPAPER = "wallpaper"
+    private const val KEY_NO_SUBJECT = "no_subject"
+    private const val CAPTURE_EDGE = 1600
+
+    /* ---------------- Direct route (storage permission) ---------------- */
 
     private fun cacheKey(context: Context, depth: Boolean): String = runCatching {
         val manager = WallpaperManager.getInstance(context)
