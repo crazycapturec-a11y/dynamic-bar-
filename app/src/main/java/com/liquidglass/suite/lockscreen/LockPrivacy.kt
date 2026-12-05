@@ -36,18 +36,19 @@ object LockPrivacy {
     }
 
     /** The version of [notice] that may be shown while locked, or null to hide it. */
-    fun forLockScreen(notice: ActiveNotice, policy: Policy): ActiveNotice? {
-        if (!policy.showNotifications) return null
+    fun forLockScreen(notice: ActiveNotice, policy: Policy, always: Boolean = false): ActiveNotice? {
+        if (!policy.showNotifications && !always) return null
         return when {
-            notice.visibility <= Notification.VISIBILITY_SECRET -> null
+            // "Always show": secret ones still appear, but only as "Contents hidden".
+            notice.visibility <= Notification.VISIBILITY_SECRET -> if (always) redact(notice) else null
             notice.visibility >= Notification.VISIBILITY_PUBLIC -> notice
             policy.showPrivate -> notice
             else -> redact(notice)
         }
     }
 
-    fun filter(notices: List<ActiveNotice>, policy: Policy): List<ActiveNotice> =
-        notices.mapNotNull { forLockScreen(it, policy) }
+    fun filter(notices: List<ActiveNotice>, policy: Policy, always: Boolean = false): List<ActiveNotice> =
+        notices.mapNotNull { forLockScreen(it, policy, always) }
 
     private fun redact(notice: ActiveNotice): ActiveNotice {
         val title = notice.publicTitle

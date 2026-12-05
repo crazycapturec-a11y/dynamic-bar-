@@ -44,10 +44,12 @@ object IslandPrefs {
     private val vpnPillPref = BooleanPref("vpn_pill", true)
     private val headsetPillPref = BooleanPref("headset_pill", true)
     private val autoAnchorPref = BooleanPref("auto_anchor", true)
+    private val aiGlowPref = BooleanPref("ai_glow", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
+        aiGlowPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -62,6 +64,8 @@ object IslandPrefs {
     val vpnPill: StateFlow<Boolean> = vpnPillPref.state
     val headsetPill: StateFlow<Boolean> = headsetPillPref.state
     val autoAnchor: StateFlow<Boolean> = autoAnchorPref.state
+    /** Siri-style rainbow glow while an assistant or AI app is on screen. */
+    val aiGlow: StateFlow<Boolean> = aiGlowPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -97,4 +101,5 @@ object IslandPrefs {
     fun setVpnPill(value: Boolean) = vpnPillPref.set(prefs, value)
     fun setHeadsetPill(value: Boolean) = headsetPillPref.set(prefs, value)
     fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
+    fun setAiGlow(value: Boolean) = aiGlowPref.set(prefs, value)
 }

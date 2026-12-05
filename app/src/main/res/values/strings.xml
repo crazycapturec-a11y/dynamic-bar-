@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Liquid Glass</string>
     <string name="depth_service_label">Liquid Glass lock screen depth</string>
-    <string name="depth_service_description">Takes one screenshot of your bare lock-screen wallpaper so the lock screen clock can sit behind the person in it, like iPhone. It is taken again only when the wallpaper changes, stays on this phone, and reads nothing else on screen. Also opens the power menu and Quick Settings from Control Centre.</string>
+    <string name="depth_service_description">Takes one screenshot of your bare lock-screen wallpaper so the lock screen clock can sit behind the person in it, like iPhone. It is taken again only when the wallpaper changes and stays on this phone. Also blurs the home screen behind panels on phones without live blur, opens the power menu and Quick Settings from Control Centre, and notices which app is in front (only its name, never what is on screen) so the Dynamic Island can glow while an AI assistant is open.</string>
 </resources>

@@ -49,6 +49,7 @@ import com.liquidglass.suite.lockscreen.cardTextColor
 import com.liquidglass.suite.lockscreen.rememberCardColor
 import com.liquidglass.suite.notify.NotifyPrefs
 import com.liquidglass.suite.notify.Verdict
+import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.WindowBlur
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -83,7 +84,7 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     val shown = remember(all) { all.filter { it.verdict.inCenter && it.verdict != Verdict.Summary && !it.isMedia } }
     val notices = shown
     val context = LocalContext.current
-    val blurs = remember { WindowBlur.supported(context) }
+    val blurs = remember { WindowBlur.supported(context) } || FrostedBackdrop.image != null
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var now by remember { mutableStateOf(Date()) }

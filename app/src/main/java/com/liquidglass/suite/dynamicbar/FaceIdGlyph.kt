@@ -1,0 +1,134 @@
+package com.liquidglass.suite.dynamicbar
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Dp
+import kotlin.math.sin
+
+/** Timeline of the Face ID unlock animation (see [FaceIdUnlock]). */
+object FaceIdPhases {
+    const val TOTAL_MS = 1_050
+
+    enum class Phase { Scanning, Processing, Done }
+
+    private const val SCAN_END = 0.42f
+    private const val PROCESS_END = 0.66f
+
+    fun phase(t: Float): Phase = when {
+        t < SCAN_END -> Phase.Scanning
+        t < PROCESS_END -> Phase.Processing
+        else -> Phase.Done
+    }
+
+    /** 0..1 progress inside the phase that [t] (0..1 over the whole animation) is in. */
+    fun local(t: Float): Float {
+        val c = t.coerceIn(0f, 1f)
+        return when (phase(c)) {
+            Phase.Scanning -> c / SCAN_END
+            Phase.Processing -> (c - SCAN_END) / (PROCESS_END - SCAN_END)
+            Phase.Done -> (c - PROCESS_END) / (1f - PROCESS_END)
+        }.coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * The iPhone Face ID sequence in the island when the phone unlocks: the face
+ * glyph with a scan line sweeping over it, its corners spinning into a ring
+ * while it "processes", then a green tick that draws itself.
+ */
+@Composable
+fun FaceIdUnlock(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White) {
+    val time = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        time.animateTo(1f, tween(FaceIdPhases.TOTAL_MS, easing = LinearEasing))
+    }
+    val tickPath = remember { Path() }
+    Canvas(modifier.size(size)) {
+        val t = time.value
+        val k = FaceIdPhases.local(t)
+        when (FaceIdPhases.phase(t)) {
+            FaceIdPhases.Phase.Scanning -> drawFace(color, k)
+            FaceIdPhases.Phase.Processing -> drawRing(color, k)
+            FaceIdPhases.Phase.Done -> drawTick(FaceIdGreen, k, tickPath)
+        }
+    }
+}
+
+private val FaceIdGreen = Color(0xFF34C759)
+
+private fun DrawScope.drawFace(color: Color, k: Float) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val arm = w * 0.26f
+    val inset = w * 0.06f
+    // Four corner brackets.
+    listOf(
+        Triple(Offset(inset, inset), 1f, 1f),
+        Triple(Offset(w - inset, inset), -1f, 1f),
+        Triple(Offset(inset, w - inset), 1f, -1f),
+        Triple(Offset(w - inset, w - inset), -1f, -1f),
+    ).forEach { (corner, dx, dy) ->
+        drawLine(color, corner, corner + Offset(arm * dx, 0f), stroke.width, StrokeCap.Round)
+        drawLine(color, corner, corner + Offset(0f, arm * dy), stroke.width, StrokeCap.Round)
+    }
+    // Eyes, nose, smile.
+    drawLine(color, Offset(w * 0.36f, w * 0.38f), Offset(w * 0.36f, w * 0.46f), stroke.width, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.64f, w * 0.38f), Offset(w * 0.64f, w * 0.46f), stroke.width, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.5f, w * 0.38f), Offset(w * 0.5f, w * 0.56f), stroke.width * 0.9f, StrokeCap.Round)
+    drawArc(
+        color, 20f, 140f, false,
+        topLeft = Offset(w * 0.34f, w * 0.48f), size = Size(w * 0.32f, w * 0.2f), style = stroke,
+    )
+    // The scan line sweeping down and back up.
+    val y = inset + (w - inset * 2) * (0.5f - 0.5f * kotlin.math.cos(k * 2f * Math.PI.toFloat()))
+    drawLine(
+        color.copy(alpha = 0.55f + 0.45f * sin(k * Math.PI.toFloat())),
+        Offset(w * 0.12f, y), Offset(w * 0.88f, y), w * 0.05f, StrokeCap.Round,
+    )
+}
+
+private fun DrawScope.drawRing(color: Color, k: Float) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round)
+    rotate(k * 360f) {
+        // Four arcs that close into a ring, like the corners rolling up.
+        val gap = 60f * (1f - k)
+        repeat(4) { i ->
+            drawArc(
+                color, i * 90f + gap / 2f, 90f - gap, false,
+                topLeft = Offset(w * 0.12f, w * 0.12f), size = Size(w * 0.76f, w * 0.76f), style = stroke,
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawTick(color: Color, k: Float, path: Path) {
+    val w = size.width
+    drawCircle(color, radius = w * 0.40f * (0.85f + 0.15f * k), style = Stroke(w * 0.08f))
+    path.reset()
+    path.moveTo(w * 0.30f, w * 0.52f)
+    path.lineTo(w * 0.45f, w * 0.66f)
+    path.lineTo(w * 0.71f, w * 0.38f)
+    val measure = PathMeasure()
+    measure.setPath(path, false)
+    val partial = Path()
+    measure.getSegment(0f, measure.length * k, partial, true)
+    drawPath(partial, color, style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}

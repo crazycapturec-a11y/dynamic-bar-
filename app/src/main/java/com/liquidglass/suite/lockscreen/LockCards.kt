@@ -352,66 +352,73 @@ fun LockPlayer(
     onOutput: () -> Unit = {},
 ) {
     val position = rememberLivePosition(music)
+    // iOS keeps the lock player small. Size it to the screen: phones shorter
+    // than ~800dp get a slightly tighter card.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val k = (screen / 820f).coerceIn(0.82f, 1f)
     Column(
         Modifier
             .fillMaxWidth()
             .cardSurface(style)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 14.dp * k, vertical = 11.dp * k),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showArt) {
-                Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onArt)) {
-                    Artwork(music.artwork, 52.dp, 10.dp)
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onArt)) {
+                    Artwork(music.artwork, 40.dp * k, 8.dp)
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     music.title,
                     color = style.text,
-                    fontSize = 16.sp,
+                    fontSize = (14.5f * k).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     music.artist,
-                    color = style.text.copy(alpha = 0.65f),
-                    fontSize = 14.sp,
+                    color = style.text.copy(alpha = 0.62f),
+                    fontSize = (13f * k).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Icon(
                 painter = painterResource(R.drawable.ic_cc_waveform),
                 contentDescription = null,
-                tint = style.text.copy(alpha = if (music.playing) 0.9f else 0.4f),
-                modifier = Modifier.size(22.dp),
+                tint = (if (music.playing) music.accent else style.text).copy(alpha = if (music.playing) 0.95f else 0.4f),
+                modifier = Modifier.size(18.dp),
             )
         }
         if (music.durationMs > 0) {
-            Spacer(Modifier.height(12.dp))
-            ScrubBar(position, music.durationMs, style.text) { MediaActions.seekTo(it) }
-            Row(Modifier.fillMaxWidth()) {
-                Text(clock(position), color = style.text.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.weight(1f))
-                Text("-" + clock(music.durationMs - position), color = style.text.copy(alpha = 0.55f), fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp * k))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(clock(position), color = style.text.copy(alpha = 0.55f), fontSize = 10.sp)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    ScrubBar(position, music.durationMs, style.text) { MediaActions.seekTo(it) }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("-" + clock(music.durationMs - position), color = style.text.copy(alpha = 0.55f), fontSize = 10.sp)
             }
         }
-        Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp * k),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton(GlyphKind.Prev, 46.dp, Color.Transparent, style.text) { MediaActions.previous() }
+                RoundButton(GlyphKind.Prev, 36.dp * k, Color.Transparent, style.text) { MediaActions.previous() }
                 RoundButton(
                     if (music.playing) GlyphKind.Pause else GlyphKind.Play,
-                    56.dp,
+                    42.dp * k,
                     Color.Transparent,
                     style.text,
                 ) { MediaActions.toggle() }
-                RoundButton(GlyphKind.Next, 46.dp, Color.Transparent, style.text) { MediaActions.next() }
+                RoundButton(GlyphKind.Next, 36.dp * k, Color.Transparent, style.text) { MediaActions.next() }
             }
             Icon(
                 painter = painterResource(R.drawable.ic_cc_airplay),
@@ -419,7 +426,7 @@ fun LockPlayer(
                 tint = style.text.copy(alpha = 0.8f),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .size(34.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onOutput)
                     .padding(6.dp),

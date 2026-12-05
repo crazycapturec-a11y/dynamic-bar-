@@ -9,6 +9,8 @@ import android.os.Build
 import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import com.liquidglass.suite.dynamicbar.AiFocus
+import com.liquidglass.suite.dynamicbar.IslandController
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -21,8 +23,10 @@ import kotlin.coroutines.resume
  * that bare wallpaper. The person in it is cut out on-device and cached; it is
  * only taken again when the wallpaper changes.
  *
- * The service reads no screen content and receives no events beyond the
- * minimum Android requires. It also opens the power menu and the system Quick
+ * The service reads no screen content. The only events it receives are
+ * "a different window came to the front", used to tell when an assistant or
+ * AI app is open so the island can show the Siri glow (see [AiFocus]).
+ * It also opens the power menu and the system Quick
  * Settings for the Control Centre buttons that need them.
  */
 class DepthCaptureService : AccessibilityService() {
@@ -32,12 +36,32 @@ class DepthCaptureService : AccessibilityService() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Only window changes are subscribed (no content): the package of the
+        // window that came to the front decides the island's Siri glow.
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val ai = AiFocus.next(
+            current = IslandController.aiActive.value,
+            packageName = pkg,
+            ownPackage = packageName,
+            isKeyboard = isKeyboard(pkg),
+            className = event.className?.toString(),
+        )
+        if (ai != IslandController.aiActive.value) IslandController.setAiActive(ai)
+    }
+
+    private fun isKeyboard(pkg: String): Boolean = runCatching {
+        Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
+            ?.split(':')
+            ?.any { it.substringBefore('/') == pkg } == true
+    }.getOrDefault(false)
 
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        IslandController.setAiActive(false)
         return super.onUnbind(intent)
     }
 

@@ -207,6 +207,15 @@ object IslandController {
         }
     }
 
+    private val _aiActive = MutableStateFlow(false)
+
+    /** An assistant or AI chat app is on screen: the island glows like Siri. */
+    val aiActive: StateFlow<Boolean> = _aiActive.asStateFlow()
+
+    fun setAiActive(value: Boolean) {
+        _aiActive.value = value
+    }
+
     /** The current player, whatever the island is showing (Control Centre, lock screen). */
     val nowPlaying: StateFlow<IslandContent.Music?> = media.asStateFlow()
 
@@ -289,4 +298,4 @@ object IslandController {
  */
 enum class LockBadge { None, Locked, Unlocked }
 
-private const val UNLOCKED_BADGE_MS = 1_300L
+private const val UNLOCKED_BADGE_MS = 1_700L

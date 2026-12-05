@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -675,6 +676,23 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     RowGap()
     NavRow("Filter & Summary", R.drawable.ic_set_bell, SetUi.Red, value = if (summary) "Summary on" else null, onClick = openFilter)
 
+    RowGap()
+    val alwaysOnLock by NotifyPrefs.alwaysOnLock.collectAsState()
+    ToggleRow(
+        title = "Always show on this lock screen",
+        subtitle = "Show cards even when Android\u2019s own lock screen setting hides notifications (Samsung: Settings \u203A Lock screen \u203A Notifications).",
+        checked = alwaysOnLock,
+        onCheckedChange = { NotifyPrefs.setAlwaysOnLock(it) },
+    )
+    RowGap()
+    val homeBanners by NotifyPrefs.homeBanners.collectAsState()
+    ToggleRow(
+        title = "Banners on the home screen",
+        subtitle = "New notifications slide down as iOS cards while you are on the Liquid Glass home screen.",
+        checked = homeBanners,
+        onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
+    )
+
     SectionHeader("More on the lock screen")
     ToggleRow(
         title = "Lock screen player",
@@ -1021,11 +1039,31 @@ internal fun ColumnScope.BlurGlassPage() {
     Spacer(Modifier.height(12.dp))
 
     if (tab == 0) {
-        SetRow(
-            "Live blur supported",
-            value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Yes" else "No",
-        )
-        Footnote("Blur strength also sets how much the wallpaper blurs behind Control Centre, Notification Centre and the app menu on the home screen (Android 12+). Lock screen glass uses the picture below.")
+        val context = LocalContext.current
+        // Re-read when the page comes back (after turning the helper on).
+        var mode by remember { mutableStateOf(FrostedBackdrop.mode(context)) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        LaunchedEffect(lifecycle) {
+            lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                mode = FrostedBackdrop.mode(context)
+            }
+        }
+        when (mode) {
+            FrostedBackdrop.Mode.Live -> SetRow("Home screen blur", value = "Live")
+            FrostedBackdrop.Mode.Snapshot -> SetRow(
+                "Home screen blur",
+                subtitle = "Your phone switches Android\u2019s live blur off, so Liquid Glass blurs a snapshot instead.",
+                value = "On",
+            )
+            FrostedBackdrop.Mode.None -> SetRow(
+                "Turn on home screen blur",
+                subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
+                    "Turn on the Liquid Glass helper in Accessibility and the home screen blurs a snapshot instead.",
+                action = "Turn on",
+                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+            )
+        }
+        Footnote("Blur strength sets how much the home screen blurs behind Control Centre, Notification Centre, Search and the app menu. Lock screen glass uses the picture below.")
         RowGap()
         WallpaperRow()
         RowGap()

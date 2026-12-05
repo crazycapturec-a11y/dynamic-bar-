@@ -3,6 +3,67 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.15
+
+Installs over 1.14. Changes from your feedback on the Samsung (One UI,
+Android 17) phone.
+
+**Blur on Samsung**
+
+- One UI switches off Android's live window blur, so 1.14's blur did nothing
+  there. Home screen panels (Control Centre, Notification Centre, the app menu
+  and Search) now get blur another way: the accessibility helper takes one
+  picture of the home screen just before a panel opens, and the app blurs it.
+  - To use it, turn on the helper in Settings → Blur & Liquid Glass →
+    "Turn on home screen blur".
+  - That row now tells you which kind of blur your phone gets.
+
+**Lock screen**
+
+- The music player card is smaller and scales to your screen. Album art,
+  text and buttons shrink on shorter phones, and there's a time-left counter
+  and an AirPlay-style output button.
+- Missing notification cards: Samsung's "Hide content" or "Notifications on
+  lock screen" setting was hiding them.
+  - New switch: Lock Screen → Notifications → **Always show on this lock
+    screen**. Secret notifications still show as "Contents hidden".
+  - When Android holds cards back, a pill says how many.
+- With big album art on, the newest notification card still shows under it.
+
+**Home screen**
+
+- **Search, like iOS:** pull down anywhere on the home screen, or tap Search.
+  - Siri Suggestions show the apps you open most.
+  - Results appear as you type.
+  - "Ask ChatGPT / Gemini / Claude …" rows for the AI apps you have.
+  - Search Web and Play Store rows, and Recent Searches with Clear.
+- **Gestures:** pull down from the top-left for Notification Centre, or from
+  the top-right corner for Control Centre.
+- **Notification banners:** new notifications slide down as glass cards.
+  Tap to open, flick up to dismiss, or they leave after a few seconds.
+  - The island doesn't show the same notification twice.
+  - Switch: Lock Screen → Notifications → **Banners on the home screen**.
+- Icons are back to the apps' own icons by default.
+- Lighter shading over the wallpaper.
+- The Weather widget is painted with the sky, like iOS.
+
+**Dynamic Island**
+
+- The music waveform works with every player, not just Spotify. YouTube,
+  browsers and radio apps that pause to buffer no longer freeze it, and the
+  bars take the album art's colour.
+- Players that don't fill in the title field (some browsers and video apps)
+  now show too.
+- The bars move like iOS's live waveform, each one at its own rhythm.
+- **AI glow:** the island swells into a lens with a moving rainbow, like Siri
+  in iOS 27, whenever Gemini, ChatGPT, Claude, Copilot, Perplexity, Bixby,
+  Google Assistant or another AI app is open.
+  - Switch: Behaviour → Live Pills → AI glow.
+  - It needs the accessibility helper, which now also tells the island which
+    app is in front. It sees only the app's name, never what's on screen.
+- **Face ID-style unlock:** when you unlock, the island plays the scan, ring
+  and green tick before the open lock.
+
 ## 1.14
 
 Installs over 1.13. Fixes from your device feedback: blur, notification cards,

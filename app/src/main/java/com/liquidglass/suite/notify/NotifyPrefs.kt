@@ -32,6 +32,8 @@ object NotifyPrefs {
     private val playerPref = BooleanPref("lock_player", true)
     private val playerArtPref = BooleanPref("lock_player_big_art", true)
     private val livePref = BooleanPref("live_activities", true)
+    private val alwaysOnLockPref = BooleanPref("always_on_lock", false)
+    private val homeBannersPref = BooleanPref("home_banners", true)
 
     // Filter
     private val adsPref = BooleanPref("filter_ads", true)
@@ -58,7 +60,7 @@ object NotifyPrefs {
 
     private val all = listOf(
         iosPref.asPref(), groupPref.asPref(), messengersFirstPref.asPref(), hideTextPref.asPref(),
-        playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
+        playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), alwaysOnLockPref.asPref(), homeBannersPref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
         systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
         keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
         presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
@@ -69,6 +71,10 @@ object NotifyPrefs {
     val messengersFirst: StateFlow<Boolean> = messengersFirstPref.state
     val hideText: StateFlow<Boolean> = hideTextPref.state
     val lockPlayer: StateFlow<Boolean> = playerPref.state
+    /** Show cards on our lock screen even when Android's lock screen setting hides notifications. */
+    val alwaysOnLock: StateFlow<Boolean> = alwaysOnLockPref.state
+    /** iOS banners at the top of the home screen when a notification arrives. */
+    val homeBanners: StateFlow<Boolean> = homeBannersPref.state
     /** Big album art in the middle of the lock screen (else the compact player card). */
     val lockPlayerArt: StateFlow<Boolean> = playerArtPref.state
     val liveActivities: StateFlow<Boolean> = livePref.state
@@ -117,6 +123,8 @@ object NotifyPrefs {
     fun setMessengersFirst(value: Boolean) = messengersFirstPref.set(prefs, value)
     fun setHideText(value: Boolean) = hideTextPref.set(prefs, value)
     fun setLockPlayer(value: Boolean) = playerPref.set(prefs, value)
+    fun setAlwaysOnLock(value: Boolean) = alwaysOnLockPref.set(prefs, value)
+    fun setHomeBanners(value: Boolean) = homeBannersPref.set(prefs, value)
     fun setLockPlayerArt(value: Boolean) = playerArtPref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = livePref.set(prefs, value)
     fun setFilterAds(value: Boolean) = adsPref.set(prefs, value)
