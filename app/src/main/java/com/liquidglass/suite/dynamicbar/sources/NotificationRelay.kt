@@ -22,6 +22,13 @@ import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.lockscreen.LockPrivacy
+import com.liquidglass.suite.notify.HeldNotice
+import com.liquidglass.suite.notify.NoticeFacts
+import com.liquidglass.suite.notify.NoticeRules
+import com.liquidglass.suite.notify.NotifyPrefs
+import com.liquidglass.suite.notify.SummaryScheduler
+import com.liquidglass.suite.notify.SummaryStore
+import com.liquidglass.suite.notify.Verdict
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +64,9 @@ class NotificationRelay : NotificationListenerService() {
     private var artwork: ImageBitmap? = null
 
     private val labels = ConcurrentHashMap<String, String>()
+
+    /** Last notification per app (key and text), for the duplicate filter. */
+    private val lastPosted = ConcurrentHashMap<String, Pair<String, NoticeFacts>>()
 
     /** Keys already previewed, so "alert once" updates do not pop up again. */
     private val previewed = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
@@ -129,8 +139,33 @@ class NotificationRelay : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
-        if (posted.packageName == packageName) return
+        if (posted.packageName == packageName) {
+            // Our own Scheduled Summary belongs on the lock screen like any notification.
+            if (posted.tag == SummaryScheduler.NOTIFICATION_TAG) scheduleRefresh()
+            return
+        }
         scheduleRefresh()
+
+        // Filter & Summary: decide where this one may appear before anything pops up.
+        val facts = factsOf(posted, rankingFor(posted.key))
+        val previous = lastPosted[posted.packageName]?.takeIf { it.first != posted.key }?.second
+        lastPosted[posted.packageName] = posted.key to facts
+        val verdict = NoticeRules.verdict(facts, NotifyPrefs.filterConfig(), previous)
+        when (verdict) {
+            Verdict.Summary -> {
+                SummaryStore.add(
+                    this,
+                    HeldNotice(posted.packageName, appLabel(posted.packageName), facts.title, facts.body, posted.postTime),
+                )
+                if (NotifyPrefs.removeFromShade.value && posted.isClearable) {
+                    runCatching { cancelNotification(posted.key) }
+                }
+            }
+            Verdict.Hide -> if (NotifyPrefs.removeFromShade.value && posted.isClearable) {
+                runCatching { cancelNotification(posted.key) }
+            }
+            else -> Unit
+        }
 
         val notification = posted.notification
         if (notification.category == Notification.CATEGORY_TRANSPORT) {
@@ -139,6 +174,7 @@ class NotificationRelay : NotificationListenerService() {
             return
         }
         if (!IslandPrefs.notices.value) return
+        if (!verdict.popsUp) return
 
         val ranking = rankingFor(posted.key)
         val extras = notification.extras ?: return
@@ -206,7 +242,7 @@ class NotificationRelay : NotificationListenerService() {
             .getOrDefault(emptyList())
 
         return posted.asSequence()
-            .filter { it.packageName != packageName }
+            .filter { it.packageName != packageName || it.tag == SummaryScheduler.NOTIFICATION_TAG }
             .filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
             .sortedByDescending { it.postTime }
             .take(12)
@@ -234,6 +270,19 @@ class NotificationRelay : NotificationListenerService() {
                 ?.asImageBitmap()
         }.getOrNull()
 
+        val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val progress = when {
+            extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false) -> -1f
+            progressMax > 0 -> (extras.getInt(Notification.EXTRA_PROGRESS, 0).toFloat() / progressMax).coerceIn(0f, 1f)
+            else -> null
+        }
+        val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+        val verdict = if (sbn.packageName == packageName) {
+            Verdict.Show
+        } else {
+            NoticeRules.verdict(factsOf(sbn, ranking), NotifyPrefs.filterConfig())
+        }
+
         return ActiveNotice(
             key = sbn.key,
             packageName = sbn.packageName,
@@ -249,6 +298,29 @@ class NotificationRelay : NotificationListenerService() {
             ),
             publicTitle = publicTitle,
             publicBody = publicBody,
+            category = notification.category,
+            ongoing = ongoing,
+            progress = progress,
+            verdict = verdict,
+        )
+    }
+
+    /** The parts of a notification that Filter & Summary look at. */
+    private fun factsOf(sbn: StatusBarNotification, ranking: Ranking?): NoticeFacts {
+        val notification = sbn.notification
+        val extras = notification.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val body = (extras?.getCharSequence(Notification.EXTRA_TEXT) ?: extras?.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            ?.toString()?.trim().orEmpty()
+        return NoticeFacts(
+            packageName = sbn.packageName,
+            title = title,
+            body = body,
+            category = notification.category,
+            importance = ranking?.importance ?: NotificationManager.IMPORTANCE_UNSPECIFIED,
+            ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
+            foregroundService = notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0,
+            postedAt = sbn.postTime,
         )
     }
 

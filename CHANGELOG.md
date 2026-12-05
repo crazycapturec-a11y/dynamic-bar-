@@ -3,6 +3,57 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.12
+
+Installs over 1.11. The big lock screen update, modelled on Owl Island.
+
+**Clock & Widgets** (Settings → Lock Screen → General)
+
+- **iOS-style clock** with a live preview pinned at the top. Four fonts
+  (Classic, Rounded, Serif, Condensed), Weight and Size sliders, and eight colours.
+- **Spider-Man style:** each digit hangs to its own length. Set it with the
+  Hour/Minute sliders, the default preset, or by dragging the digits in the preview.
+- **Material:** Solid, Glass or Clear. Glass shows your wallpaper blurred inside
+  the digits once you pick it under "Wallpaper for glass". Depth effect toggle.
+- **Widgets:** battery ring, weather, date, alarm, Bluetooth devices,
+  sunrise/sunset, world clock, plus the wide Up Next, Forecast and Batteries.
+  Four slots, with "Weather next to date" on top of those. Move each widget
+  with arrows or by dragging it, and reset with "Put all back in a row".
+
+**Hide System Clutter**
+
+- A guided "Hide everything": opens each Android setting (lock clock,
+  shortcuts, lock screen notifications, status bar icons, Now bar music) with
+  a hint, and marks each one Hidden or Check. Android doesn't let apps switch
+  these off themselves.
+- "Hide heads-up notifications" works after a one-time adb permission.
+
+**Notifications**
+
+- **iOS-style stacks:** grouped by app, messengers first, tap a stack to expand
+  it. Options: hide text (sender only), lock screen player, Live Activities
+  (navigation, rides, timers) on the lock screen.
+- **Filter & Summary:** filters for ads, screenshots, system noise ("running in
+  background"), counters and duplicates, plus quiet ones (Center only), keyword
+  filters and per-app rules. Optional "Remove from shade".
+- **Scheduled Summary:** chosen apps wait and arrive together at your times
+  (08:00 and 18:00 by default). People, calls, alarms and reminders still
+  come straight through.
+- **Cards:** eight colours, Hue/Saturation/Brightness/Opacity, and "Raise
+  notifications" to keep them clear of the fingerprint sensor.
+- **Blur & Liquid Glass:** blur strength, plus a refraction lens on Android 13+
+  with Refraction, Edge, Highlight, Rainbow and Clarity controls.
+
+**New permissions**, each asked for only when you switch on the widget that needs it:
+
+- **Internet and approximate location** for weather. It comes from the free
+  Open-Meteo service and sends only your rough location.
+- **Nearby devices (Bluetooth)** for the Devices and Batteries widgets.
+- **Calendar** for Up Next.
+
+New bundled fonts (digits only): Nunito and Noto Serif Display, both SIL OFL 1.1.
+The licences are in `licenses/`.
+
 ## 1.11
 
 Installs over 1.10.

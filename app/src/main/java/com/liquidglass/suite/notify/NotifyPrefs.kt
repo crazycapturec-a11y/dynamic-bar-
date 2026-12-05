@@ -1,0 +1,189 @@
+package com.liquidglass.suite.notify
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.liquidglass.suite.prefs.BooleanPref
+import com.liquidglass.suite.prefs.FloatPref
+import com.liquidglass.suite.prefs.IntPref
+import com.liquidglass.suite.prefs.StringPref
+import com.liquidglass.suite.prefs.StringSetPref
+import com.liquidglass.suite.prefs.asPref
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+
+/** Card colour presets on Lock Screen → Cards: hue (0–360), saturation, brightness. */
+data class CardPreset(val hue: Float, val saturation: Float, val brightness: Float)
+
+/**
+ * Lock-screen notification settings, filters and the Scheduled Summary. Read by
+ * the notification listener (filters), the lock screen (cards) and settings.
+ */
+object NotifyPrefs {
+
+    private const val FILE = "notify_prefs"
+
+    private var prefs: SharedPreferences? = null
+
+    // Lock Screen → Notifications
+    private val iosPref = BooleanPref("ios_notifications", true)
+    private val groupPref = BooleanPref("group_by_app", true)
+    private val messengersFirstPref = BooleanPref("messengers_first", true)
+    private val hideTextPref = BooleanPref("hide_text", false)
+    private val playerPref = BooleanPref("lock_player", true)
+    private val livePref = BooleanPref("live_activities", true)
+
+    // Filter
+    private val adsPref = BooleanPref("filter_ads", true)
+    private val screenshotsPref = BooleanPref("filter_screenshots", true)
+    private val systemPref = BooleanPref("filter_system", true)
+    private val countersPref = BooleanPref("filter_counters", true)
+    private val quietPref = BooleanPref("filter_quiet", true)
+    private val removePref = BooleanPref("remove_from_shade", false)
+    private val keywordsPref = StringSetPref("keywords")
+    private val rulesPref = StringPref("app_rules", "{}")
+
+    // Summary
+    private val summaryPref = BooleanPref("summary", false)
+    private val summaryTimesPref = StringPref("summary_times", "480,1080")
+    private val summaryAppsPref = StringSetPref("summary_apps")
+
+    // Cards
+    private val presetPref = IntPref("card_preset", 1)
+    private val huePref = FloatPref("card_hue", 0f)
+    private val saturationPref = FloatPref("card_saturation", 0f)
+    private val brightnessPref = FloatPref("card_brightness", 0.04f)
+    private val opacityPref = FloatPref("card_opacity", 1f)
+    private val raisePref = IntPref("raise_dp", 0)
+
+    private val all = listOf(
+        iosPref.asPref(), groupPref.asPref(), messengersFirstPref.asPref(), hideTextPref.asPref(),
+        playerPref.asPref(), livePref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
+        systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
+        keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
+        presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
+    )
+
+    val iosNotifications: StateFlow<Boolean> = iosPref.state
+    val groupByApp: StateFlow<Boolean> = groupPref.state
+    val messengersFirst: StateFlow<Boolean> = messengersFirstPref.state
+    val hideText: StateFlow<Boolean> = hideTextPref.state
+    val lockPlayer: StateFlow<Boolean> = playerPref.state
+    val liveActivities: StateFlow<Boolean> = livePref.state
+
+    val filterAds: StateFlow<Boolean> = adsPref.state
+    val filterScreenshots: StateFlow<Boolean> = screenshotsPref.state
+    val filterSystem: StateFlow<Boolean> = systemPref.state
+    val filterCounters: StateFlow<Boolean> = countersPref.state
+    val quietCenterOnly: StateFlow<Boolean> = quietPref.state
+    val removeFromShade: StateFlow<Boolean> = removePref.state
+    val keywords: StateFlow<Set<String>> = keywordsPref.state
+    val rulesJson: StateFlow<String> = rulesPref.state
+
+    val summary: StateFlow<Boolean> = summaryPref.state
+    val summaryTimesRaw: StateFlow<String> = summaryTimesPref.state
+    val summaryApps: StateFlow<Set<String>> = summaryAppsPref.state
+
+    val cardPreset: StateFlow<Int> = presetPref.state
+    val cardHue: StateFlow<Float> = huePref.state
+    val cardSaturation: StateFlow<Float> = saturationPref.state
+    val cardBrightness: StateFlow<Float> = brightnessPref.state
+    val cardOpacity: StateFlow<Float> = opacityPref.state
+    val raiseDp: StateFlow<Int> = raisePref.state
+
+    /** Graphite, black, blue, purple, wine, green, olive, white, like the reference. */
+    val Presets = listOf(
+        CardPreset(240f, 0.04f, 0.22f),
+        CardPreset(0f, 0f, 0.04f),
+        CardPreset(214f, 0.62f, 0.42f),
+        CardPreset(266f, 0.50f, 0.38f),
+        CardPreset(344f, 0.55f, 0.40f),
+        CardPreset(150f, 0.60f, 0.32f),
+        CardPreset(46f, 0.62f, 0.38f),
+        CardPreset(240f, 0.02f, 0.92f),
+    )
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs = store
+        all.forEach { it.load(store) }
+    }
+
+    fun setIosNotifications(value: Boolean) = iosPref.set(prefs, value)
+    fun setGroupByApp(value: Boolean) = groupPref.set(prefs, value)
+    fun setMessengersFirst(value: Boolean) = messengersFirstPref.set(prefs, value)
+    fun setHideText(value: Boolean) = hideTextPref.set(prefs, value)
+    fun setLockPlayer(value: Boolean) = playerPref.set(prefs, value)
+    fun setLiveActivities(value: Boolean) = livePref.set(prefs, value)
+    fun setFilterAds(value: Boolean) = adsPref.set(prefs, value)
+    fun setFilterScreenshots(value: Boolean) = screenshotsPref.set(prefs, value)
+    fun setFilterSystem(value: Boolean) = systemPref.set(prefs, value)
+    fun setFilterCounters(value: Boolean) = countersPref.set(prefs, value)
+    fun setQuietCenterOnly(value: Boolean) = quietPref.set(prefs, value)
+    fun setRemoveFromShade(value: Boolean) = removePref.set(prefs, value)
+    fun setSummary(value: Boolean) = summaryPref.set(prefs, value)
+    fun setSummaryApps(value: Set<String>) = summaryAppsPref.set(prefs, value)
+    fun setRaiseDp(value: Int) = raisePref.set(prefs, value.coerceIn(0, 80))
+    fun setCardOpacity(value: Float) = opacityPref.set(prefs, value.coerceIn(0.2f, 1f))
+
+    fun addKeyword(word: String) {
+        val clean = word.trim()
+        if (clean.isEmpty()) return
+        keywordsPref.set(prefs, keywords.value + clean)
+    }
+
+    fun removeKeyword(word: String) = keywordsPref.set(prefs, keywords.value - word)
+
+    fun rules(): Map<String, AppRule> = SummaryMath.decodeRules(rulesJson.value)
+
+    fun setRule(packageName: String, rule: AppRule) {
+        val next = rules().toMutableMap()
+        if (rule == AppRule.Default) next.remove(packageName) else next[packageName] = rule
+        val json = JSONObject()
+        next.forEach { (pkg, value) -> json.put(pkg, value.name) }
+        rulesPref.set(prefs, json.toString())
+    }
+
+    /** Summary times as minutes after midnight, sorted. */
+    fun summaryTimes(): List<Int> = SummaryMath.decodeTimes(summaryTimesRaw.value)
+
+    fun setSummaryTimes(times: List<Int>) =
+        summaryTimesPref.set(prefs, SummaryMath.encodeTimes(times))
+
+    fun applyPreset(index: Int) {
+        val preset = Presets.getOrNull(index) ?: return
+        presetPref.set(prefs, index)
+        huePref.set(prefs, preset.hue)
+        saturationPref.set(prefs, preset.saturation)
+        brightnessPref.set(prefs, preset.brightness)
+    }
+
+    /** Moving a slider turns the preset selection off. */
+    fun setCardHue(value: Float) {
+        presetPref.set(prefs, -1)
+        huePref.set(prefs, value.coerceIn(0f, 360f))
+    }
+
+    fun setCardSaturation(value: Float) {
+        presetPref.set(prefs, -1)
+        saturationPref.set(prefs, value.coerceIn(0f, 1f))
+    }
+
+    fun setCardBrightness(value: Float) {
+        presetPref.set(prefs, -1)
+        brightnessPref.set(prefs, value.coerceIn(0f, 1f))
+    }
+
+    /** Everything the rules need, read at once. */
+    fun filterConfig(): FilterConfig = FilterConfig(
+        ads = filterAds.value,
+        screenshots = filterScreenshots.value,
+        systemNoise = filterSystem.value,
+        counters = filterCounters.value,
+        quietCenterOnly = quietCenterOnly.value,
+        keywords = keywords.value,
+        rules = rules(),
+        summaryOn = summary.value,
+        summaryApps = summaryApps.value,
+    )
+}

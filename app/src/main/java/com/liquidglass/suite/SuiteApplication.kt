@@ -4,8 +4,14 @@ import android.app.Application
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.LayoutStore
+import com.liquidglass.suite.lockscreen.Clutter
 import com.liquidglass.suite.lockscreen.LockPrefs
+import com.liquidglass.suite.lockscreen.LockStyle
+import com.liquidglass.suite.notify.NotifyPrefs
+import com.liquidglass.suite.notify.SummaryStore
 import com.liquidglass.suite.standby.StandByPrefs
+import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.weather.WeatherRepo
 
 /** Loads the saved settings before any activity or service needs them. */
 class SuiteApplication : Application() {
@@ -17,5 +23,11 @@ class SuiteApplication : Application() {
         LayoutStore.init(this)
         LockPrefs.init(this)
         StandByPrefs.init(this)
+        NotifyPrefs.init(this)
+        GlassPrefs.init(this)
+        LockStyle.init(this)
+        Clutter.init(this)
+        WeatherRepo.init(this)
+        SummaryStore.load(this)
     }
 }

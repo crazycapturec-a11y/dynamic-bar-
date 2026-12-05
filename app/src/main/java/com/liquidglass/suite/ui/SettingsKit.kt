@@ -118,6 +118,7 @@ fun Modifier.setCard(shape: androidx.compose.ui.graphics.Shape = SetUi.RowShape)
 fun SettingsPage(
     title: String,
     onBack: () -> Unit,
+    sticky: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -146,6 +147,10 @@ fun SettingsPage(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.Center),
             )
+        }
+        // A preview that stays put while the settings under it scroll.
+        if (sticky != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 6.dp), content = sticky)
         }
         Column(
             Modifier

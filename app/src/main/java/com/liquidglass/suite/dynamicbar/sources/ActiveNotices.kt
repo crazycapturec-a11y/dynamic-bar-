@@ -25,7 +25,51 @@ data class ActiveNotice(
     /** Title / text of Notification.publicVersion, shown instead of private content when locked. */
     val publicTitle: String? = null,
     val publicBody: String? = null,
-)
+    val category: String? = null,
+    /** Ongoing (cannot be swiped away): navigation, rides, timers, services. */
+    val ongoing: Boolean = false,
+    /** 0–1 for a determinate progress bar, -1 for indeterminate, null for none. */
+    val progress: Float? = null,
+    /** Where Filter & Summary allow this notification to appear. */
+    val verdict: com.liquidglass.suite.notify.Verdict = com.liquidglass.suite.notify.Verdict.Show,
+) {
+    /** Navigation, rides, deliveries, timers: shown as a Live Activity on the lock screen. */
+    val isLiveActivity: Boolean
+        get() = ongoing && category != Notification.CATEGORY_TRANSPORT &&
+            (progress != null || category in LiveCategories || packageName in LivePackages)
+
+    /** Media player notifications: the lock screen player shows them instead. */
+    val isMedia: Boolean get() = category == Notification.CATEGORY_TRANSPORT
+
+    companion object {
+        val LiveCategories = setOf(
+            Notification.CATEGORY_NAVIGATION,
+            Notification.CATEGORY_PROGRESS,
+            // CATEGORY_STOPWATCH / WORKOUT / LOCATION_SHARING (Android 12), by value.
+            "stopwatch",
+            "workout",
+            "location_sharing",
+            Notification.CATEGORY_ALARM,
+        )
+
+        val LivePackages = setOf(
+            "com.google.android.apps.maps",
+            "com.waze",
+            "com.ubercab",
+            "com.ubercab.eats",
+            "com.pickme.passenger",
+            "com.bolt.consumer",
+            "com.ola.cabs",
+            "com.grabtaxi.passenger",
+            "com.ubercab.driver",
+            "com.deliveroo.orderapp",
+            "com.dd.doordash",
+            "com.sec.android.app.clockpackage",
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+        )
+    }
+}
 
 /**
  * Mirror of the real notification shade, fed by [NotificationRelay]. Used by the
