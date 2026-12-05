@@ -3,6 +3,38 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.7
+
+Installs over 1.6, no uninstall needed.
+
+### New look
+- **Lock screen like iOS:** tall "glass" clock you can see the wallpaper
+  through, the person in your wallpaper in front of the clock, a glass battery
+  ring widget (plus your next alarm), notifications stacked in dark glass cards
+  (tap to fan out), "⚡ 44% · 45 m until full" while charging, and round torch /
+  camera buttons.
+- **Control Centre like iOS:** connectivity block (aeroplane, mobile data,
+  Wi-Fi, Bluetooth), now-playing block, tall brightness and volume sliders,
+  rotation lock, screen mirroring, torch, timer, battery saver, Focus,
+  calculator, camera, screen recording and silent mode, over a blurred home
+  screen (Android 12+). Power and settings buttons at the top.
+- **iPhone-style font everywhere** (Inter, bundled), whatever font the phone uses.
+
+### Depth effect on Android 11+
+- Android no longer lets apps read the wallpaper, so the depth effect now uses
+  an optional accessibility helper: it screenshots the bare lock wallpaper once,
+  cuts out the person on the phone, and only does it again when the wallpaper
+  changes. Turn it on in Settings → Lock screen.
+
+### Fixed
+- Two status bars / two clocks on top of each other on the home screen,
+  Control Centre and lock screen. The phone's own status bar is used now.
+- Control Centre was see-through, so home screen icons showed through the
+  buttons.
+- Brightness now changes for the whole phone (after allowing "Modify system
+  settings"), not just inside the app.
+- Focus / Do Not Disturb could never be granted: the permission was missing.
+
 ## 1.6
 
 **One-time reinstall:** builds are now always signed with the same release
