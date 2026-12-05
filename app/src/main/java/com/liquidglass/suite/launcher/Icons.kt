@@ -131,9 +131,8 @@ fun AppIcon(
 private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifier: Modifier) {
     val context = LocalContext.current
     val glyph by produceState(AppRepository.cachedGlyph(app.key), app.key) {
-        if (!AppRepository.hasGlyph(app.key)) {
-            value = withContext(Dispatchers.IO) { AppRepository.glyph(context, app) }
-        }
+        // Cached glyphs come straight back; new ones are drawn off the main thread.
+        value = withContext(Dispatchers.IO) { AppRepository.glyph(context, app) }
     }
     Box(
         modifier
