@@ -5,10 +5,9 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 ## 1.6
 
-**One-time reinstall:** builds are now signed with a fixed release key. If an
-earlier build is installed, uninstall it once before installing 1.6. After
-that, updates install over each other (once the signing secrets are set; see
-README → Signing).
+**One-time reinstall:** builds are now always signed with the same release
+key. If 1.5 or earlier is installed, uninstall it once before installing 1.6.
+After that, updates install over each other.
 
 ### Fixed
 - **StandBy now opens when you plug in.** Android 8+ never delivered the
@@ -42,7 +41,8 @@ README → Signing).
 
 ### Developer
 - Gradle wrapper committed; CI builds pull requests, runs unit tests and lint,
-  and publishes a signed release APK per `versionName`.
+  and publishes a release APK per `versionName`, signed with the committed
+  release key in `signing/` (public; see README → Signing).
 - Unit tests for the island priority order, battery rules, notification
   filter, lock-screen privacy, launcher layout and cutout geometry.
 

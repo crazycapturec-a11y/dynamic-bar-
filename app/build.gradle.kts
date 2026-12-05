@@ -5,14 +5,20 @@ plugins {
 }
 
 /**
- * Release signing comes from the environment (CI secrets) or from
- * ~/.gradle/gradle.properties, never from the repository. See README → Signing.
+ * Release signing. By default every build (local and CI) uses the release key
+ * committed in signing/release.p12, so each APK installs over the previous one
+ * without anyone setting up secrets. The repository is public, which makes
+ * this key public too: anyone could sign an APK that Android accepts as an
+ * update. To switch to a private key, set the four SIGNING_* values as CI
+ * secrets or in ~/.gradle/gradle.properties (see README → Signing); they take
+ * priority over the committed key.
  */
 fun signingValue(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() }
         ?: (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
 
-val releaseKeystore = signingValue("SIGNING_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+val privateKeystore = signingValue("SIGNING_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+val releaseKeystore = privateKeystore ?: rootProject.file("signing/release.p12")
 
 android {
     namespace = "com.liquidglass.suite"
@@ -27,12 +33,17 @@ android {
     }
 
     signingConfigs {
-        if (releaseKeystore != null) {
-            create("release") {
-                storeFile = releaseKeystore
+        create("release") {
+            storeFile = releaseKeystore
+            if (privateKeystore != null) {
                 storePassword = signingValue("SIGNING_STORE_PASSWORD")
                 keyAlias = signingValue("SIGNING_KEY_ALIAS")
                 keyPassword = signingValue("SIGNING_KEY_PASSWORD")
+            } else {
+                // Public on purpose; see the comment at the top of this file.
+                storePassword = "VQlrUj8fsT896TbKoDYLd3Vb"
+                keyAlias = "island"
+                keyPassword = "VQlrUj8fsT896TbKoDYLd3Vb"
             }
         }
     }
@@ -42,13 +53,7 @@ android {
             // R8 stays off until a minified build has been tested on a device.
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without a release key the build still works locally, signed with
-            // the debug key, so `assembleRelease` never needs secrets.
-            signingConfig = if (releaseKeystore != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
