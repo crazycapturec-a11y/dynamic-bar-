@@ -84,6 +84,15 @@ object WallpaperDepth {
 
     /* ---------------- Screenshot route (accessibility, Android 11+) ---------------- */
 
+    private val _version = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Ticks when our gallery changes the lock wallpaper, so the lock screen reloads its layers. */
+    val version: kotlinx.coroutines.flow.StateFlow<Int> = _version
+
+    fun bump() {
+        _version.value += 1
+    }
+
     /** Changes whenever the lock (or home) wallpaper or the screen size changes. */
     fun lockWallpaperKey(context: Context): String {
         val metrics = context.resources.displayMetrics
@@ -141,6 +150,30 @@ object WallpaperDepth {
         return Layers(null, subject?.asImageBitmap(), screenAligned = true)
     }
 
+    /**
+     * After our lock screen gallery sets [file] as the wallpaper: build the
+     * depth cut-out straight from the picture (cropped the way Android fills the
+     * screen), so the clock goes behind the subject without a new screenshot.
+     * Blocking.
+     */
+    fun fromFile(context: Context, file: File): Layers? = runCatching {
+        val source = BitmapFactory.decodeFile(file.path) ?: return null
+        val metrics = context.resources.displayMetrics
+        val screenW = metrics.widthPixels.toFloat()
+        val screenH = metrics.heightPixels.toFloat()
+        val scale = maxOf(screenW / source.width, screenH / source.height)
+        val cropW = (screenW / scale).toInt().coerceIn(1, source.width)
+        val cropH = (screenH / scale).toInt().coerceIn(1, source.height)
+        val cropped = Bitmap.createBitmap(
+            source,
+            (source.width - cropW) / 2,
+            (source.height - cropH) / 2,
+            cropW,
+            cropH,
+        )
+        fromCapture(context, cropped)
+    }.getOrNull()
+
     /** Forgets the saved cut-out so the next lock screen takes a new screenshot. */
     fun clearCapture(context: Context) {
         capturePrefs(context).edit().clear().apply()
@@ -164,6 +197,12 @@ object WallpaperDepth {
     }.getOrDefault("$depth")
 
     // Only called after canRead() confirmed the storage permission it needs.
+    /** The home (system) wallpaper when Android lets us read it, shrunk; else null. Blocking. */
+    fun homeWallpaper(context: Context): Bitmap? {
+        if (!canRead(context)) return null
+        return wallpaper(context)?.let { downscale(it, CAPTURE_EDGE) }
+    }
+
     @SuppressLint("MissingPermission")
     private fun wallpaper(context: Context): Bitmap? = runCatching {
         val manager = WallpaperManager.getInstance(context)

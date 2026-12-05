@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +89,8 @@ object NoticeGrouping {
     }
 }
 
-private val CardShape = RoundedCornerShape(24.dp)
+private val CardCorner = 20.dp
+private val CardShape = RoundedCornerShape(CardCorner)
 
 /**
  * The notification area of the lock screen. Each app's notifications form a
@@ -101,6 +104,8 @@ fun NoticeStacks(
     messengersFirst: Boolean,
     /** How many stacks show before the rest fold into "N more". */
     limit: Int = 3,
+    /** Long-press a card: the iOS preview (full text, picture, Reply). */
+    onPreview: ((ActiveNotice) -> Unit)? = null,
     onOpen: (ActiveNotice) -> Unit,
 ) {
     val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
@@ -134,10 +139,12 @@ fun NoticeStacks(
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
-            open.take(5).forEach { notice -> NoticeCard(notice, style, count = 1) { onOpen(notice) } }
+            open.take(5).forEach { notice ->
+                NoticeCard(notice, style, count = 1, onLongClick = onPreview?.let { { it(notice) } }) { onOpen(notice) }
+            }
         } else {
             stacks.take(limit).forEach { stack ->
-                NoticeStack(stack, style) {
+                NoticeStack(stack, style, onLongClick = onPreview?.let { { it(stack.first()) } }) {
                     if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
                 }
             }
@@ -156,28 +163,28 @@ fun NoticeStacks(
 }
 
 @Composable
-private fun NoticeStack(stack: List<ActiveNotice>, style: CardStyle, onClick: () -> Unit) {
+private fun NoticeStack(stack: List<ActiveNotice>, style: CardStyle, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val behind = (stack.size - 1).coerceIn(0, 2)
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp * behind)) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp * behind)) {
         for (layer in behind downTo 1) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = 8.dp * layer)
-                    .padding(horizontal = 10.dp * layer)
+                    .offset(y = 6.dp * layer)
+                    .padding(horizontal = 9.dp * layer)
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(32.dp)
                     .cardSurface(style, alphaScale = 0.75f - 0.15f * layer),
             )
         }
-        NoticeCard(stack.first(), style, count = stack.size, onClick = onClick)
+        NoticeCard(stack.first(), style, count = stack.size, onLongClick = onLongClick, onClick = onClick)
     }
 }
 
 private fun Modifier.cardSurface(style: CardStyle, alphaScale: Float = 1f): Modifier {
     val fill = style.fill.copy(alpha = style.fill.alpha * alphaScale)
     return if (style.glass) {
-        this.glass(corner = 24.dp, tint = fill)
+        this.glass(corner = CardCorner, tint = fill)
     } else {
         this
             .clip(CardShape)
@@ -190,38 +197,47 @@ private fun Modifier.cardSurface(style: CardStyle, alphaScale: Float = 1f): Modi
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun NoticeCard(notice: ActiveNotice, style: CardStyle, count: Int = 1, onClick: () -> Unit) {
+fun NoticeCard(
+    notice: ActiveNotice,
+    style: CardStyle,
+    count: Int = 1,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    // iOS size: a compact card that scales a little with the screen.
+    val k = (LocalConfiguration.current.screenHeightDp / 820f).coerceIn(0.88f, 1f)
     Row(
         Modifier
             .fillMaxWidth()
             .cardSurface(style)
             .clip(CardShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp * k, vertical = 9.dp * k),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(32.dp * k)
+                .clip(RoundedCornerShape(8.dp * k))
                 .background(style.text.copy(alpha = 0.10f)),
         ) {
             notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp * k))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = notice.title.ifBlank { notice.app },
                     color = style.text,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp * k,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(ago(notice.postedAt), color = style.text.copy(alpha = 0.55f), fontSize = 13.sp)
+                Text(ago(notice.postedAt), color = style.text.copy(alpha = 0.55f), fontSize = 12.sp * k)
             }
             val body = when {
                 style.hideText -> if (count > 1) "$count notifications" else notice.app
@@ -231,7 +247,8 @@ fun NoticeCard(notice: ActiveNotice, style: CardStyle, count: Int = 1, onClick: 
             Text(
                 text = body,
                 color = style.text.copy(alpha = if (style.hideText) 0.6f else 0.86f),
-                fontSize = 14.sp,
+                fontSize = 13.5.sp * k,
+                lineHeight = 17.sp * k,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

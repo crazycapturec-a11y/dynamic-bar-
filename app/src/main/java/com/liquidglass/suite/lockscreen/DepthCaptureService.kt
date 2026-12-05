@@ -34,6 +34,7 @@ class DepthCaptureService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        _connected.value = true
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -61,12 +62,14 @@ class DepthCaptureService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        _connected.value = false
         IslandController.setAiActive(false)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         instance = null
+        _connected.value = false
         super.onDestroy()
     }
 
@@ -76,6 +79,18 @@ class DepthCaptureService : AccessibilityService() {
 
         /** True while the user has the service switched on and Android has bound it. */
         val isRunning: Boolean get() = instance != null
+
+        private val _connected = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+        /** Live version of [isRunning], so overlays can move into our windows when it connects. */
+        val connected: kotlinx.coroutines.flow.StateFlow<Boolean> = _connected
+
+        /**
+         * Context whose WindowManager can add TYPE_ACCESSIBILITY_OVERLAY windows.
+         * Those sit above the status bar, so the island at the camera can be
+         * touched (an app overlay there is under the status bar, which takes the taps).
+         */
+        fun overlayContext(): Context? = instance
 
         /** Screenshots need Android 11. */
         val canCapture: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R

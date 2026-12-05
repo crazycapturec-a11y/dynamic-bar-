@@ -74,6 +74,8 @@ sealed interface IslandContent {
         val detail: String,
         val accent: Color,
         val action: StatusAction? = null,
+        /** Album art for the “Play” suggestion when headphones connect. */
+        val artwork: ImageBitmap? = null,
     ) : IslandContent
 }
 
@@ -94,7 +96,7 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
 }
 
 /** The optional button on an expanded status pill. */
-enum class StatusAction { TurnOffTorch, Dismiss }
+enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic }
 
 /**
  * The island's priority order, kept free of Android types so it can be unit
@@ -196,6 +198,20 @@ object IslandController {
         _lockBadge.value = LockBadge.None
     }
 
+    /**
+     * Swiped up on a locked lock screen: the island shows the Face ID scan while
+     * Android asks for the fingerprint / face / PIN. Falls back to the lock if
+     * nothing happens.
+     */
+    fun showScanning() {
+        badgeJob?.cancel()
+        _lockBadge.value = LockBadge.Scanning
+        badgeJob = scope.launch {
+            delay(SCANNING_MAX_MS)
+            if (_lockBadge.value == LockBadge.Scanning) _lockBadge.value = LockBadge.Locked
+        }
+    }
+
     /** Briefly shows the open lock, then goes back to the plain pill. */
     fun showUnlocked() {
         badgeJob?.cancel()
@@ -221,6 +237,21 @@ object IslandController {
 
     fun setMedia(value: IslandContent.Music?) {
         media.value = value
+        if (value != null) _lastPlayed.value = value
+    }
+
+    private val _lastPlayed = MutableStateFlow<IslandContent.Music?>(null)
+
+    /** The last song any player showed, kept after the player closes (Play suggestion). */
+    val lastPlayed: StateFlow<IslandContent.Music?> = _lastPlayed.asStateFlow()
+
+    private val _captureHidden = MutableStateFlow(false)
+
+    /** True for the moment the helper screenshots the bare wallpaper. */
+    val captureHidden: StateFlow<Boolean> = _captureHidden.asStateFlow()
+
+    fun setCaptureHidden(value: Boolean) {
+        _captureHidden.value = value
     }
 
     fun setCall(value: IslandContent.Call?) {
@@ -296,6 +327,7 @@ object IslandController {
  * What the resting island shows next to the camera on the lock screen, like
  * the face / lock icon phones draw around the camera while locked.
  */
-enum class LockBadge { None, Locked, Unlocked }
+enum class LockBadge { None, Locked, Scanning, Unlocked }
 
 private const val UNLOCKED_BADGE_MS = 1_700L
+private const val SCANNING_MAX_MS = 8_000L

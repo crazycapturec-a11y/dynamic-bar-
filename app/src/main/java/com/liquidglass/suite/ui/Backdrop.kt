@@ -125,16 +125,32 @@ class BackdropImages(
     /** Size of the original picture, for the crop maths. */
     val sourceWidth: Int,
     val sourceHeight: Int,
+    /** Extra-frosted, for parts of the screen set above Blur strength. */
+    val heavy: Bitmap = frosted,
 ) {
     val frostedImage: ImageBitmap = frosted.asImageBitmap()
     val clearImage: ImageBitmap = clear.asImageBitmap()
+    val heavyImage: ImageBitmap = if (heavy === frosted) frostedImage else heavy.asImageBitmap()
+
+    /** The two pictures to mix for [frost] (0 clear, 1 frosted, 2 heavy) and how much of the second. */
+    fun mix(frost: Float): Triple<Bitmap, Bitmap, Float> = when {
+        frost <= 1f -> Triple(clear, frosted, frost.coerceIn(0f, 1f))
+        else -> Triple(frosted, heavy, (frost - 1f).coerceIn(0f, 1f))
+    }
+
+    fun image(bitmap: Bitmap): ImageBitmap = when {
+        bitmap === clear -> clearImage
+        bitmap === heavy -> heavyImage
+        else -> frostedImage
+    }
 
     companion object {
         /** Blocking; call off the main thread. [blur] is the 0–1 setting. */
         fun from(source: Bitmap, blur: Float): BackdropImages {
             val frosted = blurred(source, targetEdge = 220, radius = (2 + blur * 10).roundToInt())
             val clear = blurred(source, targetEdge = 420, radius = (1 + blur * 3).roundToInt())
-            return BackdropImages(frosted, clear, source.width, source.height)
+            val heavy = blurred(source, targetEdge = 140, radius = (5 + blur * 12).roundToInt())
+            return BackdropImages(frosted, clear, source.width, source.height, heavy)
         }
 
         private fun blurred(source: Bitmap, targetEdge: Int, radius: Int): Bitmap {
@@ -255,7 +271,10 @@ fun Modifier.glass(
             var drewPicture = false
             if (backdrop != null && offset != null && areaSize != null && areaSize.width > 0) {
                 val images = backdrop.images
-                val bitmap = if (clear) images.clear else images.frosted
+                // Per-area blur: mix between clear, frosted and heavy pictures.
+                val frost = if (clear) 0f else style.frost
+                val (base, over, amount) = images.mix(frost)
+                val bitmap = if (amount >= 0.98f) over else base
                 val crop = BackdropMath.crop(
                     images.sourceWidth,
                     images.sourceHeight,
@@ -267,13 +286,17 @@ fun Modifier.glass(
                     drewPicture = LensShader.draw(this, lens as RuntimeShader, bitmap, crop, offset, radius, edgePx, style)
                 }
                 if (!drewPicture) {
-                    drawPicture(if (clear) images.clearImage else images.frostedImage, crop, offset)
+                    drawPicture(images.image(bitmap), crop, offset)
                     drewPicture = true
+                }
+                if (bitmap === base && amount > 0.02f) {
+                    drawPicture(images.image(over), crop, offset, alpha = amount)
                 }
             }
             // Clarity: clearer glass shows more of the picture, denser glass more of the tint.
             val density01 = 1.25f - style.clarity
-            val baseAlpha = if (drewPicture) tint.alpha * density01 else (tint.alpha + 0.06f) * (0.7f + density01 * 0.6f)
+            val fallbackFrost = 0.8f + 0.2f * style.frost
+            val baseAlpha = if (drewPicture) tint.alpha * density01 else (tint.alpha + 0.06f) * (0.7f + density01 * 0.6f) * fallbackFrost
             drawRect(tint.copy(alpha = baseAlpha.coerceIn(0f, 0.95f)))
             // Soft light falling from the top edge.
             drawRect(
@@ -287,7 +310,7 @@ fun Modifier.glass(
         }
 }
 
-private fun DrawScope.drawPicture(image: ImageBitmap, crop: CropRect, offset: Offset) {
+private fun DrawScope.drawPicture(image: ImageBitmap, crop: CropRect, offset: Offset, alpha: Float = 1f) {
     clipRect {
         drawImage(
             image = image,
@@ -296,6 +319,7 @@ private fun DrawScope.drawPicture(image: ImageBitmap, crop: CropRect, offset: Of
             dstOffset = IntOffset((crop.left - offset.x).roundToInt(), (crop.top - offset.y).roundToInt()),
             dstSize = IntSize(crop.width.roundToInt().coerceAtLeast(1), crop.height.roundToInt().coerceAtLeast(1)),
             filterQuality = FilterQuality.Low,
+            alpha = alpha,
         )
     }
 }
@@ -426,4 +450,14 @@ private object LensShader {
         scope.drawRect(ShaderBrush(shader))
         true
     }.getOrDefault(false)
+}
+
+
+/** Gives everything inside the blur the user set for [area] (Settings → Blur & Liquid Glass). */
+@Composable
+fun GlassArea(area: BlurArea, content: @Composable () -> Unit) {
+    val amount by GlassPrefs.areaBlur(area).collectAsState()
+    val style = LocalGlassStyle.current
+    val local = remember(style, amount) { style.copy(frost = amount * 2f) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassStyle provides local, content = content)
 }

@@ -10,7 +10,9 @@ import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +79,9 @@ import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
+import com.liquidglass.suite.notify.ShowPreviews
+import com.liquidglass.suite.ui.BlurArea
+import com.liquidglass.suite.ui.GlassArea
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.launcher.AppRepository
 import com.liquidglass.suite.notify.NotifyPrefs
@@ -122,16 +129,39 @@ fun LockScreenHost(onClose: () -> Unit) {
     // Filter & Summary: only notifications allowed on the lock screen; Live Activities
     // (rides, navigation, timers) stay unless the user hid that app entirely.
     val alwaysOnLock by NotifyPrefs.alwaysOnLock.collectAsState()
-    val lockSafe = remember(notices, policy, alwaysOnLock) {
-        LockPrivacy.filter(notices, policy, alwaysOnLock).filter { it.verdict.onLockScreen || (it.isLiveActivity && it.verdict.inCenter) }
+    val unlocked by LockActivity.unlocked.collectAsState()
+    val showPreviews by NotifyPrefs.showPreviews.collectAsState()
+    val stayAfterUnlock by NotifyPrefs.stayAfterUnlock.collectAsState()
+    val lockSafe = remember(notices, policy, alwaysOnLock, showPreviews, unlocked) {
+        // Unlocked (Face ID / fingerprint): the real contents, like iOS.
+        val visible = if (unlocked) notices else LockPrivacy.filter(notices, policy, alwaysOnLock)
+        ShowPreviews.apply(
+            visible.filter { it.verdict.onLockScreen || (it.isLiveActivity && it.verdict.inCenter) },
+            showPreviews,
+            unlocked,
+        )
     }
+
+    // Unlocked while we are up: let the island's Face ID tick play and the
+    // previews open, then step aside (unless the user wants to stay, like iPhone).
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(unlocked, stayAfterUnlock) {
+        if (!unlocked || stayAfterUnlock) return@LaunchedEffect
+        delay(UNLOCK_LINGER_MS)
+        leaving = true
+        delay(LEAVE_ANIM_MS)
+        onClose()
+    }
+    // Long-press preview of one notification.
+    var previewing by remember { mutableStateOf<ActiveNotice?>(null) }
     // Cards Android's lock screen setting kept back, so the lock screen can say so
     // instead of looking empty.
-    val heldBack = remember(notices, lockSafe) {
-        notices.count { it.verdict.onLockScreen && !it.isMedia } - lockSafe.count { !it.isMedia }
+    val heldBack = remember(notices, lockSafe, unlocked) {
+        if (unlocked) 0 else notices.count { it.verdict.onLockScreen && !it.isMedia } - lockSafe.count { !it.isMedia }
     }.coerceAtLeast(0)
 
-    LaunchedEffect(depth) {
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    LaunchedEffect(depth, depthVersion) {
         layers = null
         // 1. Android 8.1–12 with photo access: read the wallpaper directly.
         val direct = withContext(Dispatchers.IO) { WallpaperDepth.load(context, depth) }
@@ -156,7 +186,14 @@ fun LockScreenHost(onClose: () -> Unit) {
         capturing = true
         bars?.hide(WindowInsetsCompat.Type.statusBars())
         delay(CAPTURE_SETTLE_MS)
-        val shot = DepthCaptureService.captureScreen()
+        // Keep the island out of the picture, or it gets cut into the wallpaper.
+        IslandController.setCaptureHidden(true)
+        delay(ISLAND_HIDE_MS)
+        val shot = try {
+            DepthCaptureService.captureScreen()
+        } finally {
+            IslandController.setCaptureHidden(false)
+        }
         bars?.show(WindowInsetsCompat.Type.statusBars())
         capturing = false
         if (shot != null) {
@@ -186,10 +223,27 @@ fun LockScreenHost(onClose: () -> Unit) {
         return
     }
 
+    val slide by animateFloatAsState(
+        targetValue = if (leaving) 1f else 0f,
+        animationSpec = tween(LEAVE_ANIM_MS.toInt()),
+        label = "lockLeave",
+    )
+    val previewBlur by animateDpAsState(if (previewing != null) 22.dp else 0.dp, label = "previewBlur")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = -size.height * slide
+                alpha = 1f - slide * 0.4f
+            }
+    ) {
     LockScreen(
         layers = layers,
         notices = lockSafe,
         heldBack = heldBack,
+        unlocked = unlocked,
+        onPreview = { previewing = it },
+        modifier = Modifier.blur(previewBlur),
         onClose = onClose,
         customising = customising,
         onCustomise = { open ->
@@ -209,7 +263,30 @@ fun LockScreenHost(onClose: () -> Unit) {
             }
         },
     )
+        val shown = previewing
+        if (shown != null) {
+            val previewStyle = rememberLockCardStyle()
+            NoticePreviewOverlay(
+                notice = shown,
+                style = previewStyle,
+                onOpen = { previewing = null; openNotice(context, shown, onClose) },
+                onDismiss = { previewing = null },
+                // Replying or pressing a button needs the phone unlocked, as on iOS.
+                runAction = { action, text ->
+                    requestUnlocked(context) {
+                        NoticeActions.perform(context, action, text)
+                        onClose()
+                    }
+                    true
+                },
+            )
+        }
+    }
 }
+
+private const val UNLOCK_LINGER_MS = 1_350L
+private const val ISLAND_HIDE_MS = 120L
+private const val LEAVE_ANIM_MS = 320L
 
 @Composable
 private fun LockScreen(
@@ -219,6 +296,9 @@ private fun LockScreen(
     customising: Boolean,
     onCustomise: (Boolean) -> Unit,
     heldBack: Int = 0,
+    unlocked: Boolean = false,
+    onPreview: (ActiveNotice) -> Unit = {},
+    modifier: Modifier = Modifier,
     gallery: Boolean = false,
     onGallery: (Boolean) -> Unit = {},
 ) {
@@ -286,7 +366,7 @@ private fun LockScreen(
 
     CompositionLocalProvider(LocalBackdrop provides backdrop, LocalGlassStyle provides glassStyle) {
     BoxWithConstraints(
-        Modifier
+        modifier
             .fillMaxSize()
             .backdropArea(area)
             .pointerInput(customising, gallery) {
@@ -300,7 +380,14 @@ private fun LockScreen(
                         drag = (drag + delta).coerceAtMost(0f)
                     },
                     onDragEnd = {
-                        if (drag < -threshold) onClose() else drag = 0f
+                        if (drag < -threshold) {
+                            // Still locked: the island shows the Face ID scan while
+                            // Android asks for the face / fingerprint / PIN.
+                            if (isKeyguardLocked(context)) IslandController.showScanning()
+                            onClose()
+                        } else {
+                            drag = 0f
+                        }
                     },
                     onDragCancel = { drag = 0f },
                 )
@@ -349,12 +436,7 @@ private fun LockScreen(
                 .padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_cc_lock),
-                contentDescription = "Locked",
-                tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(18.dp),
-            )
+            UnlockGlyph(unlocked)
             if (customClock) {
                 Spacer(Modifier.height(14.dp))
                 DateLine(
@@ -406,7 +488,7 @@ private fun LockScreen(
                     .padding(top = clockBottom + 18.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                WidgetRow(widgets = widgets, data = widgetData, offsets = offsets)
+                GlassArea(BlurArea.LockWidgets) { WidgetRow(widgets = widgets, data = widgetData, offsets = offsets) }
             }
         }
 
@@ -443,33 +525,41 @@ private fun LockScreen(
                 Spacer(Modifier.height(22.dp))
             }
             if (player != null) {
-                LockPlayer(
-                    music = player,
-                    style = cardStyle,
-                    showArt = !bigArt,
-                    onArt = { NotifyPrefs.setLockPlayerArt(true) },
-                    onOutput = { QuickSettings.openCast(context) },
-                )
+                GlassArea(BlurArea.LockWidgets) {
+                    LockPlayer(
+                        music = player,
+                        style = cardStyle,
+                        showArt = !bigArt,
+                        onArt = { NotifyPrefs.setLockPlayerArt(true) },
+                        onOutput = { QuickSettings.openCast(context) },
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
             if (stacked.isNotEmpty() && bigArt) {
                 // Big art fills the middle: the newest card still shows, the rest
                 // wait behind a count, as on iOS.
-                NoticeStacks(
-                    notices = stacked,
-                    style = cardStyle,
-                    group = ios && groupByApp,
-                    messengersFirst = ios && messengersFirst,
-                    limit = 1,
-                ) { notice -> openNotice(context, notice, onClose) }
+                GlassArea(BlurArea.LockCards) {
+                    NoticeStacks(
+                        notices = stacked,
+                        style = cardStyle,
+                        group = ios && groupByApp,
+                        messengersFirst = ios && messengersFirst,
+                        limit = 1,
+                        onPreview = onPreview,
+                    ) { notice -> openNotice(context, notice, onClose) }
+                }
             }
             if (stacked.isNotEmpty() && !bigArt) {
-                NoticeStacks(
-                    notices = stacked,
-                    style = cardStyle,
-                    group = ios && groupByApp,
-                    messengersFirst = ios && messengersFirst,
-                ) { notice -> openNotice(context, notice, onClose) }
+                GlassArea(BlurArea.LockCards) {
+                    NoticeStacks(
+                        notices = stacked,
+                        style = cardStyle,
+                        group = ios && groupByApp,
+                        messengersFirst = ios && messengersFirst,
+                        onPreview = onPreview,
+                    ) { notice -> openNotice(context, notice, onClose) }
+                }
             }
             if (heldBack > 0) {
                 Spacer(Modifier.height(6.dp))
@@ -727,4 +817,40 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** The padlock above the date; its shackle springs open when Face ID / fingerprint unlocks. */
+@Composable
+private fun UnlockGlyph(unlocked: Boolean) {
+    val open by animateFloatAsState(
+        targetValue = if (unlocked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 320f),
+        label = "padlock",
+    )
+    val color = Color.White.copy(alpha = 0.92f)
+    androidx.compose.foundation.Canvas(Modifier.size(width = 16.dp, height = 21.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.15f
+        drawRoundRect(
+            color,
+            topLeft = Offset(0f, h * 0.46f),
+            size = androidx.compose.ui.geometry.Size(w, h * 0.54f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.2f),
+        )
+        withTransform({
+            translate(0f, -h * 0.12f * open)
+            rotate(-30f * open, pivot = Offset(w * 0.78f, h * 0.46f))
+        }) {
+            val r = w * 0.29f
+            drawArc(
+                color, 180f, 180f, false,
+                topLeft = Offset(w * 0.5f - r, h * 0.06f),
+                size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+            )
+            drawLine(color, Offset(w * 0.5f - r, h * 0.06f + r), Offset(w * 0.5f - r, h * 0.48f), stroke)
+            drawLine(color, Offset(w * 0.5f + r, h * 0.06f + r), Offset(w * 0.5f + r, h * 0.48f), stroke)
+        }
+    }
 }

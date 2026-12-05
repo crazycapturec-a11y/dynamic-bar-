@@ -64,6 +64,7 @@ class LockActivity : ComponentActivity() {
         }
 
         LockTrigger.showing = true
+        unlocked.value = false
         watchUnlock()
 
         setContent {
@@ -77,7 +78,10 @@ class LockActivity : ComponentActivity() {
     private fun watchUnlock() {
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == Intent.ACTION_USER_PRESENT && !keepOnUnlock) finish()
+                // iPhone: the lock screen stays for a moment while the island plays
+                // Face ID and the hidden previews open up; LockScreenHost then
+                // closes it (or waits for a swipe if "stay on lock screen" is on).
+                if (intent?.action == Intent.ACTION_USER_PRESENT && !keepOnUnlock) unlocked.value = true
             }
         }
         val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
@@ -101,6 +105,9 @@ class LockActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_PREVIEW = "preview"
+
+        /** Flips to true when the phone is unlocked while this lock screen is up. */
+        val unlocked = kotlinx.coroutines.flow.MutableStateFlow(false)
 
         /** Set while the clock Customise panel unlocks the phone, so unlocking does not close it. */
         @Volatile

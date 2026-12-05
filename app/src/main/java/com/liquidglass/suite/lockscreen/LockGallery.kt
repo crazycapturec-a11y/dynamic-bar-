@@ -99,7 +99,16 @@ fun LockGallery(onCustomise: () -> Unit, onClose: () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { LockWallpapers.apply(context, file, alsoHome) }
+            val ok = withContext(Dispatchers.IO) {
+                val applied = LockWallpapers.apply(context, file, alsoHome)
+                // New picture → new depth cut-out, made from the photo itself.
+                if (applied) {
+                    WallpaperDepth.clearCapture(context)
+                    WallpaperDepth.fromFile(context, file)
+                    WallpaperDepth.bump()
+                }
+                applied
+            }
             busy = false
             Toast.makeText(
                 context,

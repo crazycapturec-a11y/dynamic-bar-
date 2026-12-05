@@ -45,11 +45,12 @@ object IslandPrefs {
     private val headsetPillPref = BooleanPref("headset_pill", true)
     private val autoAnchorPref = BooleanPref("auto_anchor", true)
     private val aiGlowPref = BooleanPref("ai_glow", true)
+    private val playSuggestionPref = BooleanPref("play_suggestion", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
-        aiGlowPref,
+        aiGlowPref, playSuggestionPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -66,6 +67,8 @@ object IslandPrefs {
     val autoAnchor: StateFlow<Boolean> = autoAnchorPref.state
     /** Siri-style rainbow glow while an assistant or AI app is on screen. */
     val aiGlow: StateFlow<Boolean> = aiGlowPref.state
+    /** Headphones / buds / speaker connect: the island offers the last song with a Play button. */
+    val playSuggestion: StateFlow<Boolean> = playSuggestionPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -102,4 +105,5 @@ object IslandPrefs {
     fun setHeadsetPill(value: Boolean) = headsetPillPref.set(prefs, value)
     fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
     fun setAiGlow(value: Boolean) = aiGlowPref.set(prefs, value)
+    fun setPlaySuggestion(value: Boolean) = playSuggestionPref.set(prefs, value)
 }
