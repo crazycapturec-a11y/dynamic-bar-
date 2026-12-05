@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.4 > /dev/null 2>&1 || \
-            gh release create v1.4 --title "Island v1.4" \
-              --notes "Control Centre and Notification Centre as separate panels: swipe down from the top-right corner for Control Centre (brightness, volume, Wi-Fi, Bluetooth, silence, torch, camera, timer, player) and from anywhere else for Notification Centre with the big clock. Plus StandBy: a full-screen clock and widget column that takes over while charging on a locked phone."
-          gh release upload v1.4 LiquidGlass.apk --clobber
+          gh release view v1.5 > /dev/null 2>&1 || \
+            gh release create v1.5 --title "Island v1.5" \
+              --notes "Live pills: the charging card stays while the cable is in and turns into Full at 100%, a low-battery warning appears under 15%, and short pills slide out when the ringer goes silent or vibrates, the torch comes on, a VPN connects or headphones go in. You can drag the progress bar on the music card to scrub."
+          gh release upload v1.5 LiquidGlass.apk --clobber
