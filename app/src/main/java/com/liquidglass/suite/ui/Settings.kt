@@ -70,6 +70,12 @@ fun LiquidGlassApp() {
     val showCalls by IslandPrefs.calls.collectAsState()
     val showNotices by IslandPrefs.notices.collectAsState()
     val showCharging by IslandPrefs.charging.collectAsState()
+    val showBattery by IslandPrefs.batteryAlerts.collectAsState()
+    val showPills by IslandPrefs.pills.collectAsState()
+    val showRinger by IslandPrefs.ringerPill.collectAsState()
+    val showTorch by IslandPrefs.torchPill.collectAsState()
+    val showVpn by IslandPrefs.vpnPill.collectAsState()
+    val showHeadset by IslandPrefs.headsetPill.collectAsState()
     val iconStyle by HomePrefs.iconStyle.collectAsState()
     val autoAnchor by IslandPrefs.autoAnchor.collectAsState()
     val lockEnabled by LockPrefs.enabled.collectAsState()
@@ -161,7 +167,7 @@ fun LiquidGlassApp() {
                     letterSpacing = 2.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("v1.4", color = Glass.TextDim, fontSize = 11.sp)
+                Text("v1.5", color = Glass.TextDim, fontSize = 11.sp)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -292,6 +298,12 @@ fun LiquidGlassApp() {
                     enabled = showCharging,
                     onEnabledChange = { IslandPrefs.setCharging(it) },
                 )
+                SourceRow(
+                    title = "Battery alerts",
+                    subtitle = "Warning pill under 15%",
+                    enabled = showBattery,
+                    onEnabledChange = { IslandPrefs.setBatteryAlerts(it) },
+                )
 
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,6 +324,49 @@ fun LiquidGlassApp() {
                         )
                     }
                 }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GlassCard {
+                SectionLabel("LIVE PILLS")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Short pills that slide out for things iOS shows too: the ringer flipping to silent, the torch coming on, a VPN connecting and headphones going in. The torch pill stays until you switch the light off.",
+                    color = Glass.TextDim,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                SourceRow(
+                    title = "All live pills",
+                    subtitle = if (showPills) "Watching the system" else "Off \u2014 no extra pills",
+                    enabled = showPills,
+                    onEnabledChange = { IslandPrefs.setPills(it) },
+                )
+                SourceRow(
+                    title = "Ringer mode",
+                    subtitle = "Silent, vibrate and ringer back on",
+                    enabled = showRinger,
+                    onEnabledChange = { IslandPrefs.setRingerPill(it) },
+                )
+                SourceRow(
+                    title = "Torch",
+                    subtitle = "Stays while the flashlight is on",
+                    enabled = showTorch,
+                    onEnabledChange = { IslandPrefs.setTorchPill(it) },
+                )
+                SourceRow(
+                    title = "VPN",
+                    subtitle = "When a tunnel comes up",
+                    enabled = showVpn,
+                    onEnabledChange = { IslandPrefs.setVpnPill(it) },
+                )
+                SourceRow(
+                    title = "Headphones",
+                    subtitle = "Buds or cable going in and out",
+                    enabled = showHeadset,
+                    onEnabledChange = { IslandPrefs.setHeadsetPill(it) },
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -372,7 +427,7 @@ fun LiquidGlassApp() {
                 SectionLabel("HOME SCREEN")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "iOS-style launcher with a 4\u00D76 grid, dock, folders, app library and search.",
+                    text = "iOS-style launcher with a 4\u00d76 grid, dock, folders, app library and search.",
                     color = Glass.TextDim,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
@@ -494,7 +549,7 @@ fun LiquidGlassApp() {
 
             Spacer(Modifier.height(20.dp))
             Text(
-                text = "Android 8+ \u00B7 no root \u00B7 everything stays on device",
+                text = "Android 8+ \u00b7 no root \u00b7 everything stays on device",
                 color = Glass.TextDim,
                 fontSize = 10.5.sp,
                 textAlign = TextAlign.Center,
@@ -549,4 +604,7 @@ private fun hint(content: com.liquidglass.suite.dynamicbar.IslandContent): Strin
 
     is com.liquidglass.suite.dynamicbar.IslandContent.Notice ->
         "A notification just arrived."
+
+    is com.liquidglass.suite.dynamicbar.IslandContent.Status ->
+        "A quick status pill. Tap it for the card and its button."
 }
