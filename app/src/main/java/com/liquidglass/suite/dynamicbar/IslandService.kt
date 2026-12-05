@@ -44,6 +44,9 @@ import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.dynamicbar.sources.StatusPills
+import com.liquidglass.suite.launcher.BannerQueue
+import com.liquidglass.suite.launcher.OverlayBanners
+import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
 import com.liquidglass.suite.ui.LiquidGlassTheme
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -70,6 +74,8 @@ class IslandService : Service() {
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
+    private var bannerView: ComposeView? = null
+    private var bannerParams: WindowManager.LayoutParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -96,6 +102,22 @@ class IslandService : Service() {
                 .collect { applyGeometry(it) }
         }
 
+        // The accessibility helper connecting (or going away) moves the island
+        // between an app overlay and an accessibility overlay. Only the latter
+        // sits above the status bar, where the island has to be touchable.
+        coroutineScope.launch {
+            DepthCaptureService.connected.drop(1).collect {
+                detachOverlay()
+                attachOverlay()
+            }
+        }
+
+        // Inline Reply on a banner needs the keyboard, so its window takes focus
+        // only while the reply field is open.
+        coroutineScope.launch {
+            BannerQueue.wantsFocus.collect { focus -> setBannerFocusable(focus) }
+        }
+
         // The Calls switch starts and stops the phone watcher live.
         coroutineScope.launch {
             IslandPrefs.calls.collect { on ->
@@ -112,14 +134,19 @@ class IslandService : Service() {
         // Start, stop or restart the extra pills whenever their switches change.
         coroutineScope.launch {
             combine(
-                IslandPrefs.pills,
-                IslandPrefs.ringerPill,
-                IslandPrefs.torchPill,
-                IslandPrefs.vpnPill,
-                IslandPrefs.headsetPill,
-            ) { pills, ringer, torch, vpn, headset ->
-                pills && (ringer || torch || vpn || headset)
-            }.collect { on ->
+                listOf(
+                    IslandPrefs.pills,
+                    IslandPrefs.ringerPill,
+                    IslandPrefs.torchPill,
+                    IslandPrefs.vpnPill,
+                    IslandPrefs.headsetPill,
+                    IslandPrefs.playSuggestion,
+                )
+            ) { v ->
+                val pills = v[0]
+                // Re-run on any change (the list itself), on when anything is wanted.
+                v.toList() to ((pills && (v[1] || v[2] || v[3] || v[4])) || v[5])
+            }.collect { (_, on) ->
                 StatusPills.stop(this@IslandService)
                 if (on) StatusPills.start(this@IslandService)
             }
@@ -149,12 +176,18 @@ class IslandService : Service() {
     }
 
     private fun attachOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
+        val host = DepthCaptureService.overlayContext()
+        if (host == null && !Settings.canDrawOverlays(this)) {
             stopSelf()
             return
         }
+        val windowType = if (host != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
 
-        val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val manager = (host ?: this).getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = manager
 
         // Find the real camera hole instead of assuming a status bar height.
@@ -180,7 +213,7 @@ class IslandService : Service() {
         val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -220,9 +253,73 @@ class IslandService : Service() {
 
         composeView = view
         params = layout
+        attachBanner(manager, windowType, owner)
+    }
+
+    /**
+     * iOS notification banners over any app: a full-width window just under the
+     * status bar. It wraps its content, so with no banner it is 0 px tall and
+     * touches go straight through.
+     */
+    private fun attachBanner(manager: WindowManager, windowType: Int, owner: OverlayOwner) {
+        val compose = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent { LiquidGlassTheme { OverlayBanners() } }
+        }
+        val layout = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            y = statusBarHeight() + dp(4).toInt()
+        }
+        if (runCatching { manager.addView(compose, layout) }.isSuccess) {
+            bannerView = compose
+            bannerParams = layout
+            BannerQueue.setAttached(true)
+        }
+    }
+
+    private fun setBannerFocusable(focusable: Boolean) {
+        val view = bannerView ?: return
+        val layout = bannerParams ?: return
+        val manager = windowManager ?: return
+        val flags = if (focusable) {
+            layout.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            layout.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (flags == layout.flags) return
+        layout.flags = flags
+        runCatching { manager.updateViewLayout(view, layout) }
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24).toInt()
     }
 
     private fun detachOverlay() {
+        bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        bannerView = null
+        bannerParams = null
+        BannerQueue.setAttached(false)
         composeView?.let { view -> runCatching { windowManager?.removeView(view) } }
         composeView = null
         overlayOwner?.detach()
@@ -343,6 +440,9 @@ private fun IslandOverlay() {
     val secondary by IslandController.secondary.collectAsState()
     val aiActive by IslandController.aiActive.collectAsState()
     val aiGlowOn by IslandPrefs.aiGlow.collectAsState()
+    // Hidden for a split second while the helper screenshots the bare wallpaper.
+    val captureHidden by IslandController.captureHidden.collectAsState()
+    if (captureHidden) return
 
     LiquidGlassTheme {
         Box(contentAlignment = Alignment.TopCenter) {

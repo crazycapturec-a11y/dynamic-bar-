@@ -55,7 +55,11 @@ object HomeBannerState {
  */
 @Composable
 fun HomeBanners(modifier: Modifier = Modifier) {
-    val enabled by NotifyPrefs.homeBanners.collectAsState()
+    val homeOn by NotifyPrefs.homeBanners.collectAsState()
+    val everywhere by NotifyPrefs.bannersEverywhere.collectAsState()
+    val overlay by BannerQueue.attached.collectAsState()
+    // With "Banners over apps" the island service shows them (over home too).
+    val enabled = homeOn && !(everywhere && overlay)
     val all by NoticeStore.items.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current

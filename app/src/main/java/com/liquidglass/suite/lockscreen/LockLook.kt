@@ -82,3 +82,14 @@ fun cardColor(hue: Float, saturation: Float, brightness: Float, opacity: Float):
 /** Dark text on light cards, white on dark ones. */
 fun cardTextColor(brightness: Float, saturation: Float): Color =
     if (brightness > 0.7f && saturation < 0.35f) Color(0xFF111114) else Color.White
+
+/** The lock screen's card look (colour, text colour, glass, Hide text). */
+@Composable
+fun rememberLockCardStyle(): CardStyle {
+    val brightness by NotifyPrefs.cardBrightness.collectAsState()
+    val saturation by NotifyPrefs.cardSaturation.collectAsState()
+    val hideText by NotifyPrefs.hideText.collectAsState()
+    val lockGlass by com.liquidglass.suite.ui.GlassPrefs.lockGlass.collectAsState()
+    val fill = rememberCardColor()
+    return CardStyle(fill = fill, text = cardTextColor(brightness, saturation), glass = lockGlass, hideText = hideText)
+}

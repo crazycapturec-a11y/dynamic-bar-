@@ -28,11 +28,12 @@ import com.liquidglass.suite.dynamicbar.StatusKind
 object StatusPills {
 
     fun start(context: Context) {
-        if (!IslandPrefs.pills.value) return
-        if (IslandPrefs.ringerPill.value) RingerPill.start(context)
-        if (IslandPrefs.torchPill.value) TorchPill.start(context)
-        if (IslandPrefs.vpnPill.value) VpnPill.start(context)
-        if (IslandPrefs.headsetPill.value) HeadsetPill.start(context)
+        val pills = IslandPrefs.pills.value
+        if (pills && IslandPrefs.ringerPill.value) RingerPill.start(context)
+        if (pills && IslandPrefs.torchPill.value) TorchPill.start(context)
+        if (pills && IslandPrefs.vpnPill.value) VpnPill.start(context)
+        // The headphone watcher also drives the Play suggestion.
+        if ((pills && IslandPrefs.headsetPill.value) || IslandPrefs.playSuggestion.value) HeadsetPill.start(context)
     }
 
     fun stop(context: Context) {
@@ -227,6 +228,7 @@ private object VpnPill {
 private object HeadsetPill {
 
     private const val SHOW_MS = 5_000L
+    private const val SUGGEST_MS = 8_000L
     private val accent = Color(0xFFBF5AF2)
     private val Headsets = setOf(
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -281,18 +283,42 @@ private object HeadsetPill {
         current = label
         if (label.isEmpty()) {
             if (!wasConnected) return
+            if (!pillOn()) return
             show("Headphones out", "Audio is back on the speaker")
-        } else {
+            return
+        }
+        // iPhone: connecting buds or a speaker suggests the last song, tap to play.
+        val last = IslandController.lastPlayed.value
+        val playing = IslandController.nowPlaying.value?.playing == true
+        if (IslandPrefs.playSuggestion.value && last != null && !playing) {
+            show(
+                title = last.title,
+                detail = "$label connected" + if (last.artist.isNotBlank()) " \u00b7 ${last.artist}" else "",
+                action = StatusAction.PlayMusic,
+                artwork = last.artwork,
+                showMs = SUGGEST_MS,
+                color = last.accent,
+            )
+        } else if (pillOn()) {
             show("$label connected", "Audio switched to $label")
         }
     }
 
-    private fun show(title: String, detail: String) {
+    private fun pillOn(): Boolean = IslandPrefs.pills.value && IslandPrefs.headsetPill.value
+
+    private fun show(
+        title: String,
+        detail: String,
+        action: StatusAction? = null,
+        artwork: androidx.compose.ui.graphics.ImageBitmap? = null,
+        showMs: Long = SHOW_MS,
+        color: Color = accent,
+    ) {
         IslandController.showStatus(
-            IslandContent.Status(StatusKind.Headset, title, detail, accent)
+            IslandContent.Status(StatusKind.Headset, title, detail, color, action, artwork)
         )
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ IslandController.clearStatus(StatusKind.Headset) }, SHOW_MS)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Headset) }, showMs)
     }
 
     private fun describe(audio: AudioManager): String {

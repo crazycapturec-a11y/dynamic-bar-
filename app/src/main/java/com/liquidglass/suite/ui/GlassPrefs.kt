@@ -25,7 +25,18 @@ data class GlassStyle(
     val highlight: Float = 0.5f,
     val rainbow: Float = 0.3f,
     val clarity: Float = 0.5f,
+    /** How frosted this part of the screen is, 0 (clear) – 2 (heavy); 1 = Blur strength. */
+    val frost: Float = 1f,
 )
+
+/** Parts of the screen whose blur can be set on their own. */
+enum class BlurArea(val key: String, val label: String) {
+    LockCards("blur_lock_cards", "Lock screen notifications"),
+    LockWidgets("blur_lock_widgets", "Lock screen widgets & player"),
+    Dock("blur_dock", "Dock"),
+    Folders("blur_folders", "Folders"),
+    Widgets("blur_widgets", "Home screen widgets"),
+}
 
 /** Blur & Liquid Glass settings, and the picture the glass is made from. */
 object GlassPrefs {
@@ -42,11 +53,12 @@ object GlassPrefs {
     private val rainbowPref = FloatPref("rainbow", 0.3f)
     private val clarityPref = FloatPref("clarity", 0.5f)
     private val lockGlassPref = BooleanPref("lock_glass", true)
+    private val areaPrefs = BlurArea.values().associateWith { FloatPref(it.key, 0.5f) }
 
     private val all = listOf(
         blurPref, liquidPref.asPref(), refractionPref, edgePref, highlightPref, rainbowPref, clarityPref,
         lockGlassPref.asPref(),
-    )
+    ) + areaPrefs.values
 
     val blur: StateFlow<Float> = blurPref.state
     val liquid: StateFlow<Boolean> = liquidPref.state
@@ -79,6 +91,11 @@ object GlassPrefs {
     fun setRainbow(value: Float) = rainbowPref.set(prefs, value.coerceIn(0f, 1f))
     fun setClarity(value: Float) = clarityPref.set(prefs, value.coerceIn(0f, 1f))
     fun setLockGlass(value: Boolean) = lockGlassPref.set(prefs, value)
+
+    /** 0–1 slider for one part of the screen; 0.5 follows Blur strength. */
+    fun areaBlur(area: BlurArea): StateFlow<Float> = areaPrefs.getValue(area).state
+    fun setAreaBlur(area: BlurArea, value: Float) = areaPrefs.getValue(area).set(prefs, value.coerceIn(0f, 1f))
+    fun resetAreas() = BlurArea.values().forEach { setAreaBlur(it, 0.5f) }
 
     fun resetLook() {
         val d = GlassStyle()

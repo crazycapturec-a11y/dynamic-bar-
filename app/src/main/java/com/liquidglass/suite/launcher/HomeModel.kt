@@ -172,6 +172,7 @@ object AppRepository {
         }
         runCatching { context.startActivity(intent, options) }
             .onFailure { runCatching { context.startActivity(intent) } }
+        HomeReturn.launched = true
     }
 
     /** Uninstall prompt for an app (\u201cDelete App\u201d). */
@@ -504,4 +505,11 @@ object IconBounds {
         rect = null
         return if (v != null && r != null && fresh) v to r else null
     }
+}
+
+
+/** Set when the home screen opens an app, so coming back plays the iOS settle-in zoom. */
+object HomeReturn {
+    @Volatile
+    var launched: Boolean = false
 }

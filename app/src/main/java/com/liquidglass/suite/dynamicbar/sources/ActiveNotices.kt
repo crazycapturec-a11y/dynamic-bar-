@@ -7,6 +7,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** A notification button; [remoteInputs] set means it takes typed text (Reply). */
+data class NoticeAction(
+    val title: String,
+    val intent: PendingIntent?,
+    val remoteInputs: List<android.app.RemoteInput> = emptyList(),
+) {
+    val isReply: Boolean get() = remoteInputs.any { it.allowFreeFormInput }
+}
+
 /** One notification that is currently posted on the device. */
 data class ActiveNotice(
     val key: String,
@@ -32,6 +41,14 @@ data class ActiveNotice(
     val progress: Float? = null,
     /** Where Filter & Summary allow this notification to appear. */
     val verdict: com.liquidglass.suite.notify.Verdict = com.liquidglass.suite.notify.Verdict.Show,
+    /** The whole message (BigText / last messages) for the long-press preview. */
+    val fullText: String? = null,
+    /** BigPicture image, shown in the preview. */
+    val picture: ImageBitmap? = null,
+    /** The notification's buttons (Reply, Mark as read, …) for the preview. */
+    val actions: List<NoticeAction> = emptyList(),
+    /** Show Previews hid the text (until the phone is unlocked). */
+    val previewHidden: Boolean = false,
 ) {
     /** Navigation, rides, deliveries, timers: shown as a Live Activity on the lock screen. */
     val isLiveActivity: Boolean

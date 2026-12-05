@@ -23,6 +23,7 @@ enum class IslandAction {
     CancelTimer,
     ToggleTorch,
     DismissStatus,
+    PlaySuggested,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -40,6 +41,10 @@ object IslandActions {
             IslandAction.ToggleTorch -> QuickSettings.toggleTorch(context)
             IslandAction.DismissStatus -> dismissStatus()
             IslandAction.OpenSource -> openSource(context)
+            IslandAction.PlaySuggested -> {
+                MediaActions.resume(context)
+                IslandController.clearStatus(StatusKind.Headset)
+            }
         }
     }
 

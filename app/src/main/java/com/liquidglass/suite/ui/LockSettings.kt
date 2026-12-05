@@ -692,6 +692,27 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         checked = homeBanners,
         onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
     )
+    RowGap()
+    val everywhere by NotifyPrefs.bannersEverywhere.collectAsState()
+    ToggleRow(
+        title = "Banners over every app",
+        subtitle = "iOS banners slide down on top of any app instead of the island. Pull one down to reply.",
+        checked = everywhere,
+        onCheckedChange = { NotifyPrefs.setBannersEverywhere(it) },
+    )
+
+    SectionHeader("Show Previews")
+    val previews by NotifyPrefs.showPreviews.collectAsState()
+    SegmentedCard(com.liquidglass.suite.notify.ShowPreviews.labels, previews) { NotifyPrefs.setShowPreviews(it) }
+    Footnote("When Unlocked: the lock screen shows only the app and \u201cNotification\u201d until your face or fingerprint unlocks the phone, then the messages open up. Long-press a card for the full message, picture and Reply.")
+    RowGap()
+    val stay by NotifyPrefs.stayAfterUnlock.collectAsState()
+    ToggleRow(
+        title = "Stay on lock screen after unlock",
+        subtitle = "Like iPhone: Face ID / fingerprint shows the messages; swipe up to go in.",
+        checked = stay,
+        onCheckedChange = { NotifyPrefs.setStayAfterUnlock(it) },
+    )
 
     SectionHeader("More on the lock screen")
     ToggleRow(
@@ -1063,7 +1084,16 @@ internal fun ColumnScope.BlurGlassPage() {
                 onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
             )
         }
-        Footnote("Blur strength sets how much the home screen blurs behind Control Centre, Notification Centre, Search and the app menu. Lock screen glass uses the picture below.")
+        Footnote("Blur strength sets how much the home screen blurs behind Control Centre, Notification Centre, Search, folders and the app menu. Lock screen glass uses the picture below.")
+        SectionHeader("Blur in each place")
+        BlurArea.values().forEachIndexed { index, area ->
+            if (index > 0) RowGap()
+            val amount by GlassPrefs.areaBlur(area).collectAsState()
+            IosSlider(area.label, amount, { GlassPrefs.setAreaBlur(area, it) }, frostLabel(amount))
+        }
+        RowGap()
+        SetRow("Reset places", titleColor = SetUi.Danger, onClick = { GlassPrefs.resetAreas() })
+        Footnote("Left is clear glass, the middle follows Blur strength, right is heavy frost. Home screen glass uses your Wallpaper for glass (or the home wallpaper when the app may read it).")
         RowGap()
         WallpaperRow()
         RowGap()
@@ -1170,4 +1200,13 @@ private fun rememberStripes(): Bitmap = remember {
         canvas.drawCircle(cx, cy, 62f, paint)
     }
     bitmap
+}
+
+
+private fun frostLabel(amount: Float): String = when {
+    amount < 0.12f -> "Clear"
+    amount < 0.42f -> "Light"
+    amount <= 0.58f -> "Normal"
+    amount < 0.85f -> "Strong"
+    else -> "Heavy"
 }

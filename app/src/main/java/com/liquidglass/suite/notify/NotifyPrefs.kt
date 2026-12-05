@@ -34,6 +34,9 @@ object NotifyPrefs {
     private val livePref = BooleanPref("live_activities", true)
     private val alwaysOnLockPref = BooleanPref("always_on_lock", false)
     private val homeBannersPref = BooleanPref("home_banners", true)
+    private val bannersEverywherePref = BooleanPref("banners_everywhere", true)
+    private val showPreviewsPref = IntPref("show_previews", ShowPreviews.WHEN_UNLOCKED)
+    private val stayAfterUnlockPref = BooleanPref("stay_after_unlock", false)
 
     // Filter
     private val adsPref = BooleanPref("filter_ads", true)
@@ -60,7 +63,7 @@ object NotifyPrefs {
 
     private val all = listOf(
         iosPref.asPref(), groupPref.asPref(), messengersFirstPref.asPref(), hideTextPref.asPref(),
-        playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), alwaysOnLockPref.asPref(), homeBannersPref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
+        playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), alwaysOnLockPref.asPref(), homeBannersPref.asPref(), bannersEverywherePref.asPref(), stayAfterUnlockPref.asPref(), showPreviewsPref, adsPref.asPref(), screenshotsPref.asPref(),
         systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
         keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
         presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
@@ -75,6 +78,12 @@ object NotifyPrefs {
     val alwaysOnLock: StateFlow<Boolean> = alwaysOnLockPref.state
     /** iOS banners at the top of the home screen when a notification arrives. */
     val homeBanners: StateFlow<Boolean> = homeBannersPref.state
+    /** iOS banners over every app (instead of the island pop-up). */
+    val bannersEverywhere: StateFlow<Boolean> = bannersEverywherePref.state
+    /** iOS Show Previews: [ShowPreviews.ALWAYS], [ShowPreviews.WHEN_UNLOCKED] or [ShowPreviews.NEVER]. */
+    val showPreviews: StateFlow<Int> = showPreviewsPref.state
+    /** After Face ID / fingerprint, stay on the lock screen until swiped up (iPhone), else open straight away. */
+    val stayAfterUnlock: StateFlow<Boolean> = stayAfterUnlockPref.state
     /** Big album art in the middle of the lock screen (else the compact player card). */
     val lockPlayerArt: StateFlow<Boolean> = playerArtPref.state
     val liveActivities: StateFlow<Boolean> = livePref.state
@@ -125,6 +134,9 @@ object NotifyPrefs {
     fun setLockPlayer(value: Boolean) = playerPref.set(prefs, value)
     fun setAlwaysOnLock(value: Boolean) = alwaysOnLockPref.set(prefs, value)
     fun setHomeBanners(value: Boolean) = homeBannersPref.set(prefs, value)
+    fun setBannersEverywhere(value: Boolean) = bannersEverywherePref.set(prefs, value)
+    fun setShowPreviews(value: Int) = showPreviewsPref.set(prefs, value.coerceIn(0, 2))
+    fun setStayAfterUnlock(value: Boolean) = stayAfterUnlockPref.set(prefs, value)
     fun setLockPlayerArt(value: Boolean) = playerArtPref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = livePref.set(prefs, value)
     fun setFilterAds(value: Boolean) = adsPref.set(prefs, value)

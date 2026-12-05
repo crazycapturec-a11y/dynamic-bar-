@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,6 +102,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.ui.AppFont
+import androidx.compose.runtime.CompositionLocalProvider
+import com.liquidglass.suite.ui.Backdrop
+import com.liquidglass.suite.ui.BackdropArea
+import com.liquidglass.suite.ui.BlurArea
+import com.liquidglass.suite.ui.GlassArea
+import com.liquidglass.suite.ui.LocalBackdrop
+import com.liquidglass.suite.ui.LocalGlassStyle
+import com.liquidglass.suite.ui.backdropArea
+import com.liquidglass.suite.ui.glass
+import com.liquidglass.suite.ui.rememberBackdropImages
+import com.liquidglass.suite.ui.rememberGlassStyle
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -115,7 +127,7 @@ import com.liquidglass.suite.ui.FrostedLayer
 import com.liquidglass.suite.ui.GlassPrefs
 import com.liquidglass.suite.ui.WallpaperBlurEffect
 
-private val DockShape = RoundedCornerShape(38.dp)
+private val DockCorner = 38.dp
 private val Dim = Color(0xFFC7CCD6)
 
 /** Which of the two iOS panels is pulled down, if any. */
@@ -199,7 +211,39 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             action()
         }
     }
-    fun openPanel(target: HomePanel) = frostThen { panel = target }
+    // Control Centre / Notification Centre follow the finger like iOS: the
+    // panel slides down and the home screen blurs as far as it is pulled.
+    val panelProgress = remember { Animatable(0f) }
+    var shownPanel by remember { mutableStateOf(HomePanel.None) }
+    val panelSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
+    fun openPanel(target: HomePanel) = frostThen {
+        shownPanel = target
+        panel = target
+        scope.launch { panelProgress.animateTo(1f, panelSpring) }
+    }
+    LaunchedEffect(panel) {
+        if (panel == HomePanel.None && shownPanel != HomePanel.None) {
+            panelProgress.animateTo(0f, panelSpring)
+            if (panel == HomePanel.None) shownPanel = HomePanel.None
+        }
+    }
+
+    // iOS: coming back from an app, the home screen settles in from a zoom.
+    val returnZoom = remember { Animatable(1f) }
+    val homeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(homeLifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && HomeReturn.launched) {
+                HomeReturn.launched = false
+                scope.launch {
+                    returnZoom.snapTo(0f)
+                    returnZoom.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 260f))
+                }
+            }
+        }
+        homeLifecycle.lifecycle.addObserver(observer)
+        onDispose { homeLifecycle.lifecycle.removeObserver(observer) }
+    }
     fun openMenu(app: AppEntry) = frostThen { menuApp = app }
     fun openSearch() = frostThen { searching = true }
 
@@ -217,32 +261,77 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }
     BackHandler(enabled = menuApp != null) { menuApp = null }
 
+    // Liquid Glass on the home screen (dock, folders, widgets) picks up the
+    // wallpaper: the "Wallpaper for glass" picture, else the system wallpaper.
+    val homeGlassStyle = rememberGlassStyle()
+    val homePicture = rememberHomeGlassPicture()
+    val homeImages = rememberBackdropImages(homePicture, homeGlassStyle.blur)
+    val homeArea = remember { BackdropArea() }
+    val homeBackdrop = remember(homeImages) { homeImages?.let { Backdrop(it, homeArea) } }
+    CompositionLocalProvider(LocalBackdrop provides homeBackdrop, LocalGlassStyle provides homeGlassStyle) {
     Box(
         Modifier
             .fillMaxSize()
+            .backdropArea(homeArea)
             // iOS gestures: pull down from the top edge for Notification Centre
             // (left) or Control Centre (right corner); pull down anywhere else
             // on the page for Search.
-            .pointerInput(editing) {
-                if (editing) return@pointerInput
+            .pointerInput(editing, panel) {
+                if (editing || panel != HomePanel.None) return@pointerInput
                 var pulled = 0f
-                var fromRight = false
-                var fromTop = false
-                val topZone = 96.dp.toPx()
+                var target = HomePanel.None
+                // The top strip belongs to Samsung's own panel, so start the pull
+                // anywhere in the top fifth of the screen (below the status bar).
+                val topZone = maxOf(140.dp.toPx(), size.height * 0.22f)
+                val travel = size.height * 0.42f
+                val velocity = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         pulled = 0f
-                        fromRight = offset.x > size.width * 0.62f
-                        fromTop = offset.y < topZone
-                    },
-                    onVerticalDrag = { _, delta -> pulled += delta },
-                    onDragEnd = {
-                        if (pulled > 130f) {
-                            when {
-                                fromTop && fromRight -> openPanel(HomePanel.Control)
-                                fromTop -> openPanel(HomePanel.Notification)
-                                else -> openSearch()
+                        velocity.resetTracking()
+                        target = when {
+                            offset.y >= topZone -> HomePanel.None
+                            offset.x > size.width * 0.6f -> HomePanel.Control
+                            else -> HomePanel.Notification
+                        }
+                        if (target != HomePanel.None) {
+                            shownPanel = target
+                            // Samsung: freeze-frame the screen for the frosted glass
+                            // before the panel has moved.
+                            if (FrostedBackdrop.needed(context) && FrostedBackdrop.canCapture()) {
+                                scope.launch { FrostedBackdrop.capture(context) }
                             }
+                        }
+                    },
+                    onVerticalDrag = { change, delta ->
+                        pulled += delta
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        if (target != HomePanel.None) {
+                            change.consume()
+                            scope.launch { panelProgress.snapTo((pulled / travel).coerceIn(0f, 1f)) }
+                        }
+                    },
+                    onDragCancel = {
+                        if (target != HomePanel.None) {
+                            scope.launch { panelProgress.animateTo(0f, panelSpring) }
+                            shownPanel = HomePanel.None
+                        }
+                    },
+                    onDragEnd = {
+                        val speed = velocity.calculateVelocity().y
+                        if (target != HomePanel.None) {
+                            val open = panelProgress.value > 0.35f || speed > 1200f
+                            if (open) {
+                                panel = target
+                                scope.launch { panelProgress.animateTo(1f, panelSpring) }
+                            } else {
+                                scope.launch {
+                                    panelProgress.animateTo(0f, panelSpring)
+                                    if (panel == HomePanel.None) shownPanel = HomePanel.None
+                                }
+                            }
+                        } else if (pulled > 110f || speed > 1400f) {
+                            openSearch()
                         }
                         pulled = 0f
                     },
@@ -269,17 +358,32 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         // icons blur in the app and the wallpaper blurs through the window.
         // Both follow Blur & Liquid Glass → Blur strength.
         val blurStrength by GlassPrefs.blur.collectAsState()
-        val frosted = panel != HomePanel.None || menuApp != null || searching
-        val panelBlur by animateDpAsState(
-            targetValue = if (frosted) (6f + blurStrength * 40f).dp else 0.dp,
-            label = "panelBlur",
+        val otherFrost by animateFloatAsState(
+            targetValue = if (menuApp != null || searching || openFolder != null) 1f else 0f,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 380f),
+            label = "otherFrost",
         )
+        val frostLevel = maxOf(otherFrost, panelProgress.value.coerceIn(0f, 1f))
+        val panelBlur = ((6f + blurStrength * 40f) * frostLevel).dp
+        val frosted = frostLevel > 0.04f
         WallpaperBlurEffect(active = frosted)
 
         Column(
             Modifier
                 .fillMaxSize()
                 .blur(panelBlur)
+                .graphicsLayer {
+                    // Back from an app: settle in from a slight zoom (iOS).
+                    val z = returnZoom.value
+                    val sc = 1.08f - 0.08f * z
+                    scaleX = sc
+                    scaleY = sc
+                    alpha = 0.35f + 0.65f * z
+                    // A pulled panel pushes the icons back a touch.
+                    val back = 1f - 0.04f * frostLevel
+                    scaleX *= back
+                    scaleY *= back
+                }
                 .navigationBarsPadding(),
         ) {
             // Android's own status bar is shown (transparent) above the home screen.
@@ -302,6 +406,11 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 state = pagerState,
                 modifier = Modifier.weight(1f),
                 key = { it },
+                // iOS paging: a soft spring that settles with a hint of bounce.
+                flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
+                ),
             ) { page ->
                 if (page < pageCount) {
                     GridPage(
@@ -352,12 +461,14 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             SearchPill { openSearch() }
             Spacer(Modifier.height(10.dp))
-            Dock(
-                apps = dockApps,
-                style = style,
-                onLaunch = { AppRepository.launch(context, it) },
-                onLongPress = { openMenu(it) },
-            )
+            GlassArea(BlurArea.Dock) {
+                Dock(
+                    apps = dockApps,
+                    style = style,
+                    onLaunch = { AppRepository.launch(context, it) },
+                    onLongPress = { openMenu(it) },
+                )
+            }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -366,7 +477,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             HomeBanners(Modifier.align(Alignment.TopCenter))
         }
 
-        FrostedLayer(visible = panel != HomePanel.None || menuApp != null || searching)
+        FrostedLayer(visible = shownPanel != HomePanel.None || menuApp != null || searching)
 
         if (searching) {
             SpotlightSearch(
@@ -461,34 +572,58 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             )
         }
 
-        Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = panel == HomePanel.Notification,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        if (shownPanel != HomePanel.None) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val f = panelProgress.value
+                        // Notification Centre slides down like a sheet; Control
+                        // Centre grows out of the top-right corner (iOS).
+                        if (shownPanel == HomePanel.Control) {
+                            val sc = 0.86f + 0.14f * f
+                            scaleX = sc
+                            scaleY = sc
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)
+                            translationY = -size.height * 0.08f * (1f - f)
+                        } else {
+                            translationY = -size.height * (1f - f)
+                        }
+                        alpha = (f * 1.6f).coerceIn(0f, 1f)
+                    }
             ) {
-                NotificationCentre(onDismiss = { panel = HomePanel.None })
-            }
-            AnimatedVisibility(
-                visible = panel == HomePanel.Control,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-            ) {
-                ControlCenter(onDismiss = { panel = HomePanel.None })
+                if (shownPanel == HomePanel.Notification) {
+                    NotificationCentre(onDismiss = { panel = HomePanel.None })
+                } else {
+                    ControlCenter(onDismiss = { panel = HomePanel.None })
+                }
             }
         }
 
-        val folder = openFolder
+        // iOS: the folder zooms open over the blurred home screen.
+        var shownFolder by remember { mutableStateOf<Folder?>(null) }
+        if (openFolder != null) shownFolder = openFolder
+        val folderOpen by animateFloatAsState(
+            targetValue = if (openFolder != null) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
+            label = "folderZoom",
+            finishedListener = { if (it == 0f) shownFolder = null },
+        )
+        val folder = shownFolder
         if (folder != null) {
-            FolderDialog(
-                folder = folder,
-                members = folder.keys.mapNotNull { byKey[it] },
-                style = style,
-                onDismiss = { openFolder = null },
-                onLaunch = { AppRepository.launch(context, it) },
-                onDelete = { LayoutStore.deleteFolder(folder.id); openFolder = null },
-            )
+            GlassArea(BlurArea.Folders) {
+                FolderDialog(
+                    folder = folder,
+                    members = folder.keys.mapNotNull { byKey[it] },
+                    style = style,
+                    progress = folderOpen,
+                    onDismiss = { openFolder = null },
+                    onLaunch = { AppRepository.launch(context, it) },
+                    onDelete = { LayoutStore.deleteFolder(folder.id); openFolder = null },
+                )
+            }
         }
+    }
     }
 }
 
@@ -585,13 +720,15 @@ private fun GridPage(
                             onClick = { onFolder(item.folder) },
                             onLongPress = { onEdit(true) },
                         )
-                        is HomeItem.WidgetItem -> WidgetCell(
-                            widget = item.widget,
-                            data = widgetData,
-                            clear = style == IconStyle.Clear,
-                            onClick = { onWidget(item.widget) },
-                            onLongPress = { if (!editing) onEdit(true) },
-                        )
+                        is HomeItem.WidgetItem -> GlassArea(BlurArea.Widgets) {
+                            WidgetCell(
+                                widget = item.widget,
+                                data = widgetData,
+                                clear = style == IconStyle.Clear,
+                                onClick = { onWidget(item.widget) },
+                                onLongPress = { if (!editing) onEdit(true) },
+                            )
+                        }
                     }
                 }
             }
@@ -949,9 +1086,7 @@ private fun Dock(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(DockShape)
-                .background(Color.White.copy(alpha = 0.13f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.22f), DockShape)
+                .glass(corner = DockCorner, tint = Color.White.copy(alpha = 0.10f))
                 .height(86.dp)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1286,14 +1421,28 @@ private fun FolderDialog(
     onDismiss: () -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onDelete: () -> Unit,
+    progress: Float = 1f,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
+            .background(Color.Black.copy(alpha = 0.18f))
+            .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+            .padding(horizontal = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xF214161B))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
+                .graphicsLayer {
+                    val s = 0.35f + 0.65f * progress
+                    scaleX = s
+                    scaleY = s
+                }
+                .glass(corner = 34.dp, tint = Color.White.copy(alpha = 0.10f))
+                .pointerInput(Unit) { detectTapGestures { } }
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

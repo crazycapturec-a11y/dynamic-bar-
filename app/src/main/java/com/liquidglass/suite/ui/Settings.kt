@@ -98,7 +98,7 @@ private enum class Page(val title: String, val parentName: String? = null) {
     ClockWidgets("Clock & Widgets", "LockScreen"),
     SystemClutter("Hide System Clutter", "LockScreen"),
     FilterSummary("Filter & Summary", "LockScreen"),
-    BlurGlass("Blur & Liquid Glass", "LockScreen"),
+    BlurGlass("Blur & Liquid Glass"),
     ControlCenter("Control Center"),
     Launcher("Launcher"),
     Permissions("Permissions"),
@@ -383,6 +383,8 @@ private fun MainPage(
         NavRow("Control Center", R.drawable.ic_set_toggle, SetUi.Indigo, value = "On") { open(Page.ControlCenter) }
         RowGap()
         NavRow("Launcher", R.drawable.ic_set_grid, SetUi.Teal, value = iconStyle.name) { open(Page.Launcher) }
+        RowGap()
+        NavRow("Blur & Liquid Glass", R.drawable.ic_cc_brightness, SetUi.Blue) { open(Page.BlurGlass) }
 
         SectionHeader("General")
         val missing = access.coreMissing
@@ -472,6 +474,16 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
             checked = battery,
             onCheckedChange = { IslandPrefs.setBatteryAlerts(it) },
         )
+        if (!com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)) {
+            SectionHeader("Touch the island")
+            SetRow(
+                "Turn on the accessibility helper",
+                subtitle = "Android puts the status bar above normal overlays, so taps on the island can get lost. " +
+                    "With the helper on, the island sits above the status bar and always answers your touch.",
+                action = "Turn on",
+                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+            )
+        }
         if (!access.listener || !access.phone || !access.answer) {
             SectionHeader("Needs access")
             if (!access.listener) {
@@ -497,6 +509,14 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
         ToggleRow("VPN", vpn, { IslandPrefs.setVpnPill(it) }, subtitle = "When a tunnel comes up.")
         RowGap()
         ToggleRow("Headphones", headset, { IslandPrefs.setHeadsetPill(it) }, subtitle = "Buds or cable going in and out.")
+        RowGap()
+        val suggest by IslandPrefs.playSuggestion.collectAsState()
+        ToggleRow(
+            "Play suggestion",
+            suggest,
+            { IslandPrefs.setPlaySuggestion(it) },
+            subtitle = "Buds, headphones or a speaker connect: the island offers your last song \u2014 tap Play, like iPhone.",
+        )
         RowGap()
         ToggleRow(
             "AI glow",

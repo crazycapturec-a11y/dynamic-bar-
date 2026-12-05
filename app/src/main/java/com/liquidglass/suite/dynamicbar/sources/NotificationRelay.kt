@@ -187,10 +187,12 @@ class NotificationRelay : NotificationListenerService() {
             publish()
             return
         }
-        if (!IslandPrefs.notices.value) return
         if (!verdict.popsUp) return
         // The home screen is showing its own iOS banner for this one.
         if (com.liquidglass.suite.launcher.HomeBannerState.showing) return
+        val wantBanner = NotifyPrefs.bannersEverywhere.value &&
+            com.liquidglass.suite.launcher.BannerQueue.attached.value && !isLocked()
+        if (!IslandPrefs.notices.value && !wantBanner) return
 
         val ranking = rankingFor(posted.key)
         val extras = notification.extras ?: return
@@ -212,6 +214,13 @@ class NotificationRelay : NotificationListenerService() {
             notice = LockPrivacy.forLockScreen(notice, LockPrivacy.policy(this)) ?: return
         }
         previewed[posted.key] = Unit
+
+        // iOS banner over the open app (or the home screen) instead of the island.
+        if (wantBanner && com.liquidglass.suite.launcher.BannerRules.wants(notice, System.currentTimeMillis())) {
+            com.liquidglass.suite.launcher.BannerQueue.post(notice)
+            return
+        }
+        if (!IslandPrefs.notices.value) return
 
         IslandController.showNotice(
             IslandContent.Notice(
@@ -294,6 +303,7 @@ class NotificationRelay : NotificationListenerService() {
             else -> null
         }
         val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+        val detail = NoticeDetailReader.read(notification)
         val verdict = if (sbn.packageName == packageName) {
             Verdict.Show
         } else {
@@ -319,6 +329,9 @@ class NotificationRelay : NotificationListenerService() {
             ongoing = ongoing,
             progress = progress,
             verdict = verdict,
+            fullText = detail.text,
+            picture = detail.picture,
+            actions = detail.actions,
         )
     }
 

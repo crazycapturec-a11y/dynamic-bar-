@@ -3,6 +3,73 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.16
+
+Installs over 1.15. Fixes from your 1.15 feedback.
+
+**Island you can touch**
+
+- On Samsung the status bar sat above the island, so taps never reached it.
+  With the accessibility helper on, the island now lives in an accessibility
+  window above the status bar and answers every tap and long-press. Settings →
+  Behavior shows a "Touch the island" row while the helper is off.
+
+**Face ID unlock**
+
+- Swipe up on the lock screen: the island grows into a square and scans with
+  the Face ID glyph while Android checks your face or fingerprint. Then it
+  ticks green and opens. It also plays after any unlock, even with music on.
+- The padlock above the clock springs open.
+- After unlock the lock screen waits a moment so the hidden previews open up
+  before it slides away. Turn on "Stay on lock screen after unlock" to keep it
+  until you swipe, like iPhone.
+
+**Notifications**
+
+- Smaller iOS-size cards that scale to your screen.
+- Show Previews (Always / When Unlocked / Never). With When Unlocked, locked
+  cards show only the app and "Notification" until you unlock.
+- Long-press a card for the iOS preview. The background blurs and you get the
+  full message, the picture and the app's buttons (Reply, Mark as read…).
+  Reply types right in the card.
+- Banners over every app: new notifications slide down as glass banners on
+  top of any app. Tap to open, flick up to dismiss, pull down to expand and
+  reply.
+
+**Music when buds connect**
+
+- When buds, headphones or a Bluetooth speaker connect, the island offers your
+  last song with its artwork and a Play button, like iPhone. Tap to play. It
+  doesn't start by itself. Switch: Behavior → Live Pills → Play suggestion.
+
+**Blur you can customise**
+
+- Blur & Liquid Glass is now on the main Settings page.
+- New "Blur in each place" sliders, from Clear to Heavy:
+  - lock screen notifications
+  - lock screen widgets and player
+  - dock
+  - folders
+  - home screen widgets
+- The dock, folders and home widgets are now real Liquid Glass.
+
+**Home screen smoothness**
+
+- Control Centre and Notification Centre follow your finger. The home screen
+  blurs and sinks back as you pull, and they spring open or closed when you
+  let go.
+- You can start the pull anywhere in the top fifth of the screen, below
+  Samsung's own status bar panel.
+- Folders zoom open over the blurred home screen.
+- Coming back from an app, the home screen settles in from a zoom.
+- Page swipes settle with a soft spring.
+
+**Depth after changing wallpaper**
+
+- Picking a wallpaper in the lock screen gallery now builds the depth cut-out
+  straight from that photo, so the clock goes behind the subject again at
+  once.
+
 ## 1.15
 
 Installs over 1.14. Changes from your feedback on the Samsung (One UI,

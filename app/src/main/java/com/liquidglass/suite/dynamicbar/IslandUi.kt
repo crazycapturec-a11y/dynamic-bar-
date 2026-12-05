@@ -107,7 +107,7 @@ private val Red = Color(0xFFFF453A)
  * How the island is presenting right now, from smallest to largest. The order
  * matters: moving up the list "opens", moving down "closes".
  */
-private enum class Presentation { Resting, Lock, Compact, WideAlert, CardAlert, Expanded }
+private enum class Presentation { Resting, Lock, Compact, WideAlert, FaceId, CardAlert, Expanded }
 
 /** Snapshot of what the body draws, so a leaving body keeps drawing its own content. */
 private data class BodyState(
@@ -120,7 +120,7 @@ private data class BodyState(
 
 /** Same key = same body, updated in place; a new key = blur / scale transition. */
 private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + when (state.presentation) {
-    Presentation.Resting, Presentation.Lock -> ""
+    Presentation.Resting, Presentation.Lock, Presentation.FaceId -> ""
     else -> activityKey(state.content)
 }
 
@@ -164,7 +164,12 @@ fun DynamicIsland(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val expandable = content != IslandContent.Idle
-    val badge = if (content == IslandContent.Idle) lockBadge else LockBadge.None
+    // The unlock (Face ID) moment plays over anything the island shows, even music.
+    val badge = when {
+        lockBadge == LockBadge.Unlocked || lockBadge == LockBadge.Scanning -> lockBadge
+        content == IslandContent.Idle -> lockBadge
+        else -> LockBadge.None
+    }
 
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(content::class) { expanded = false }
@@ -190,6 +195,7 @@ fun DynamicIsland(
     val activeAlert = alert?.takeIf { it.key == shownAlert }
 
     val presentation = when {
+        (badge == LockBadge.Unlocked || badge == LockBadge.Scanning) && !ringing -> Presentation.FaceId
         expanded && expandable -> Presentation.Expanded
         activeAlert?.style == AlertStyle.Card -> Presentation.CardAlert
         activeAlert?.style == AlertStyle.Wide -> Presentation.WideAlert
@@ -202,6 +208,7 @@ fun DynamicIsland(
     val baseWidth = when (presentation) {
         Presentation.Expanded, Presentation.CardAlert -> 348.dp
         Presentation.WideAlert -> 292.dp
+        Presentation.FaceId -> FaceIdSide
         Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
         Presentation.Resting -> 104.dp
         Presentation.Compact -> compactWidth(content)
@@ -213,6 +220,7 @@ fun DynamicIsland(
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
+        Presentation.FaceId -> FaceIdSide
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
     val glow by animateFloatAsState(
@@ -496,6 +504,41 @@ private val SiriColors = listOf(
     Color(0xFF2E7BFF), Color(0xFF9B4DFF), Color(0xFFFF3DA8), Color(0xFFFF8A3D), Color(0xFF3DE2FF), Color(0xFF2E7BFF),
 )
 
+/** Buds connected: last song, artist, and a big Play button, like the iPhone suggestion. */
+@Composable
+private fun PlaySuggestion(content: IslandContent.Status, onAction: (IslandAction) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PopIn { Artwork(content.artwork, 52.dp, 12.dp) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = content.detail,
+                color = MutedWhite,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = content.title,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        RoundButton(GlyphKind.Play, 44.dp, Color.White.copy(alpha = 0.16f)) {
+            onAction(IslandAction.PlaySuggested)
+        }
+    }
+}
+
 /** Extra room the window keeps while the island springs open (covers the overshoot). */
 private val FrameSlackWidth = 28.dp
 private val FrameSlackHeight = 22.dp
@@ -533,6 +576,7 @@ private fun expandedHeight(content: IslandContent): Dp = when (content) {
 
 private fun alertCardHeight(content: IslandContent): Dp = when (content) {
     is IslandContent.Notice -> 90.dp
+    is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 84.dp else expandedHeight(content)
     else -> expandedHeight(content)
 }
 
@@ -550,6 +594,7 @@ private fun Body(
     when (state.presentation) {
         Presentation.Resting -> Unit
         Presentation.Lock -> LockPill(state.badge, emerge)
+        Presentation.FaceId -> FaceIdBody(state.badge == LockBadge.Scanning, emerge)
         Presentation.Compact -> CompactBody(state.content, emerge)
         Presentation.WideAlert -> WideAlertBody(state.content, emerge)
         Presentation.CardAlert -> {
@@ -615,15 +660,27 @@ private fun LockPill(badge: LockBadge, emerge: Float) {
         ) {
             PopIn { SpringLock(open = badge == LockBadge.Unlocked, color = Color.White, size = 17.dp) }
         }
-        // Unlocking: the Face ID scan, ring and green tick on the right, like iPhone.
-        if (badge == LockBadge.Unlocked) {
-            FaceIdUnlock(
-                size = 19.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .graphicsLayer { alpha = emerge.coerceIn(0f, 1f) },
-            )
-        }
+    }
+}
+
+/** Side of the square the island becomes for Face ID (iPhone ≈ 120 pt). */
+private val FaceIdSide = 118.dp
+
+/** iPhone unlock: the island opens into a square with the Face ID scan → ring → tick. */
+@Composable
+private fun FaceIdBody(scanning: Boolean, emerge: Float) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = emerge.coerceIn(0f, 1f)
+                val s = 0.7f + 0.3f * emerge
+                scaleX = s
+                scaleY = s
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (scanning) FaceIdScanning(size = 58.dp) else FaceIdUnlock(size = 58.dp)
     }
 }
 
@@ -1064,6 +1121,10 @@ private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandActio
 
 @Composable
 private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandAction) -> Unit) {
+    if (content.action == StatusAction.PlayMusic) {
+        PlaySuggestion(content, onAction)
+        return
+    }
     Column(
         Modifier
             .fillMaxSize()

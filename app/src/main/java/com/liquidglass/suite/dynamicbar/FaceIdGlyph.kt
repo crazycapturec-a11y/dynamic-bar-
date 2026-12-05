@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +71,18 @@ fun FaceIdUnlock(size: Dp, modifier: Modifier = Modifier, color: Color = Color.W
             FaceIdPhases.Phase.Done -> drawTick(FaceIdGreen, k, tickPath)
         }
     }
+}
+
+/** The face glyph with the scan line going up and down, while waiting for the unlock. */
+@Composable
+fun FaceIdScanning(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "faceScan")
+    val k by transition.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1_100, easing = LinearEasing)),
+        label = "faceScanK",
+    )
+    Canvas(modifier.size(size)) { drawFace(color, k) }
 }
 
 private val FaceIdGreen = Color(0xFF34C759)
