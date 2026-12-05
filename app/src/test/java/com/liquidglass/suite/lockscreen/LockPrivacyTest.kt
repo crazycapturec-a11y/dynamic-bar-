@@ -71,4 +71,12 @@ class LockPrivacyTest {
         assertNull(LockPrivacy.forLockScreen(notice(Notification.VISIBILITY_PUBLIC), hideAll))
         assertEquals(emptyList<ActiveNotice>(), LockPrivacy.filter(listOf(notice(Notification.VISIBILITY_PUBLIC)), hideAll))
     }
+
+    @Test
+    fun alwaysShowOverridesTheSystemSwitchButStillRedactsSecret() {
+        val n = notice(Notification.VISIBILITY_PUBLIC)
+        assertSame(n, LockPrivacy.forLockScreen(n, hideAll, always = true))
+        val secret = LockPrivacy.forLockScreen(notice(Notification.VISIBILITY_SECRET), showAll, always = true)!!
+        assertEquals("Contents hidden", secret.body)
+    }
 }

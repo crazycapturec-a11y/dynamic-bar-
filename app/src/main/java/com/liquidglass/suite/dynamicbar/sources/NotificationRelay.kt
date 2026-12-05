@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.liquidglass.suite.dynamicbar.IslandContent
+import com.liquidglass.suite.dynamicbar.ArtworkColor
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.lockscreen.LockPrivacy
@@ -84,7 +85,7 @@ class NotificationRelay : NotificationListenerService() {
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             // If this player paused while another one is playing, follow the playing one.
-            if (state?.state != PlaybackState.STATE_PLAYING) pickSession(activeSessions())
+            if (!MediaStates.isPlaying(state?.state)) pickSession(activeSessions())
             publish()
         }
 
@@ -188,6 +189,8 @@ class NotificationRelay : NotificationListenerService() {
         }
         if (!IslandPrefs.notices.value) return
         if (!verdict.popsUp) return
+        // The home screen is showing its own iOS banner for this one.
+        if (com.liquidglass.suite.launcher.HomeBannerState.showing) return
 
         val ranking = rankingFor(posted.key)
         val extras = notification.extras ?: return
@@ -358,7 +361,7 @@ class NotificationRelay : NotificationListenerService() {
         val current = controller
         val currentAlive = current != null && sessions.any { it.sessionToken == current.sessionToken }
         val playing = sessions.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING && it.metadata != null
+            MediaStates.isPlaying(it.playbackState?.state) && it.metadata != null
         }
         // Nothing playing: stay on the player the user just paused instead of
         // jumping to some other stale session.
@@ -392,8 +395,11 @@ class NotificationRelay : NotificationListenerService() {
         val metadata = session.metadata
         val state = session.playbackState
 
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        if (title.isNullOrBlank()) {
+        // Not every player fills TITLE (some browsers, radio and video apps only
+        // set DISPLAY_TITLE), so try both before giving up.
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        if (metadata == null || title.isNullOrBlank()) {
             IslandController.setMedia(null)
             return
         }
@@ -403,12 +409,15 @@ class NotificationRelay : NotificationListenerService() {
             ?: ""
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
 
+        val art = artworkFor(session.packageName, title, artist, duration, metadata)
         IslandController.setMedia(
             IslandContent.Music(
                 title = title,
                 artist = artist,
-                artwork = artworkFor(session.packageName, title, artist, duration, metadata),
-                playing = state?.state == PlaybackState.STATE_PLAYING,
+                artwork = art,
+                // The waveform takes the album art's colour, for every player.
+                accent = androidx.compose.ui.graphics.Color(artworkAccent),
+                playing = MediaStates.isPlaying(state?.state),
                 positionMs = (state?.position ?: 0L).coerceAtLeast(0L),
                 durationMs = duration,
                 // PlaybackState.position is only accurate at lastPositionUpdateTime;
@@ -419,6 +428,8 @@ class NotificationRelay : NotificationListenerService() {
             )
         )
     }
+
+    private var artworkAccent: Int = ArtworkColor.FALLBACK
 
     private fun artworkFor(
         packageName: String,
@@ -436,6 +447,7 @@ class NotificationRelay : NotificationListenerService() {
         val image = bitmap?.asImageBitmap()
         if (image != null) artworkKey = key
         artwork = image
+        artworkAccent = bitmap?.let { ArtworkColor.accent(it) } ?: ArtworkColor.FALLBACK
         return image
     }
 

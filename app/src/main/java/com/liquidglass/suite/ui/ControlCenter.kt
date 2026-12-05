@@ -173,7 +173,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
 
     var playerOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = playerOpen) { playerOpen = false }
-    val blurs = remember { WindowBlur.supported(context) }
+    val blurs = remember { WindowBlur.supported(context) } || FrostedBackdrop.image != null
 
     Box(
         Modifier

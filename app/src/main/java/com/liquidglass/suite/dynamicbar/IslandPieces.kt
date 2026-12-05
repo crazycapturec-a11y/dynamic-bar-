@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -52,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -376,27 +378,49 @@ internal fun Artwork(bitmap: ImageBitmap?, size: Dp, radius: Dp) {
 
 @Composable
 internal fun Bars(color: Color, count: Int, height: Dp, playing: Boolean) {
+    // iOS's live waveform: every bar moves to its own rhythm (a mix of two
+    // waves at different speeds), heights ease when playback pauses.
     val transition = rememberInfiniteTransition(label = "bars")
-    val phase by transition.animateFloat(
+    val time by transition.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(720, easing = LinearEasing), RepeatMode.Restart),
-        label = "barsPhase",
+        infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "barsTime",
+    )
+    val level by animateFloatAsState(
+        targetValue = if (playing) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 260f),
+        label = "barsLevel",
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         repeat(count) { index ->
-            val wave = abs(sin(((phase + index * 0.27f) * 2f * PI).toDouble())).toFloat()
-            val factor = if (playing) 0.28f + 0.72f * wave else 0.28f
+            val wave = BarWave.height(time, index)
+            val factor = 0.24f + 0.76f * wave * level
             Box(
                 Modifier
                     .width(2.5.dp)
-                    .height(height * factor)
+                    .height(height)
+                    .graphicsLayer { scaleY = factor }
                     .clip(CircleShape)
                     .background(color),
             )
         }
+    }
+}
+
+/** Pure height function for [Bars]: 0..1 for bar [index] at loop time [t] (0..1). */
+internal object BarWave {
+    // Whole numbers of cycles per 4 s loop, so the loop has no visible seam.
+    private val slow = intArrayOf(5, 7, 6, 8, 5, 9)
+    private val fast = intArrayOf(11, 13, 12, 10, 14, 11)
+
+    fun height(t: Float, index: Int): Float {
+        val i = index % slow.size
+        val a = sin((t * slow[i] + index * 0.31f) * 2f * PI.toFloat())
+        val b = sin((t * fast[i] + index * 0.17f) * 2f * PI.toFloat())
+        return ((a * 0.6f + b * 0.4f) * 0.5f + 0.5f).coerceIn(0f, 1f)
     }
 }
 

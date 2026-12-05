@@ -6,6 +6,10 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -57,8 +61,14 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,6 +157,8 @@ fun DynamicIsland(
     lockBadge: LockBadge = LockBadge.None,
     /** A second live activity, shown in a bubble that splits off the island. */
     secondary: IslandContent? = null,
+    /** Siri-style rainbow glow (an assistant or AI app is on screen). */
+    aiGlow: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -194,13 +206,21 @@ fun DynamicIsland(
         Presentation.Resting -> 104.dp
         Presentation.Compact -> compactWidth(content)
     }
-    val targetWidth = (baseWidth * widthScale).coerceAtMost(maxWidth)
+    // iOS 27 Siri: the resting island swells into a wider lens while it listens.
+    val siriSwell = aiGlow && (presentation == Presentation.Resting || presentation == Presentation.Compact)
+    val targetWidth = ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale).coerceAtMost(maxWidth)
     val targetHeight = when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
-        else -> RestingHeight
+        else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
+    val glow by animateFloatAsState(
+        if (aiGlow) 1f else 0f,
+        if (aiGlow) spring(0.8f, 120f) else tween(360),
+        label = "islandAiGlow",
+    )
+    val glowPhase = if (glow > 0.001f) rememberGlowPhase() else 0f
 
     // Opening: soft and bouncy, width slightly ahead of height so it stretches
     // like liquid. Closing: firmer, with only a hint of overshoot.
@@ -356,6 +376,7 @@ fun DynamicIsland(
                     }
                 }
                 .drawWithContent {
+                    if (glow > 0.001f) drawSiriGlow(glowPhase, glow, corner.toPx())
                     drawContent()
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -405,6 +426,75 @@ fun DynamicIsland(
         }
     }
 }
+
+private val AiExtraWidth = 64.dp
+private val AiExtraHeight = 5.dp
+
+/** 0..1 loop for the Siri glow's colour drift (a ~3.2 s cycle). */
+@Composable
+private fun rememberGlowPhase(): Float {
+    val transition = rememberInfiniteTransition(label = "siri")
+    val phase by transition.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(3_200, easing = LinearEasing), RepeatMode.Restart),
+        label = "siriPhase",
+    )
+    return phase
+}
+
+/**
+ * The iOS 27 Siri look inside the island: a rainbow that drifts along the bottom
+ * edge and fades upwards into the black glass, plus a thin rainbow rim.
+ */
+private fun DrawScope.drawSiriGlow(phase: Float, strength: Float, corner: Float) {
+    val shift = phase * size.width * 2f
+    val rainbow = Brush.linearGradient(
+        colors = SiriColors,
+        start = Offset(-shift, 0f),
+        end = Offset(size.width * 2f - shift, 0f),
+        tileMode = TileMode.Mirror,
+    )
+    val bandTop = size.height * 0.28f
+    // Colour band along the bottom...
+    drawRect(rainbow, topLeft = Offset(0f, bandTop), size = Size(size.width, size.height - bandTop), alpha = 0.95f * strength)
+    // ...fading into black towards the top, and softly at the sides.
+    drawRect(
+        Brush.verticalGradient(
+            0f to PureBlack,
+            0.36f to PureBlack,
+            0.78f to PureBlack.copy(alpha = 0.35f),
+            1f to Color.Transparent,
+        ),
+    )
+    drawRect(
+        Brush.horizontalGradient(
+            0f to PureBlack.copy(alpha = 0.55f),
+            0.18f to Color.Transparent,
+            0.82f to Color.Transparent,
+            1f to PureBlack.copy(alpha = 0.55f),
+        ),
+    )
+    // Thin rainbow rim.
+    drawRoundRect(
+        rainbow,
+        topLeft = Offset(0.8f, 0.8f),
+        size = Size(size.width - 1.6f, size.height - 1.6f),
+        cornerRadius = CornerRadius(corner, corner),
+        style = Stroke(width = 1.6f),
+        alpha = 0.85f * strength,
+    )
+    // A lens highlight across the top, like the refracting glass in iOS 27.
+    drawRect(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.14f * strength),
+            0.22f to Color.Transparent,
+        ),
+    )
+}
+
+private val SiriColors = listOf(
+    Color(0xFF2E7BFF), Color(0xFF9B4DFF), Color(0xFFFF3DA8), Color(0xFFFF8A3D), Color(0xFF3DE2FF), Color(0xFF2E7BFF),
+)
 
 /** Extra room the window keeps while the island springs open (covers the overshoot). */
 private val FrameSlackWidth = 28.dp
@@ -524,6 +614,15 @@ private fun LockPill(badge: LockBadge, emerge: Float) {
             }
         ) {
             PopIn { SpringLock(open = badge == LockBadge.Unlocked, color = Color.White, size = 17.dp) }
+        }
+        // Unlocking: the Face ID scan, ring and green tick on the right, like iPhone.
+        if (badge == LockBadge.Unlocked) {
+            FaceIdUnlock(
+                size = 19.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .graphicsLayer { alpha = emerge.coerceIn(0f, 1f) },
+            )
         }
     }
 }

@@ -110,6 +110,8 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import com.liquidglass.suite.ui.ControlCenter
+import com.liquidglass.suite.ui.FrostedBackdrop
+import com.liquidglass.suite.ui.FrostedLayer
 import com.liquidglass.suite.ui.GlassPrefs
 import com.liquidglass.suite.ui.WallpaperBlurEffect
 
@@ -181,6 +183,36 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         defaultHome = isDefaultHome(context)
     }
 
+    // Phones without window blur (Samsung): screenshot + blur just before a
+    // panel opens, so it still sits on frosted glass. See FrostedBackdrop.
+    var capturing by remember { mutableStateOf(false) }
+    fun frostThen(action: () -> Unit) {
+        if (capturing) return
+        if (!FrostedBackdrop.needed(context) || !FrostedBackdrop.canCapture()) {
+            action()
+            return
+        }
+        capturing = true
+        scope.launch {
+            FrostedBackdrop.capture(context)
+            capturing = false
+            action()
+        }
+    }
+    fun openPanel(target: HomePanel) = frostThen { panel = target }
+    fun openMenu(app: AppEntry) = frostThen { menuApp = app }
+    fun openSearch() = frostThen { searching = true }
+
+    // Drop the frozen picture once everything has closed (after the fade-out),
+    // so the next panel never shows an old screen.
+    val anythingOpen = panel != HomePanel.None || menuApp != null || searching
+    LaunchedEffect(anythingOpen) {
+        if (!anythingOpen && FrostedBackdrop.image != null) {
+            kotlinx.coroutines.delay(400)
+            FrostedBackdrop.clear()
+        }
+    }
+
     BackHandler(enabled = editing) { editing = false }
     BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }
     BackHandler(enabled = menuApp != null) { menuApp = null }
@@ -188,21 +220,29 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            // Pull down for a panel. The right corner is Control Centre, the rest
-            // of the screen is Notification Centre, the way iOS splits it.
+            // iOS gestures: pull down from the top edge for Notification Centre
+            // (left) or Control Centre (right corner); pull down anywhere else
+            // on the page for Search.
             .pointerInput(editing) {
                 if (editing) return@pointerInput
                 var pulled = 0f
                 var fromRight = false
+                var fromTop = false
+                val topZone = 96.dp.toPx()
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         pulled = 0f
                         fromRight = offset.x > size.width * 0.62f
+                        fromTop = offset.y < topZone
                     },
                     onVerticalDrag = { _, delta -> pulled += delta },
                     onDragEnd = {
                         if (pulled > 130f) {
-                            panel = if (fromRight) HomePanel.Control else HomePanel.Notification
+                            when {
+                                fromTop && fromRight -> openPanel(HomePanel.Control)
+                                fromTop -> openPanel(HomePanel.Notification)
+                                else -> openSearch()
+                            }
                         }
                         pulled = 0f
                     },
@@ -214,11 +254,13 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .background(
+                    // iOS barely touches the wallpaper: a whisper of shade behind
+                    // the status bar and the dock only.
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.55f),
-                        0.25f to Color.Black.copy(alpha = 0.10f),
-                        0.75f to Color.Black.copy(alpha = 0.12f),
-                        1f to Color.Black.copy(alpha = 0.55f),
+                        0f to Color.Black.copy(alpha = 0.22f),
+                        0.12f to Color.Transparent,
+                        0.86f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.20f),
                     )
                 )
         )
@@ -227,7 +269,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         // icons blur in the app and the wallpaper blurs through the window.
         // Both follow Blur & Liquid Glass → Blur strength.
         val blurStrength by GlassPrefs.blur.collectAsState()
-        val frosted = panel != HomePanel.None || menuApp != null
+        val frosted = panel != HomePanel.None || menuApp != null || searching
         val panelBlur by animateDpAsState(
             targetValue = if (frosted) (6f + blurStrength * 40f).dp else 0.dp,
             label = "panelBlur",
@@ -274,7 +316,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         editing = editing,
                         onEdit = { editing = it },
                         onLaunch = { AppRepository.launch(context, it) },
-                        onAppMenu = { menuApp = it },
+                        onAppMenu = { openMenu(it) },
                         onFolder = { openFolder = it },
                         onWidget = { widget ->
                             if (editing) {
@@ -301,31 +343,38 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         apps = apps,
                         style = style,
                         onLaunch = { AppRepository.launch(context, it) },
-                        onLongPress = { menuApp = it },
+                        onLongPress = { openMenu(it) },
                     )
                 }
             }
 
             PageDots(page = pagerState.currentPage, count = pageCount + 1)
             Spacer(Modifier.height(10.dp))
-            SearchPill { searching = true }
+            SearchPill { openSearch() }
             Spacer(Modifier.height(10.dp))
             Dock(
                 apps = dockApps,
                 style = style,
                 onLaunch = { AppRepository.launch(context, it) },
-                onLongPress = { menuApp = it },
+                onLongPress = { openMenu(it) },
             )
             Spacer(Modifier.height(12.dp))
         }
 
+        // iOS banners for new notifications, above the pages and dock.
+        if (!editing && panel == HomePanel.None && !searching && menuApp == null) {
+            HomeBanners(Modifier.align(Alignment.TopCenter))
+        }
+
+        FrostedLayer(visible = panel != HomePanel.None || menuApp != null || searching)
+
         if (searching) {
-            SearchOverlay(
+            SpotlightSearch(
                 apps = apps,
                 style = style,
                 onDismiss = { searching = false },
                 onLaunch = { AppRepository.launch(context, it) },
-                onLongPress = { searching = false; menuApp = it },
+                onLongPress = { searching = false; openMenu(it) },
             )
         }
 
@@ -694,7 +743,7 @@ private fun WidgetCell(
 }
 
 @Composable
-private fun AppCell(
+internal fun AppCell(
     app: AppEntry,
     style: IconStyle,
     onLaunch: (AppEntry) -> Unit,
@@ -1058,81 +1107,6 @@ private fun AppLibrary(
 /* ------------------------------------------------------------------ */
 /* Search                                                              */
 /* ------------------------------------------------------------------ */
-
-@Composable
-private fun SearchOverlay(
-    apps: List<AppEntry>,
-    style: IconStyle,
-    onDismiss: () -> Unit,
-    onLaunch: (AppEntry) -> Unit,
-    onLongPress: (AppEntry) -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    val results = remember(query, apps) {
-        if (query.isBlank()) apps else apps.filter { it.label.contains(query, true) }
-    }
-    val focus = remember { FocusRequester() }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
-                .padding(16.dp)
-        ) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = AppFont),
-                        cursorBrush = SolidColor(Color.White),
-                        modifier = Modifier.weight(1f).focusRequester(focus),
-                        decorationBox = { inner ->
-                            if (query.isEmpty()) {
-                                Text("Search apps", color = Dim, fontSize = 15.sp)
-                            }
-                            inner()
-                        },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Cancel",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        modifier = Modifier.clickable(onClick = onDismiss),
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(results, key = { it.key }) { app ->
-                        AppCell(app, style, onLaunch, onLongPress)
-                    }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-}
 
 /* ------------------------------------------------------------------ */
 /* Menus                                                               */

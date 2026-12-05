@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -183,7 +184,9 @@ fun HomeWidgetView(widget: HomeWidget, data: HomeWidgetData, clear: Boolean, mod
         widget.kind == WidgetKind.Music -> Color(0xFF6B3FD0).copy(alpha = 0.45f)
         else -> Color(0xFF15171C).copy(alpha = 0.30f)
     }
-    WidgetSurface(tint, clear, modifier) {
+    // iOS paints the Weather widget with the sky itself, not glass.
+    val sky = if (widget.kind == WidgetKind.Weather && !clear) skyBrush(data.weather) else null
+    WidgetSurface(tint, clear, modifier, sky) {
         when (widget.kind) {
             WidgetKind.Weather -> WeatherWidget(widget.size, data)
             WidgetKind.Music -> MusicWidget(widget.size, data.music)
@@ -196,14 +199,42 @@ fun HomeWidgetView(widget: HomeWidget, data: HomeWidgetData, clear: Boolean, mod
 }
 
 @Composable
-private fun WidgetSurface(tint: Color, clear: Boolean, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+private fun WidgetSurface(
+    tint: Color,
+    clear: Boolean,
+    modifier: Modifier,
+    fill: Brush? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(WidgetCorner)
     Box(
-        modifier
-            .fillMaxSize()
-            .glass(corner = WidgetCorner, tint = tint, clear = clear)
-            .padding(14.dp),
+        if (fill != null) {
+            modifier
+                .fillMaxSize()
+                .shadow(10.dp, shape, clip = false)
+                .clip(shape)
+                .background(fill)
+                .padding(14.dp)
+        } else {
+            modifier
+                .fillMaxSize()
+                .glass(corner = WidgetCorner, tint = tint, clear = clear)
+                .padding(14.dp)
+        },
         content = content,
     )
+}
+
+/** The iOS Weather widget background: a sky gradient for the conditions and time of day. */
+private fun skyBrush(weather: WeatherSnapshot?): Brush {
+    val (top, bottom) = when {
+        weather == null -> Color(0xFF2E6CC8) to Color(0xFF5A9BE6)
+        !weather.isDay -> Color(0xFF0B1630) to Color(0xFF26355C)
+        weather.sky == Sky.Clear || weather.sky == Sky.PartlyCloudy -> Color(0xFF2B79D6) to Color(0xFF64ADEE)
+        weather.sky == Sky.Rain || weather.sky == Sky.Drizzle || weather.sky == Sky.Storm -> Color(0xFF34465A) to Color(0xFF627488)
+        else -> Color(0xFF51698A) to Color(0xFF8399B3)
+    }
+    return Brush.verticalGradient(listOf(top, bottom))
 }
 
 /* ------------------------------------------------------------------ */

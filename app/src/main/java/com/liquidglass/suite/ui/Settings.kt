@@ -437,6 +437,8 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
     val torch by IslandPrefs.torchPill.collectAsState()
     val vpn by IslandPrefs.vpnPill.collectAsState()
     val headset by IslandPrefs.headsetPill.collectAsState()
+    val aiGlow by IslandPrefs.aiGlow.collectAsState()
+    val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Segmented(listOf("General", "Live Pills"), tab, { tab = it })
@@ -495,6 +497,22 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
         ToggleRow("VPN", vpn, { IslandPrefs.setVpnPill(it) }, subtitle = "When a tunnel comes up.")
         RowGap()
         ToggleRow("Headphones", headset, { IslandPrefs.setHeadsetPill(it) }, subtitle = "Buds or cable going in and out.")
+        RowGap()
+        ToggleRow(
+            "AI glow",
+            aiGlow,
+            { IslandPrefs.setAiGlow(it) },
+            subtitle = "Siri-style rainbow while Gemini, ChatGPT, Claude, Bixby or another assistant is open.",
+        )
+        if (aiGlow && !com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)) {
+            RowGap()
+            SetRow(
+                "Needs the accessibility helper",
+                subtitle = "It tells the island which app is in front.",
+                action = "Turn on",
+                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+            )
+        }
         Footnote("The pills slide out of the island for a moment. The torch pill stays until you switch the light off.")
     }
 }

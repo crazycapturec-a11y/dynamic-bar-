@@ -121,9 +121,15 @@ fun LockScreenHost(onClose: () -> Unit) {
     val policy = remember { LockPrivacy.policy(context) }
     // Filter & Summary: only notifications allowed on the lock screen; Live Activities
     // (rides, navigation, timers) stay unless the user hid that app entirely.
-    val lockSafe = remember(notices, policy) {
-        LockPrivacy.filter(notices, policy).filter { it.verdict.onLockScreen || (it.isLiveActivity && it.verdict.inCenter) }
+    val alwaysOnLock by NotifyPrefs.alwaysOnLock.collectAsState()
+    val lockSafe = remember(notices, policy, alwaysOnLock) {
+        LockPrivacy.filter(notices, policy, alwaysOnLock).filter { it.verdict.onLockScreen || (it.isLiveActivity && it.verdict.inCenter) }
     }
+    // Cards Android's lock screen setting kept back, so the lock screen can say so
+    // instead of looking empty.
+    val heldBack = remember(notices, lockSafe) {
+        notices.count { it.verdict.onLockScreen && !it.isMedia } - lockSafe.count { !it.isMedia }
+    }.coerceAtLeast(0)
 
     LaunchedEffect(depth) {
         layers = null
@@ -183,6 +189,7 @@ fun LockScreenHost(onClose: () -> Unit) {
     LockScreen(
         layers = layers,
         notices = lockSafe,
+        heldBack = heldBack,
         onClose = onClose,
         customising = customising,
         onCustomise = { open ->
@@ -211,6 +218,7 @@ private fun LockScreen(
     onClose: () -> Unit,
     customising: Boolean,
     onCustomise: (Boolean) -> Unit,
+    heldBack: Int = 0,
     gallery: Boolean = false,
     onGallery: (Boolean) -> Unit = {},
 ) {
@@ -445,25 +453,48 @@ private fun LockScreen(
                 Spacer(Modifier.height(8.dp))
             }
             if (stacked.isNotEmpty() && bigArt) {
-                // Big art fills the middle; notifications wait behind a count, as on iOS.
-                Text(
-                    text = if (stacked.size == 1) "1 Notification" else "${stacked.size} Notifications",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.28f))
-                        .clickable { NotifyPrefs.setLockPlayerArt(false) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                )
-            } else if (stacked.isNotEmpty()) {
+                // Big art fills the middle: the newest card still shows, the rest
+                // wait behind a count, as on iOS.
+                NoticeStacks(
+                    notices = stacked,
+                    style = cardStyle,
+                    group = ios && groupByApp,
+                    messengersFirst = ios && messengersFirst,
+                    limit = 1,
+                ) { notice -> openNotice(context, notice, onClose) }
+            }
+            if (stacked.isNotEmpty() && !bigArt) {
                 NoticeStacks(
                     notices = stacked,
                     style = cardStyle,
                     group = ios && groupByApp,
                     messengersFirst = ios && messengersFirst,
                 ) { notice -> openNotice(context, notice, onClose) }
+            }
+            if (heldBack > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = (if (heldBack == 1) "1 notification" else "$heldBack notifications") +
+                        " hidden by Android\u2019s lock screen setting",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clickable {
+                            requestUnlocked(context) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(context, MainActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                                onClose()
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
             }
             // "Raise notifications": keeps them clear of an in-screen fingerprint sensor.
             Spacer(Modifier.height(14.dp + raise.dp))

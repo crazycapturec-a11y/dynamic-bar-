@@ -156,6 +156,7 @@ object AppRepository {
     private const val GLYPH_PX = 112
 
     fun launch(context: Context, entry: AppEntry) {
+        HomePrefs.recordLaunch(entry.key)
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(entry.packageName, entry.activityName))
@@ -422,7 +423,8 @@ object HomePrefs {
 
     private var prefs: android.content.SharedPreferences? = null
 
-    private val _iconStyle = MutableStateFlow(IconStyle.Glass)
+    // iOS draws plain app icons by default; Glass / Clear / Tinted are choices in Customise.
+    private val _iconStyle = MutableStateFlow(IconStyle.Original)
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
     fun init(context: Context) {
@@ -430,8 +432,8 @@ object HomePrefs {
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
         _iconStyle.value = runCatching {
-            IconStyle.valueOf(store.getString("icon_style", IconStyle.Glass.name)!!)
-        }.getOrDefault(IconStyle.Glass)
+            IconStyle.valueOf(store.getString("icon_style", IconStyle.Original.name)!!)
+        }.getOrDefault(IconStyle.Original)
         loadExtras(store)
     }
 
@@ -451,6 +453,31 @@ object HomePrefs {
 
     internal fun loadExtras(store: android.content.SharedPreferences) {
         _largeIcons.value = store.getBoolean("large_icons", false)
+        _launches.value = SearchMath.decodeCounts(store.getString("launch_counts", null))
+        _recentSearches.value = SearchMath.decodeList(store.getString("recent_searches", null))
+    }
+
+    /** How often each app was opened from the home screen: Siri Suggestions in Search. */
+    private val _launches = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val launches: StateFlow<Map<String, Int>> = _launches.asStateFlow()
+
+    fun recordLaunch(key: String) {
+        _launches.value = SearchMath.bump(_launches.value, key)
+        prefs?.edit()?.putString("launch_counts", SearchMath.encodeCounts(_launches.value))?.apply()
+    }
+
+    /** The last few things typed into Search. */
+    private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    fun addRecentSearch(query: String) {
+        _recentSearches.value = SearchMath.remember(_recentSearches.value, query)
+        prefs?.edit()?.putString("recent_searches", SearchMath.encodeList(_recentSearches.value))?.apply()
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+        prefs?.edit()?.remove("recent_searches")?.apply()
     }
 }
 
