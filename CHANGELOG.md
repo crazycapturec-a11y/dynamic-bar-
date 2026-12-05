@@ -3,6 +3,20 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.11
+
+Installs over 1.10.
+
+- **Home screen no longer shows up as a running app.** The launcher and the
+  Liquid Glass settings shared one Android task, so after opening settings from
+  the home screen the launcher appeared in Recents like an app left running in
+  the background. The home screen now has its own task, is hidden from Recents
+  (like every launcher), and settings open separately.
+- **Back on the home screen does nothing** instead of pushing the home screen
+  behind the last app, which brought old apps back to the front.
+- The home screen starts fresh when Android recreates it (`stateNotNeeded`)
+  and resumes faster when you press Home from an app.
+
 ## 1.10
 
 Installs over 1.9.
