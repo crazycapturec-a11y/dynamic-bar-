@@ -1,8 +1,11 @@
 package com.liquidglass.suite.dynamicbar.sources
 
+import android.app.KeyguardManager
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -10,41 +13,73 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
+import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
+import com.liquidglass.suite.lockscreen.LockPrivacy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Feeds the island with real system events: whatever media session is playing
  * (Spotify, YouTube Music, podcasts...) and incoming notifications.
  *
  * Needs notification access, which the user grants in system settings.
+ *
+ * Everything is event driven: media sessions through
+ * [MediaSessionManager.OnActiveSessionsChangedListener] and controller callbacks,
+ * notifications through the listener callbacks. Nothing polls.
  */
 class NotificationRelay : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private var scope: CoroutineScope? = null
+    private var refreshJob: Job? = null
+
     private var controller: MediaController? = null
+    private var sessionManager: MediaSessionManager? = null
+
+    /** Artwork is converted once per track; a new wrapper every update would defeat StateFlow de-duplication. */
+    private var artworkKey: String? = null
+    private var artwork: ImageBitmap? = null
+
+    private val labels = ConcurrentHashMap<String, String>()
+
+    /** Keys already previewed, so "alert once" updates do not pop up again. */
+    private val previewed = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 200
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { sessions ->
+        pickSession(sessions.orEmpty())
+    }
 
     private val sessionCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
-        override fun onSessionDestroyed() {
-            controller = null
-            IslandController.setMedia(null)
-        }
-    }
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            if (controller == null) {
-                attachBestSession()
-            } else {
-                publish()
-            }
-            handler.postDelayed(this, 1000L)
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // If this player paused while another one is playing, follow the playing one.
+            if (state?.state != PlaybackState.STATE_PLAYING) pickSession(activeSessions())
+            publish()
+        }
+
+        override fun onSessionDestroyed() {
+            detachController()
+            pickSession(activeSessions())
+            publish()
         }
     }
 
@@ -52,135 +87,210 @@ class NotificationRelay : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
-        handler.removeCallbacks(ticker)
-        handler.post(ticker)
-        refreshActive()
+        val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        scope = coroutineScope
+
+        val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+        sessionManager = manager
+        runCatching {
+            manager?.addOnActiveSessionsChangedListener(sessionsListener, component(), handler)
+        }
+        pickSession(activeSessions())
+        publish()
+
+        // Apply the Music switch immediately instead of waiting for the next track change.
+        coroutineScope.launch {
+            IslandPrefs.music.drop(1).collect { publish() }
+        }
+        scheduleRefresh()
     }
 
     override fun onListenerDisconnected() {
-        if (instance === this) instance = null
-        handler.removeCallbacks(ticker)
-        handler.removeCallbacks(clearNotice)
-        controller?.unregisterCallback(sessionCallback)
-        controller = null
-        MediaActions.controller = null
+        tearDown()
         IslandController.setMedia(null)
         NoticeStore.publish(emptyList())
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(ticker)
-        handler.removeCallbacks(clearNotice)
-        controller?.unregisterCallback(sessionCallback)
+        tearDown()
         super.onDestroy()
+    }
+
+    private fun tearDown() {
+        if (instance === this) instance = null
+        handler.removeCallbacks(clearNotice)
+        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        sessionManager = null
+        detachController()
+        scope?.cancel()
+        scope = null
+        refreshJob = null
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         if (posted.packageName == packageName) return
-        refreshActive()
+        scheduleRefresh()
 
-        if (posted.notification.category == Notification.CATEGORY_TRANSPORT) {
-            attachBestSession()
+        val notification = posted.notification
+        if (notification.category == Notification.CATEGORY_TRANSPORT) {
+            pickSession(activeSessions())
             publish()
             return
         }
         if (!IslandPrefs.notices.value) return
 
-        val notification = posted.notification
-        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        if (notification.category == Notification.CATEGORY_SERVICE) return
-        if (notification.priority <= Notification.PRIORITY_MIN) return
-
+        val ranking = rankingFor(posted.key)
         val extras = notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        if (title.isEmpty()) return
-        val body = (extras.getCharSequence(Notification.EXTRA_TEXT)
-            ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-            ?.toString()?.trim().orEmpty()
+        val alreadyShown = previewed.containsKey(posted.key)
+        val preview = NoticeFilter.shouldPreview(
+            flags = notification.flags,
+            category = notification.category,
+            importance = ranking?.importance ?: NotificationManager.IMPORTANCE_UNSPECIFIED,
+            matchesInterruptionFilter = ranking?.matchesInterruptionFilter() ?: true,
+            hasProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 ||
+                extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false),
+            alreadyShown = alreadyShown,
+        )
+        if (!preview) return
 
-        val icon = runCatching {
-            notification.smallIcon.loadDrawable(this)?.toBitmap(width = 96, height = 96)?.asImageBitmap()
-        }.getOrNull()
+        var notice = toActiveNotice(posted, ranking, iconSize = 96) ?: return
+        // The overlay can be visible over the keyguard: respect lock-screen privacy there too.
+        if (isLocked()) {
+            notice = LockPrivacy.forLockScreen(notice, LockPrivacy.policy(this)) ?: return
+        }
+        previewed[posted.key] = Unit
 
         IslandController.showNotice(
             IslandContent.Notice(
-                app = appLabel(posted.packageName),
-                title = title,
-                body = body,
-                icon = icon,
-                packageName = posted.packageName,
+                app = notice.app,
+                title = notice.title,
+                body = notice.body,
+                icon = notice.icon,
+                packageName = notice.packageName,
+                key = notice.key,
             )
         )
 
         handler.removeCallbacks(clearNotice)
-        handler.postDelayed(clearNotice, 6000L)
+        handler.postDelayed(clearNotice, NOTICE_SHOW_MS)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        refreshActive()
+        scheduleRefresh()
         if (sbn == null) return
+        previewed.remove(sbn.key)
         val current = IslandController.content.value
-        if (current is IslandContent.Notice && current.packageName == sbn.packageName) {
+        if (current is IslandContent.Notice && current.key == sbn.key) {
             IslandController.clearNotice()
         }
     }
 
-    /** Copies the live notification shade into [NoticeStore] for the lock screen and home shade. */
-    private fun refreshActive() {
+    /**
+     * Copies the live notification shade into [NoticeStore] for the lock screen
+     * and home shade. Debounced and built off the main thread: a burst of
+     * notifications costs one rebuild, and icon decoding never janks the UI.
+     */
+    private fun scheduleRefresh() {
+        val coroutineScope = scope ?: return
+        refreshJob?.cancel()
+        refreshJob = coroutineScope.launch {
+            delay(REFRESH_DEBOUNCE_MS)
+            val items = withContext(Dispatchers.Default) { collectActive() }
+            NoticeStore.publish(items)
+        }
+    }
+
+    private fun collectActive(): List<ActiveNotice> {
         val posted = runCatching { activeNotifications?.toList() ?: emptyList() }
             .getOrDefault(emptyList())
 
-        val items = posted.asSequence()
+        return posted.asSequence()
             .filter { it.packageName != packageName }
             .filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
             .sortedByDescending { it.postTime }
             .take(12)
-            .mapNotNull { sbn ->
-                val extras = sbn.notification.extras ?: return@mapNotNull null
-                val title = extras.getCharSequence(Notification.EXTRA_TITLE)
-                    ?.toString()?.trim().orEmpty()
-                if (title.isEmpty()) return@mapNotNull null
-                val body = (extras.getCharSequence(Notification.EXTRA_TEXT)
-                    ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-                    ?.toString()?.trim().orEmpty()
-                val icon = runCatching {
-                    sbn.notification.smallIcon.loadDrawable(this)
-                        ?.toBitmap(width = 72, height = 72)
-                        ?.asImageBitmap()
-                }.getOrNull()
-                ActiveNotice(
-                    key = sbn.key,
-                    packageName = sbn.packageName,
-                    app = appLabel(sbn.packageName),
-                    title = title,
-                    body = body,
-                    postedAt = sbn.postTime,
-                    icon = icon,
-                    contentIntent = runCatching { sbn.notification.contentIntent }.getOrNull(),
-                )
-            }
+            .mapNotNull { sbn -> toActiveNotice(sbn, rankingFor(sbn.key), iconSize = 72) }
             .toList()
-
-        NoticeStore.publish(items)
     }
 
-    private fun attachBestSession() {
-        val sessions = runCatching {
-            val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-            manager.getActiveSessions(ComponentName(this, NotificationRelay::class.java))
-        }.getOrDefault(emptyList())
+    private fun toActiveNotice(sbn: StatusBarNotification, ranking: Ranking?, iconSize: Int): ActiveNotice? {
+        val notification = sbn.notification
+        val extras = notification.extras ?: return null
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        if (title.isEmpty()) return null
+        val body = (extras.getCharSequence(Notification.EXTRA_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            ?.toString()?.trim().orEmpty()
 
-        val best = sessions.firstOrNull {
+        val publicExtras = notification.publicVersion?.extras
+        val publicTitle = publicExtras?.getCharSequence(Notification.EXTRA_TITLE)
+            ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val publicBody = publicExtras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+
+        val icon = runCatching {
+            notification.smallIcon?.loadDrawable(this)
+                ?.toBitmap(width = iconSize, height = iconSize)
+                ?.asImageBitmap()
+        }.getOrNull()
+
+        return ActiveNotice(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            app = appLabel(sbn.packageName),
+            title = title,
+            body = body,
+            postedAt = sbn.postTime,
+            icon = icon,
+            contentIntent = runCatching { notification.contentIntent }.getOrNull(),
+            visibility = NoticeFilter.effectiveVisibility(
+                notification.visibility,
+                ranking?.channel?.lockscreenVisibility,
+            ),
+            publicTitle = publicTitle,
+            publicBody = publicBody,
+        )
+    }
+
+    private fun rankingFor(key: String): Ranking? = runCatching {
+        val ranking = Ranking()
+        if (currentRanking?.getRanking(key, ranking) == true) ranking else null
+    }.getOrNull()
+
+    /* -------------------------------------------------------------- */
+    /* Media                                                          */
+    /* -------------------------------------------------------------- */
+
+    private fun component() = ComponentName(this, NotificationRelay::class.java)
+
+    private fun activeSessions(): List<MediaController> = runCatching {
+        sessionManager?.getActiveSessions(component()).orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** Follow the session that is playing, or else the most recent one with a track. */
+    private fun pickSession(sessions: List<MediaController>) {
+        val current = controller
+        val currentAlive = current != null && sessions.any { it.sessionToken == current.sessionToken }
+        val playing = sessions.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING && it.metadata != null
-        } ?: sessions.firstOrNull { it.metadata != null }
+        }
+        // Nothing playing: stay on the player the user just paused instead of
+        // jumping to some other stale session.
+        val best = playing ?: if (currentAlive) current else sessions.firstOrNull { it.metadata != null }
 
-        if (best === controller) return
+        if (best != null && current != null && best.sessionToken == current.sessionToken) return
 
-        controller?.unregisterCallback(sessionCallback)
+        detachController()
         controller = best
         best?.registerCallback(sessionCallback, handler)
         MediaActions.controller = best
+        publish()
+    }
+
+    private fun detachController() {
+        controller?.let { runCatching { it.unregisterCallback(sessionCallback) } }
+        controller = null
+        MediaActions.controller = null
     }
 
     private fun publish() {
@@ -188,7 +298,11 @@ class NotificationRelay : NotificationListenerService() {
             IslandController.setMedia(null)
             return
         }
-        val session = controller ?: return
+        val session = controller
+        if (session == null) {
+            IslandController.setMedia(null)
+            return
+        }
         val metadata = session.metadata
         val state = session.playbackState
 
@@ -201,29 +315,62 @@ class NotificationRelay : NotificationListenerService() {
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: ""
-        val artwork = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
 
         IslandController.setMedia(
             IslandContent.Music(
                 title = title,
                 artist = artist,
-                artwork = artwork?.asImageBitmap(),
+                artwork = artworkFor(session.packageName, title, artist, duration, metadata),
                 playing = state?.state == PlaybackState.STATE_PLAYING,
                 positionMs = (state?.position ?: 0L).coerceAtLeast(0L),
                 durationMs = duration,
+                // PlaybackState.position is only accurate at lastPositionUpdateTime;
+                // the UI extrapolates from here at playbackSpeed.
+                positionUpdatedAt = state?.lastPositionUpdateTime ?: 0L,
+                speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
                 packageName = session.packageName,
             )
         )
     }
 
-    private fun appLabel(target: String): String = runCatching {
-        val info = packageManager.getApplicationInfo(target, 0)
-        packageManager.getApplicationLabel(info).toString()
-    }.getOrDefault(target)
+    private fun artworkFor(
+        packageName: String,
+        title: String,
+        artist: String,
+        duration: Long,
+        metadata: MediaMetadata,
+    ): ImageBitmap? {
+        val key = "$packageName|$title|$artist|$duration"
+        if (key == artworkKey) return artwork
+        val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        // Players often send the track first and the artwork a moment later;
+        // only lock the cache once there is artwork to cache.
+        val image = bitmap?.asImageBitmap()
+        if (image != null) artworkKey = key
+        artwork = image
+        return image
+    }
+
+    /* -------------------------------------------------------------- */
+    /* Helpers                                                        */
+    /* -------------------------------------------------------------- */
+
+    private fun isLocked(): Boolean =
+        (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+
+    private fun appLabel(target: String): String = labels.getOrPut(target) {
+        runCatching {
+            val info = packageManager.getApplicationInfo(target, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(target)
+    }
 
     companion object {
+        private const val NOTICE_SHOW_MS = 6_000L
+        private const val REFRESH_DEBOUNCE_MS = 150L
+
         @Volatile
         var instance: NotificationRelay? = null
             private set

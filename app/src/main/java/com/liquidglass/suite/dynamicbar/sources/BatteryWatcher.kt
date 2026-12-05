@@ -12,6 +12,59 @@ import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.dynamicbar.StatusAction
 import com.liquidglass.suite.dynamicbar.StatusKind
 
+/** What the island should show for one battery reading. Pure, so it is unit tested. */
+internal data class BatteryDecision(
+    /** Non-null when the charging card should be up. */
+    val charging: IslandContent.Charging?,
+    /** True when the low-battery pill should be (or stay) shown. */
+    val showLow: Boolean,
+    /** The new "already warned" latch value. */
+    val lowWarned: Boolean,
+)
+
+internal object BatteryRules {
+    const val LOW_THRESHOLD = 15
+    const val RESET_THRESHOLD = 20
+
+    fun percent(level: Int, scale: Int): Int? {
+        if (level < 0 || scale <= 0) return null
+        return (level * 100f / scale).toInt().coerceIn(0, 100)
+    }
+
+    /**
+     * @param plugged BatteryManager.EXTRA_PLUGGED (0 = on battery).
+     * @param status BatteryManager.EXTRA_STATUS.
+     * @param lowWarned whether the low pill was already shown (or dismissed) in this discharge.
+     */
+    fun decide(
+        percent: Int,
+        plugged: Int,
+        status: Int,
+        lowWarned: Boolean,
+        chargingCard: Boolean,
+        lowAlerts: Boolean,
+    ): BatteryDecision {
+        if (plugged != 0) {
+            val full = status == BatteryManager.BATTERY_STATUS_FULL || percent >= 100
+            // Only a wall charger counts as fast; USB ports and wireless pads are slow.
+            val fast = plugged == BatteryManager.BATTERY_PLUGGED_AC
+            return BatteryDecision(
+                charging = if (chargingCard) IslandContent.Charging(percent, fast, full) else null,
+                showLow = false,
+                lowWarned = false,
+            )
+        }
+        if (!lowAlerts) return BatteryDecision(null, showLow = false, lowWarned = lowWarned)
+
+        if (percent in 1..LOW_THRESHOLD) {
+            // Show once per discharge; after that the pill stays until dismissed or plugged in.
+            return BatteryDecision(null, showLow = !lowWarned, lowWarned = true)
+        }
+        val reset = if (percent > RESET_THRESHOLD) false else lowWarned
+        return BatteryDecision(null, showLow = false, lowWarned = reset)
+    }
+}
+
 /**
  * Battery pills: the charging card stays while the cable is in (and turns into
  * "Full" at 100%), and a low-battery warning survives until you plug in or
@@ -19,11 +72,10 @@ import com.liquidglass.suite.dynamicbar.StatusKind
  */
 object BatteryWatcher {
 
-    private const val LOW_THRESHOLD = 15
-    private const val RESET_THRESHOLD = 20
     private val Red = Color(0xFFFF453A)
 
     private var receiver: BroadcastReceiver? = null
+    private var lastIntent: Intent? = null
 
     @Volatile
     private var lowWarned = false
@@ -50,8 +102,15 @@ object BatteryWatcher {
     fun stop(context: Context) {
         receiver?.let { runCatching { context.unregisterReceiver(it) } }
         receiver = null
+        lastIntent = null
         IslandController.clearStatus(StatusKind.LowBattery)
+        IslandController.clearCharging()
         lowWarned = false
+    }
+
+    /** Re-applies the last reading, e.g. right after a switch in Settings changes. */
+    fun reapply() {
+        lastIntent?.let { read(it) }
     }
 
     /** Called when the warning pill's Dismiss button is tapped. */
@@ -61,55 +120,44 @@ object BatteryWatcher {
     }
 
     private fun read(intent: Intent) {
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-        if (level < 0 || scale <= 0) return
+        lastIntent = intent
+        val percent = BatteryRules.percent(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+            intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+        ) ?: return
 
-        val percent = (level * 100f / scale).toInt().coerceIn(0, 100)
-        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val charging = plugged != 0
-        val full = charging &&
-            (status == BatteryManager.BATTERY_STATUS_FULL || percent >= 100)
+        val decision = BatteryRules.decide(
+            percent = percent,
+            plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
+            status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1),
+            lowWarned = lowWarned,
+            chargingCard = IslandPrefs.charging.value,
+            lowAlerts = IslandPrefs.batteryAlerts.value,
+        )
+        val wasWarned = lowWarned
+        lowWarned = decision.lowWarned
 
-        // AC and USB both mean a real charger; DC is a slow car / OTG feed.
-        val fast = plugged == BatteryManager.BATTERY_PLUGGED_AC ||
-            plugged == BatteryManager.BATTERY_PLUGGED_USB
-
-        if (charging) {
-            lowWarned = false
-            if (IslandPrefs.charging.value) {
-                IslandController.showCharging(percent, fast, full)
-            } else {
-                IslandController.clearCharging()
-            }
-            IslandController.clearStatus(StatusKind.LowBattery)
-            return
-        }
-
-        IslandController.clearCharging()
-
-        if (!IslandPrefs.batteryAlerts.value) {
-            IslandController.clearStatus(StatusKind.LowBattery)
-            return
-        }
-
-        if (percent in 1..LOW_THRESHOLD) {
-            if (!lowWarned) {
-                IslandController.showStatus(
-                    IslandContent.Status(
-                        kind = StatusKind.LowBattery,
-                        title = "Battery low",
-                        detail = "$percent% left \u2014 plug in soon",
-                        accent = Red,
-                        action = StatusAction.Dismiss,
-                    )
-                )
-                lowWarned = true
-            }
+        val card = decision.charging
+        if (card != null) {
+            IslandController.showCharging(card.percent, card.fast, card.full)
         } else {
-            if (percent > RESET_THRESHOLD) lowWarned = false
-            IslandController.clearStatus(StatusKind.LowBattery)
+            IslandController.clearCharging()
+        }
+
+        when {
+            decision.showLow -> IslandController.showStatus(
+                IslandContent.Status(
+                    kind = StatusKind.LowBattery,
+                    title = "Battery low",
+                    detail = "$percent% left \u2014 plug in soon",
+                    accent = Red,
+                    action = StatusAction.Dismiss,
+                )
+            )
+            // Leave a pill that is already up alone while we stay in the low band.
+            wasWarned && decision.lowWarned && percent in 1..BatteryRules.LOW_THRESHOLD &&
+                IslandPrefs.batteryAlerts.value -> Unit
+            else -> IslandController.clearStatus(StatusKind.LowBattery)
         }
     }
 }

@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -39,10 +39,20 @@ jobs:
           "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Unit tests
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee -a gradle-output.log
 
       - name: Lint
-        run: ./gradlew --no-daemon --console=plain lintDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain lintDebug 2>&1 | tee -a gradle-output.log
+
+      # Turns compiler errors, failed tests and lint errors into one check
+      # annotation, so failures are readable from the PR without the raw log.
+      - name: Summarise failures
+        if: failure()
+        run: python3 .github/scripts/summarise_failures.py
 
       - name: Decode signing key
         id: signing
@@ -62,7 +72,13 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --console=plain assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain assembleRelease 2>&1 | tee -a gradle-output.log
+
+      - name: Summarise build failure
+        if: failure()
+        run: python3 .github/scripts/summarise_failures.py
 
       - name: Stage APK
         run: cp app/build/outputs/apk/release/app-release.apk LiquidGlass.apk
@@ -89,7 +105,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: actions/download-artifact@v4
         with:
