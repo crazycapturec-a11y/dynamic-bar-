@@ -1,6 +1,7 @@
 package com.liquidglass.suite.lockscreen
 
 import android.app.Activity
+import androidx.lifecycle.repeatOnLifecycle
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -658,10 +659,13 @@ private fun DateLine(weather: WeatherSnapshot?, fahrenheit: Boolean) {
 private fun ChargingLine(snapshot: StatusSnapshot) {
     val context = LocalContext.current
     var remainingMs by remember { mutableLongStateOf(-1L) }
-    LaunchedEffect(snapshot.batteryPercent) {
-        while (true) {
-            remainingMs = chargeTimeRemaining(context)
-            delay(60_000L)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(snapshot.batteryPercent, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                remainingMs = chargeTimeRemaining(context)
+                delay(60_000L)
+            }
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

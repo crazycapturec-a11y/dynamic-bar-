@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.liquidglass.suite.dynamicbar.IslandController
+import com.liquidglass.suite.dynamicbar.ScreenState
 import com.liquidglass.suite.standby.StandByActivity
 
 /**
@@ -25,19 +26,28 @@ object LockTrigger {
     fun start(context: Context) {
         if (receiver != null) return
         val app = context.applicationContext
+        val power = app.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        ScreenState.set(power?.isInteractive != false)
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_ON -> {
+                        ScreenState.set(true)
+                        com.liquidglass.suite.dynamicbar.sources.NotificationRelay.refreshMedia()
                         if (isLocked(app)) IslandController.showLocked() else IslandController.clearLock()
                         show(app, preview = false)
                     }
                     Intent.ACTION_SCREEN_OFF -> {
+                        ScreenState.set(false)
                         showing = false
-                        IslandController.showLocked()
+                        IslandController.showLocked(force = true)
                     }
-                    // Unlocked (PIN, fingerprint, face): open lock in the island.
-                    Intent.ACTION_USER_PRESENT -> IslandController.showUnlocked()
+                    // Unlocked (PIN, fingerprint, face — on Samsung's lock screen or
+                    // ours): the island plays the Face ID unlock.
+                    Intent.ACTION_USER_PRESENT -> {
+                        ScreenState.set(true)
+                        IslandController.showUnlocked()
+                    }
                 }
             }
         }

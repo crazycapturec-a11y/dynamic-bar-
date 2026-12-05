@@ -49,7 +49,13 @@ import com.liquidglass.suite.launcher.OverlayBanners
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
+import com.liquidglass.suite.ui.ControlCenterActivity
+import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.LiquidGlassTheme
+import androidx.compose.runtime.Recomposer
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +77,10 @@ class IslandService : Service() {
     private var windowManager: WindowManager? = null
     private var composeView: OverlayRoot? = null
     private var overlayOwner: OverlayOwner? = null
+    private var recomposer: Recomposer? = null
+    private var recomposerJob: Job? = null
+    private var handleView: android.view.View? = null
+    private var handleParams: WindowManager.LayoutParams? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
@@ -110,6 +120,18 @@ class IslandService : Service() {
                 detachOverlay()
                 attachOverlay()
             }
+        }
+
+        // The Control Centre corner switch adds or removes the handle live.
+        coroutineScope.launch {
+            ControlCenterPrefs.handle.drop(1).collect {
+                detachOverlay()
+                attachOverlay()
+            }
+        }
+
+        coroutineScope.launch {
+            IslandController.lockBadge.collect { badge -> setHandleTouchable(handleWanted(badge)) }
         }
 
         // Inline Reply on a banner needs the keyboard, so its window takes focus
@@ -197,7 +219,15 @@ class IslandService : Service() {
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner
 
+        // Swipe down from the top-right corner: our Control Centre, like iOS.
+        // Added before the island so the island stays on top of it.
+        if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) attachHandle(manager)
+
         val compose = ComposeView(this).apply {
+            // Our own recomposer that always animates at normal speed: Samsung's
+            // power saving (and "Remove animations") set Android's animation scale
+            // to 0, which froze the waveform and skipped the Face ID animation.
+            setParentCompositionContext(islandRecomposer())
             setContent { IslandOverlay() }
         }
         // A tap anywhere outside the island folds it back to the resting pill.
@@ -266,6 +296,7 @@ class IslandService : Service() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
+            setParentCompositionContext(islandRecomposer())
             setContent { LiquidGlassTheme { OverlayBanners() } }
         }
         val layout = WindowManager.LayoutParams(
@@ -296,6 +327,90 @@ class IslandService : Service() {
         }
     }
 
+    /**
+     * An invisible strip over the right part of the status bar. Only an
+     * accessibility overlay sits above the status bar, so only then can a pull
+     * down there open our Control Centre instead of Samsung's panel. The left
+     * part of the status bar still opens Android's notifications.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun attachHandle(manager: WindowManager) {
+        if (!ControlCenterPrefs.handle.value) return
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val threshold = dp(14).toFloat()
+        val view = android.view.View(this).apply {
+            var downY = 0f
+            var fired = false
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downY = event.rawY
+                        fired = false
+                    }
+                    MotionEvent.ACTION_MOVE -> if (!fired && event.rawY - downY > threshold) {
+                        fired = true
+                        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                        if (keyguard?.isKeyguardLocked == true) return@setOnTouchListener true
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        ControlCenterActivity.open(this@IslandService)
+                    }
+                }
+                true
+            }
+        }
+        val layout = WindowManager.LayoutParams(
+            (screenWidth * HANDLE_WIDTH).toInt(),
+            statusBarHeight() + dp(6),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (runCatching { manager.addView(view, layout) }.isSuccess) {
+            handleView = view
+            handleParams = layout
+            setHandleTouchable(handleWanted(IslandController.lockBadge.value))
+        }
+    }
+
+    private fun handleWanted(badge: LockBadge): Boolean =
+        badge != LockBadge.Locked && badge != LockBadge.Scanning
+
+    /** On the lock screen the strip lets touches through to Samsung's own panel. */
+    private fun setHandleTouchable(touchable: Boolean) {
+        val view = handleView ?: return
+        val layout = handleParams ?: return
+        val flags = if (touchable) {
+            layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (flags == layout.flags) return
+        layout.flags = flags
+        runCatching { windowManager?.updateViewLayout(view, layout) }
+    }
+
+    private fun islandRecomposer(): Recomposer {
+        recomposer?.let { return it }
+        val context = AndroidUiDispatcher.CurrentThread + NormalMotion
+        val created = Recomposer(context)
+        recomposerJob = CoroutineScope(context).launch { created.runRecomposeAndApplyChanges() }
+        recomposer = created
+        return created
+    }
+
     private fun setBannerFocusable(focusable: Boolean) {
         val view = bannerView ?: return
         val layout = bannerParams ?: return
@@ -316,6 +431,9 @@ class IslandService : Service() {
     }
 
     private fun detachOverlay() {
+        handleView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        handleView = null
+        handleParams = null
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
         bannerParams = null
@@ -324,6 +442,10 @@ class IslandService : Service() {
         composeView = null
         overlayOwner?.detach()
         overlayOwner = null
+        recomposer?.cancel()
+        recomposer = null
+        recomposerJob?.cancel()
+        recomposerJob = null
         params = null
         windowManager = null
     }
@@ -440,6 +562,7 @@ private fun IslandOverlay() {
     val secondary by IslandController.secondary.collectAsState()
     val aiActive by IslandController.aiActive.collectAsState()
     val aiGlowOn by IslandPrefs.aiGlow.collectAsState()
+    val beatRingOn by IslandPrefs.beatRing.collectAsState()
     // Hidden for a split second while the helper screenshots the bare wallpaper.
     val captureHidden by IslandController.captureHidden.collectAsState()
     if (captureHidden) return
@@ -453,12 +576,20 @@ private fun IslandOverlay() {
                 lockBadge = lockBadge,
                 secondary = secondary,
                 aiGlow = aiActive && aiGlowOn,
+                beatRing = beatRingOn,
                 onAction = { action -> IslandActions.handle(context, action) },
                 onSeek = { position -> MediaActions.seekTo(position) },
             )
         }
     }
 }
+
+/** Animations in the island always run at normal speed (see islandRecomposer). */
+private object NormalMotion : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
+private const val HANDLE_WIDTH = 0.34f
 
 /** Root of the overlay window; reports taps that land outside it (FLAG_WATCH_OUTSIDE_TOUCH). */
 private class OverlayRoot(

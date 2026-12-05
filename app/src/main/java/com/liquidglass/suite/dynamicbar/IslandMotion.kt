@@ -3,11 +3,7 @@ package com.liquidglass.suite.dynamicbar
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -238,25 +234,26 @@ internal fun TimerRing(remainingFraction: Float, color: Color, size: Dp) {
  */
 @Composable
 internal fun Waveform(color: Color, count: Int, height: Dp, playing: Boolean) {
-    val transition = rememberInfiniteTransition(label = "waveform")
     val periods = remember(count) { List(count) { i -> 330 + (i * 137) % 260 } }
     val activity by animateFloatAsState(if (playing) 1f else 0f, tween(380), label = "waveActivity")
+    // Frame clock instead of infinite transitions: keeps moving when Android's
+    // animation scale is 0, and stops completely once paused (no redraws).
+    val clock = rememberFrameMillis(active = playing || activity > 0.001f)
+    val brush = remember(color) { Brush.verticalGradient(listOf(color, color.copy(alpha = 0.72f))) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.2.dp),
     ) {
         periods.forEachIndexed { i, period ->
-            val level by transition.animateFloat(
-                initialValue = 0.22f + (i % 3) * 0.12f,
-                targetValue = 1f - (i % 2) * 0.18f,
-                animationSpec = infiniteRepeatable(tween(period, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "bar$i",
-            )
-            val factor = 0.24f + (level - 0.24f) * activity
+            val low = 0.22f + (i % 3) * 0.12f
+            val high = 1f - (i % 2) * 0.18f
             Canvas(Modifier.width(2.6.dp).height(height)) {
+                val swing = BeatPulse.pingPong(clock.value + i * 97L, period)
+                val level = low + (high - low) * swing
+                val factor = 0.24f + (level - 0.24f) * activity
                 val barH = this.size.height * factor
                 drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(color, color.copy(alpha = 0.72f))),
+                    brush = brush,
                     topLeft = Offset(0f, (this.size.height - barH) / 2f),
                     size = Size(this.size.width, barH),
                     cornerRadius = CornerRadius(this.size.width / 2f, this.size.width / 2f),

@@ -1,6 +1,7 @@
 package com.liquidglass.suite.lockscreen
 
 import android.app.AlarmManager
+import androidx.lifecycle.repeatOnLifecycle
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -104,18 +105,22 @@ fun rememberWidgetData(widgets: List<LockWidget>, weatherInDate: Boolean): Widge
     val wantsWeather = weatherInDate || widgets.any { it.needsWeather }
     val wantsPlace = wantsWeather || LockWidget.Sun in widgets
 
-    LaunchedEffect(widgets, wantsWeather) {
-        while (true) {
-            now = System.currentTimeMillis()
-            alarm = nextAlarm(context)
-            if (LockWidget.Devices in widgets || LockWidget.Batteries in widgets) {
-                devices = withContext(Dispatchers.IO) { LockData.bluetoothDevices(context) }
+    // Only refreshes while the lock screen is on screen (battery).
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(widgets, wantsWeather, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                alarm = nextAlarm(context)
+                if (LockWidget.Devices in widgets || LockWidget.Batteries in widgets) {
+                    devices = withContext(Dispatchers.IO) { LockData.bluetoothDevices(context) }
+                }
+                if (LockWidget.UpNext in widgets) {
+                    event = withContext(Dispatchers.IO) { LockData.nextEvent(context) }
+                }
+                if (wantsPlace) runCatching { WeatherRepo.refresh(context, wantWeather = wantsWeather) }
+                delay(60_000L)
             }
-            if (LockWidget.UpNext in widgets) {
-                event = withContext(Dispatchers.IO) { LockData.nextEvent(context) }
-            }
-            if (wantsPlace) runCatching { WeatherRepo.refresh(context, wantWeather = wantsWeather) }
-            delay(60_000L)
         }
     }
 

@@ -241,6 +241,8 @@ class NotificationRelay : NotificationListenerService() {
         scheduleRefresh()
         if (sbn == null) return
         previewed.remove(sbn.key)
+        // Dismissed elsewhere: its banner over apps goes too.
+        com.liquidglass.suite.launcher.BannerQueue.remove(sbn.key)
         val current = IslandController.content.value
         if (current is IslandContent.Notice && current.key == sbn.key) {
             IslandController.clearNotice()
@@ -498,6 +500,19 @@ class NotificationRelay : NotificationListenerService() {
         @Volatile
         var instance: NotificationRelay? = null
             private set
+
+        /**
+         * Re-reads the player (screen back on): picks the playing session again
+         * and refreshes position and play state, in case a callback was missed
+         * while the phone slept.
+         */
+        fun refreshMedia() {
+            val relay = instance ?: return
+            relay.handler.post {
+                relay.pickSession(relay.activeSessions())
+                relay.publish()
+            }
+        }
 
         /** Clears every posted notification, like the system shade's "Clear all". */
         fun clearAll() {

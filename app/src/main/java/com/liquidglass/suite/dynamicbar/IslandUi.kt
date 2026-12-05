@@ -6,10 +6,6 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -46,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -159,6 +156,8 @@ fun DynamicIsland(
     secondary: IslandContent? = null,
     /** Siri-style rainbow glow (an assistant or AI app is on screen). */
     aiGlow: Boolean = false,
+    /** Rainbow ring that runs round the island to the beat while music plays. */
+    beatRing: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -229,6 +228,18 @@ fun DynamicIsland(
         label = "islandAiGlow",
     )
     val glowPhase = if (glow > 0.001f) rememberGlowPhase() else 0f
+
+    // Music playing: a rainbow sweeps round the island and pulses to the beat.
+    val music = content as? IslandContent.Music
+    val beatOn = beatRing && music?.playing == true && !aiGlow &&
+        (presentation == Presentation.Compact || presentation == Presentation.Expanded)
+    val ringLevel by animateFloatAsState(
+        if (beatOn) 1f else 0f,
+        tween(if (beatOn) 520 else 360),
+        label = "beatRing",
+    )
+    val beatClock = rememberFrameMillis(active = ringLevel > 0.001f)
+    val bpm = remember(music?.title) { BeatPulse.bpmFor(music?.title.orEmpty()) }
 
     // Opening: soft and bouncy, width slightly ahead of height so it stretches
     // like liquid. Closing: firmer, with only a hint of overshoot.
@@ -344,10 +355,12 @@ fun DynamicIsland(
             ) { BubbleContent(bubble) }
         }
 
+        val cornerPx = with(density) { corner.toPx() }
         Box(
             Modifier
                 .width(boxWidth)
                 .height(boxHeight)
+                .beatHalo({ ringLevel }, beatClock, { bpm }, { cornerPx })
                 .shadow(
                     elevation = if (opening) 22.dp else 8.dp,
                     shape = shape,
@@ -392,7 +405,8 @@ fun DynamicIsland(
                             0.3f to Color.Transparent,
                         )
                     )
-                },
+                }
+                .beatRim({ ringLevel }, beatClock, { bpm }, { cornerPx }),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -441,13 +455,8 @@ private val AiExtraHeight = 5.dp
 /** 0..1 loop for the Siri glow's colour drift (a ~3.2 s cycle). */
 @Composable
 private fun rememberGlowPhase(): Float {
-    val transition = rememberInfiniteTransition(label = "siri")
-    val phase by transition.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(3_200, easing = LinearEasing), RepeatMode.Restart),
-        label = "siriPhase",
-    )
-    return phase
+    val clock = rememberFrameMillis(active = true)
+    return BeatPulse.loop(clock.value, 3_200)
 }
 
 /**
@@ -1210,9 +1219,11 @@ private fun rememberLivePosition(content: IslandContent.Music): Long {
         now = SystemClock.elapsedRealtime(),
     )
     var position by remember(content) { mutableLongStateOf(now()) }
-    LaunchedEffect(content) {
+    // Only ticks while the screen is on (no wake-ups in the pocket).
+    val screenOn by ScreenState.on.collectAsState()
+    LaunchedEffect(content, screenOn) {
         position = now()
-        if (!content.playing) return@LaunchedEffect
+        if (!content.playing || !screenOn) return@LaunchedEffect
         while (true) {
             delay(250L)
             position = now()
@@ -1227,8 +1238,10 @@ private fun rememberCallElapsed(content: IslandContent.Call): Long {
     var elapsed by remember(content.startedAt) {
         mutableLongStateOf(IslandMath.elapsedSince(content.startedAt, SystemClock.elapsedRealtime()))
     }
-    LaunchedEffect(content.startedAt) {
-        if (content.startedAt <= 0L) return@LaunchedEffect
+    val screenOn by ScreenState.on.collectAsState()
+    LaunchedEffect(content.startedAt, screenOn) {
+        elapsed = IslandMath.elapsedSince(content.startedAt, SystemClock.elapsedRealtime())
+        if (content.startedAt <= 0L || !screenOn) return@LaunchedEffect
         while (true) {
             delay(500L)
             elapsed = IslandMath.elapsedSince(content.startedAt, SystemClock.elapsedRealtime())

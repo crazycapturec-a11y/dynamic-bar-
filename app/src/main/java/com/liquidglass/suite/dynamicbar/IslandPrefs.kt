@@ -46,11 +46,13 @@ object IslandPrefs {
     private val autoAnchorPref = BooleanPref("auto_anchor", true)
     private val aiGlowPref = BooleanPref("ai_glow", true)
     private val playSuggestionPref = BooleanPref("play_suggestion", true)
+    private val beatRingPref = BooleanPref("beat_ring", true)
+    private val unlockAnimationPref = BooleanPref("unlock_animation", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
-        aiGlowPref, playSuggestionPref,
+        aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -69,6 +71,10 @@ object IslandPrefs {
     val aiGlow: StateFlow<Boolean> = aiGlowPref.state
     /** Headphones / buds / speaker connect: the island offers the last song with a Play button. */
     val playSuggestion: StateFlow<Boolean> = playSuggestionPref.state
+    /** A rainbow ring runs around the island to the beat while music plays. */
+    val beatRing: StateFlow<Boolean> = beatRingPref.state
+    /** Face ID animation in the island every time the phone is unlocked. */
+    val unlockAnimation: StateFlow<Boolean> = unlockAnimationPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -106,4 +112,6 @@ object IslandPrefs {
     fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
     fun setAiGlow(value: Boolean) = aiGlowPref.set(prefs, value)
     fun setPlaySuggestion(value: Boolean) = playSuggestionPref.set(prefs, value)
+    fun setBeatRing(value: Boolean) = beatRingPref.set(prefs, value)
+    fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)
 }

@@ -104,6 +104,15 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:theme="@style/Theme.LiquidGlass.StandBy" />
 
+        <activity
+            android:name=".ui.ControlCenterActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
         <!-- StandByTrigger is registered at runtime by IslandService: manifest receivers
              do not get POWER_CONNECTED on Android 8+. -->
 
