@@ -295,6 +295,7 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                 .border(0.8.dp, SetUi.Rim, shape)
                 .background(Brush.verticalGradient(listOf(Color(0xFF3A4A6B), Color(0xFF6B4A7A), Color(0xFF243048)))),
         ) {
+            val boxHeight = maxHeight
             if (wallpaper != null) {
                 Image(
                     bitmap = remember(wallpaper) { wallpaper.asImageBitmap() },
@@ -314,7 +315,7 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                     look = look,
                     modifier = Modifier
                         .fillMaxWidth(0.30f + 0.36f * size)
-                        .height(maxHeight * (0.22f + 0.22f * size)),
+                        .height(boxHeight * (0.22f + 0.22f * size)),
                     onDigitDrag = if (look.shape == ClockShape.Spider) {
                         { index, fraction -> LockStyle.setDrop(index, look.drops[index] + fraction) }
                     } else {
@@ -641,7 +642,7 @@ internal fun ColumnScope.ClutterPage() {
 /* ================================================================== */
 
 @Composable
-internal fun ColumnScope.LockNotificationsTab(openFilter: () -> Unit) {
+internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val ios by NotifyPrefs.iosNotifications.collectAsState()
     val group by NotifyPrefs.groupByApp.collectAsState()
     val messengers by NotifyPrefs.messengersFirst.collectAsState()
@@ -689,7 +690,7 @@ internal fun ColumnScope.LockNotificationsTab(openFilter: () -> Unit) {
 }
 
 @Composable
-internal fun ColumnScope.LockCardsTab(openGlass: () -> Unit) {
+internal fun LockCardsTab(openGlass: () -> Unit) {
     val preset by NotifyPrefs.cardPreset.collectAsState()
     val hue by NotifyPrefs.cardHue.collectAsState()
     val saturation by NotifyPrefs.cardSaturation.collectAsState()
