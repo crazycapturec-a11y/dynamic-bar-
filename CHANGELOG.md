@@ -3,6 +3,15 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.18.1
+
+Installs over 1.18. Fix: getting stuck in Control Centre.
+
+- **A close bar at the bottom of Control Centre.** Tap the line at the bottom, or swipe it up, to close. While you are editing controls it means Done.
+- **Swiping up always closes.** Before, when the controls filled the screen (especially while editing), the list ate the swipe, and taps between controls were ignored, so there was no way out. Now, once the list reaches its end, the rest of the swipe closes it.
+- **Home closes it.** Pressing Home, or the home swipe, now closes Control Centre on the Liquid Glass home screen. Before it did nothing there. Home also closes folders, search and edit mode, as on iOS.
+- Control Centre over other apps closes right away when you press Home.
+
 ## 1.18
 
 Installs over 1.17. The first batch of the 365-feature plan: smart notification features, privacy dots and native clock digits. Everything is in Settings → **Smart Features**.

@@ -88,6 +88,12 @@ class ControlCenterActivity : ComponentActivity() {
         if (!isChangingConfigurations) finishQuietly()
     }
 
+    // Home pressed (button or gesture): close at once.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        finishQuietly()
+    }
+
     override fun onDestroy() {
         if (!isChangingConfigurations) FrostedBackdrop.clear()
         super.onDestroy()

@@ -9,6 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.liquidglass.suite.launcher.HomeScreen
+import com.liquidglass.suite.launcher.HomeSignals
 import com.liquidglass.suite.ui.LiquidGlassTheme
 
 /**
@@ -50,4 +51,10 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    // Home pressed while the home screen is already showing: like iOS, it
+    // closes Control Centre, folders, search and edit mode.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        HomeSignals.homePressed()
+    }
 }

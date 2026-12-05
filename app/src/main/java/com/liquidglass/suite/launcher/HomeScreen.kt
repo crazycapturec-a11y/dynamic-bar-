@@ -257,6 +257,17 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         }
     }
 
+    // Home button / home swipe: everything that is open closes.
+    val homePresses by HomeSignals.homePresses.collectAsState()
+    LaunchedEffect(homePresses) {
+        if (homePresses == 0) return@LaunchedEffect
+        panel = HomePanel.None
+        editing = false
+        menuApp = null
+        searching = false
+        openFolder = null
+    }
+
     BackHandler(enabled = editing) { editing = false }
     BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }
     BackHandler(enabled = menuApp != null) { menuApp = null }
