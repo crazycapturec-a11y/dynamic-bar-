@@ -3,6 +3,24 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.9
+
+Installs over 1.8.
+
+- **New settings app design**, like the reference screenshots: graphite
+  background, a big "Settings" title, one frosted pill per row with a round
+  colored icon, grey section headers (Island / System / General), values and
+  chevrons on the right, and white iOS-style switches.
+- Settings are split into pages with a round back button and segmented tabs:
+  Behavior (General / Live Pills), Notifications, Position & Camera (live
+  preview, Auto / Manual, width and height sliders), Lock Screen (General /
+  Depth, with StandBy), Control Center, Launcher, Permissions and Tips.
+- "Turn everything on" switches every feature on in one tap and takes you to
+  the permissions that are still missing.
+- Permissions page shows every permission with "Allowed" or an "Allow" button.
+- Step-by-step help for Android's "App was denied access" message on the
+  Lock Screen → Depth tab, with a button that opens the phone's Settings.
+
 ## 1.8
 
 Installs over 1.7.
