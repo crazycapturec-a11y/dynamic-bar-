@@ -382,9 +382,8 @@ private fun LockScreen(
                     },
                     onDragEnd = {
                         if (drag < -threshold) {
-                            // Still locked: the island shows the Face ID scan while
-                            // Android asks for the face / fingerprint / PIN.
-                            if (isKeyguardLocked(context)) IslandController.showScanning()
+                            // No big Face ID here: the small ring plays in the island
+                            // once the phone is really unlocked (LockTrigger).
                             onClose()
                         } else {
                             drag = 0f

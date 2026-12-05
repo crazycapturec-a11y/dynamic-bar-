@@ -3,6 +3,25 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.19
+
+Installs over 1.18.1. A new unlock animation and an iPhone-style Home Screen built from scratch.
+
+**Unlock: a small Face ID circle in the island**
+
+- The big Face ID on the lock screen is gone. When you unlock, the island grows just a little: a small lock on the left and a small circle on the right that scans and turns into a green tick ring, then the lock opens and the island shrinks back.
+- A gentle iOS-style tap (a click with a soft tick after it) plays when the unlock completes, on phones that support it.
+
+**Home Screen, like an iPhone**
+
+- **Fresh iOS layout.** On the first start after this update the Home Screen is reset once to the iPhone default: Phone, Browser, Messages and Music in the dock; Calendar and Weather widgets on page one with the usual iPhone apps under them (FaceTime, Calendar, Photos, Camera, Mail, Notes, Reminders, Clock, News, TV, Podcasts, Store, Maps, Health, Wallet, Settings, or the closest apps on your phone); everything else after, A to Z. Settings → Launcher → **Reset Home Screen** does it again any time.
+- **Liquid Glass Clear icons** are now the default. Original, Glass and Tinted are still in Settings and Customise.
+- **Today View.** Swipe right from the first page for a column of widgets with search on top: Weather, Up Next, Clock, Batteries and Music. Tap Edit (or long-press) to jiggle them, remove them with −, or add more with Add Widget.
+- **App Library**, the last page, now looks like iOS: a search field, then folders in pairs (Suggestions, Recently Added, Social, Entertainment, Productivity & Finance, Creativity, Utilities, Information & Reading, Travel, Shopping & Food, Health & Fitness, Games). Tap a big icon to open the app, or the small cluster to open the whole folder. Search shows an A–Z list of every app.
+- **iOS 26 Search pill** above the dock, in Liquid Glass. It turns into page dots while you swipe between pages and in jiggle mode.
+- Pressing Home on the home screen goes back to page one.
+- Pages, dock, folders, jiggle editing, Spotlight (swipe down), long-press menus and the app open zoom all stay.
+
 ## 1.18.1
 
 Installs over 1.18. Fix: getting stuck in Control Centre.

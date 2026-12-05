@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -214,7 +215,7 @@ fun DynamicIsland(
     val baseWidth = when (presentation) {
         Presentation.Expanded, Presentation.CardAlert -> 348.dp
         Presentation.WideAlert -> 292.dp
-        Presentation.FaceId -> FaceIdSide
+        Presentation.FaceId -> FaceIdWidth
         Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
         Presentation.Resting -> 104.dp
         Presentation.Compact -> compactWidth(content)
@@ -237,7 +238,7 @@ fun DynamicIsland(
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
-        Presentation.FaceId -> FaceIdSide
+        Presentation.FaceId -> RestingHeight
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
     val glow by animateFloatAsState(
@@ -261,7 +262,7 @@ fun DynamicIsland(
 
     // Opening: soft and bouncy, width slightly ahead of height so it stretches
     // like liquid. Closing: firmer, with only a hint of overshoot.
-    val opening = presentation >= Presentation.WideAlert
+    val opening = presentation >= Presentation.WideAlert && presentation != Presentation.FaceId
     // iOS-like response (~0.45 s) with a small, soft overshoot; height trails width a touch.
     val width by animateDpAsState(
         targetWidth,
@@ -711,24 +712,42 @@ private fun LockPill(badge: LockBadge, emerge: Float) {
     }
 }
 
-/** Side of the square the island becomes for Face ID (iPhone ≈ 120 pt). */
-private val FaceIdSide = 118.dp
+/** Face ID: the island stays a small pill (a ring round the camera, padlock on the left). */
+private val FaceIdWidth = 124.dp
+private val CameraRingSize = 30.dp
 
-/** iPhone unlock: the island opens into a square with the Face ID scan → ring → tick. */
+/**
+ * Unlock: a small ring wraps the camera (scan → closes → green) while the
+ * padlock on the left springs open, with an iPhone-like haptic on success.
+ */
 @Composable
 private fun FaceIdBody(scanning: Boolean, emerge: Float) {
+    val context = LocalContext.current
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(scanning) {
+        if (scanning) return@LaunchedEffect
+        delay((FaceIdPhases.TOTAL_MS * 0.66f).toLong())
+        opened = true
+        IosHaptics.success(context)
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                alpha = emerge.coerceIn(0f, 1f)
-                val s = 0.7f + 0.3f * emerge
+            .graphicsLayer { alpha = emerge.coerceIn(0f, 1f) },
+        contentAlignment = Alignment.Center,
+    ) {
+        CameraRing(
+            size = CameraRingSize,
+            scanning = scanning,
+            modifier = Modifier.graphicsLayer {
+                val s = 0.6f + 0.4f * emerge
                 scaleX = s
                 scaleY = s
             },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (scanning) FaceIdScanning(size = 58.dp) else FaceIdUnlock(size = 58.dp)
+        )
+        Box(Modifier.align(Alignment.CenterStart).padding(start = 13.dp)) {
+            SpringLock(open = opened, color = if (opened) Color(0xFF34C759) else Color.White, size = 16.dp)
+        }
     }
 }
 

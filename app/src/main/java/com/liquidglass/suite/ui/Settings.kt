@@ -77,6 +77,7 @@ import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
+import com.liquidglass.suite.launcher.LayoutStore
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.Clutter
 import com.liquidglass.suite.lockscreen.ClutterItem
@@ -909,9 +910,17 @@ private fun LauncherPage() {
     }
     Footnote("Clear turns icons and widgets into see-through glass with white glyphs, like iOS 26.")
 
+    SectionHeader("Layout")
+    SetRow(
+        "Reset Home Screen",
+        titleColor = SetUi.Danger,
+        onClick = { LayoutStore.requestFresh(context) },
+    )
+    Footnote("Goes back to the iPhone layout: Phone, Browser, Messages and Music in the dock, widgets and the usual apps on page one, everything else after.")
+
     SectionHeader("Widgets")
     Footnote(
-        "Long-press an empty spot on the home screen (or choose Edit Home Screen on an app) to jiggle. " +
+        "Swipe right from the first page for Today View. Long-press an empty spot on the home screen (or choose Edit Home Screen on an app) to jiggle. " +
             "Tap + to add Weather, Music, Batteries, Clock, Calendar or Up Next in small, medium or large, " +
             "drag to move, tap a widget to resize it and \u2013 to remove it."
     )
