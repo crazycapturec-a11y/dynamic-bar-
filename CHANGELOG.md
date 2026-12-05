@@ -3,6 +3,67 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.13
+
+Installs over 1.12. Home screen widgets, Clear icons, lock screen Customise,
+big album art and the iOS 26 Control Centre.
+
+**Home screen widgets** (our own iOS-style widgets)
+
+- **Weather:** city, temperature, conditions, high/low, and the next 6 hours.
+  The large size adds a list of later hours.
+- **Music:** artwork, title and a Play/Pause pill. Medium and large add controls
+  and progress.
+- **Batteries:** charge rings for the phone and Bluetooth devices.
+- **Clock:** analog clock, with the date in the medium size.
+- **Calendar:** date and next event. Medium adds a mini month.
+- **Up Next:** your next event and how soon it starts.
+- **Edit like iOS:** long-press an empty spot (or tap "Edit Home Screen" on an
+  app) and the icons start to jiggle.
+  - **+** opens the widget gallery. Pick a widget, choose Small, Medium or
+    Large in a live preview, then tap Add Widget.
+  - Drag icons and widgets to move them. Apps flow around the widgets.
+  - Tap a widget to resize it. Tap **–** to remove a widget or folder.
+  - Tap Done or Back to finish.
+- On first launch you get Weather, Music and Calendar on page one.
+
+**Clear icons**
+
+- New **Clear** icon style (Settings → Launcher): see-through frosted glass
+  tiles with white glyphs, like iOS 26. Glyphs come from Android 13 themed
+  icons, otherwise the adaptive icon foreground. Widgets turn clear too.
+
+**Lock screen**
+
+- **Customise:** long-press the clock to open the iOS "Font & Colour" panel.
+  The clock gets a selection outline, and the phone asks for your PIN or
+  fingerprint first, as on iOS.
+  - Four "12" font tiles.
+  - Weight slider.
+  - Glass | Solid.
+  - Eight colour dots plus a hue slider for any colour.
+- **Big album art:** while music plays, the artwork sits large in the middle and
+  the player card shows a scrub bar, times, controls, a waveform and an
+  audio-output button.
+  - Tap the art to switch to the compact player. Your widgets and
+    notifications come back.
+  - Tap the small art to go back to big art.
+  - Toggle: Lock Screen → Notifications → Big album art.
+
+**Control Centre (iOS 26)**
+
+- **Top:** + and power buttons.
+- **Status row:** signal, carrier, Wi-Fi, VPN badge, rotation lock and
+  battery.
+- **Wide now-playing card:** artwork, AirPlay-style output button, ⏮ ▶ ⏭ and
+  a scrub bar with times.
+- **Glass pills:**
+  - Bluetooth shows the connected device and Wi-Fi shows the network name
+    (when Android allows it). Both turn white when on.
+  - VPN, a 5-minute timer, torch and calculator.
+- **Bottom row:** tall brightness slider, Focus (Do Not Disturb), rotation
+  lock, aeroplane mode and a tall volume slider.
+
 ## 1.12
 
 Installs over 1.11. The big lock screen update, modelled on Owl Island.

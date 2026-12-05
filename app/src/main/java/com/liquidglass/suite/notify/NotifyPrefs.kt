@@ -30,6 +30,7 @@ object NotifyPrefs {
     private val messengersFirstPref = BooleanPref("messengers_first", true)
     private val hideTextPref = BooleanPref("hide_text", false)
     private val playerPref = BooleanPref("lock_player", true)
+    private val playerArtPref = BooleanPref("lock_player_big_art", true)
     private val livePref = BooleanPref("live_activities", true)
 
     // Filter
@@ -57,7 +58,7 @@ object NotifyPrefs {
 
     private val all = listOf(
         iosPref.asPref(), groupPref.asPref(), messengersFirstPref.asPref(), hideTextPref.asPref(),
-        playerPref.asPref(), livePref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
+        playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), adsPref.asPref(), screenshotsPref.asPref(),
         systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
         keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
         presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
@@ -68,6 +69,8 @@ object NotifyPrefs {
     val messengersFirst: StateFlow<Boolean> = messengersFirstPref.state
     val hideText: StateFlow<Boolean> = hideTextPref.state
     val lockPlayer: StateFlow<Boolean> = playerPref.state
+    /** Big album art in the middle of the lock screen (else the compact player card). */
+    val lockPlayerArt: StateFlow<Boolean> = playerArtPref.state
     val liveActivities: StateFlow<Boolean> = livePref.state
 
     val filterAds: StateFlow<Boolean> = adsPref.state
@@ -114,6 +117,7 @@ object NotifyPrefs {
     fun setMessengersFirst(value: Boolean) = messengersFirstPref.set(prefs, value)
     fun setHideText(value: Boolean) = hideTextPref.set(prefs, value)
     fun setLockPlayer(value: Boolean) = playerPref.set(prefs, value)
+    fun setLockPlayerArt(value: Boolean) = playerArtPref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = livePref.set(prefs, value)
     fun setFilterAds(value: Boolean) = adsPref.set(prefs, value)
     fun setFilterScreenshots(value: Boolean) = screenshotsPref.set(prefs, value)

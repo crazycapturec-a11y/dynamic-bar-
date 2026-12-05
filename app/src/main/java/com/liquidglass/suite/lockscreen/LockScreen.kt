@@ -16,7 +16,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.liquidglass.suite.MainActivity
 import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.QuickSettings
@@ -154,11 +158,18 @@ fun LockScreenHost(onClose: () -> Unit) {
         }
     }
 
+    // Long-press the clock: the iOS Customise panel (Font & Colour).
+    var customising by remember { mutableStateOf(false) }
+
     // Never trap the user: if nobody touches it, step back to the real lock screen.
-    LaunchedEffect(Unit) {
+    // Not while the clock is being customised.
+    LaunchedEffect(customising) {
+        if (customising) return@LaunchedEffect
         delay(AUTO_DISMISS_MS)
         onClose()
     }
+
+    BackHandler(enabled = customising) { customising = false }
 
     if (capturing) {
         // Draw nothing: the system paints the bare lock wallpaper for the screenshot.
@@ -170,6 +181,15 @@ fun LockScreenHost(onClose: () -> Unit) {
         layers = layers,
         notices = lockSafe,
         onClose = onClose,
+        customising = customising,
+        onCustomise = { open ->
+            customising = open
+            // Customising unlocked the phone; once done, step aside to the home screen.
+            if (!open && LockActivity.keepOnUnlock) {
+                LockActivity.keepOnUnlock = false
+                if (!isKeyguardLocked(context)) onClose()
+            }
+        },
     )
 }
 
@@ -178,6 +198,8 @@ private fun LockScreen(
     layers: WallpaperDepth.Layers?,
     notices: List<ActiveNotice>,
     onClose: () -> Unit,
+    customising: Boolean,
+    onCustomise: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -225,6 +247,9 @@ private fun LockScreen(
     )
     val music by IslandController.nowPlaying.collectAsState()
     val player = music.takeIf { lockPlayer }
+    val playerArt by NotifyPrefs.lockPlayerArt.collectAsState()
+    // iOS big-art player: large artwork in the middle, widgets make room for it.
+    val bigArt = player != null && playerArt && !customising
 
     val live = if (liveActivities) notices.filter { it.isLiveActivity }.take(2) else emptyList()
     val stacked = notices.filter { it !in live && !(player != null && it.isMedia) }
@@ -243,7 +268,8 @@ private fun LockScreen(
         Modifier
             .fillMaxSize()
             .backdropArea(area)
-            .pointerInput(Unit) {
+            .pointerInput(customising) {
+                if (customising) return@pointerInput
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, delta ->
                         drag = (drag + delta).coerceAtMost(0f)
@@ -258,7 +284,9 @@ private fun LockScreen(
         val screenHeight = maxHeight
         // Size slider: 0 = small, 1 = as tall as iOS allows. Less room when notifications wait.
         val roomy = notices.isEmpty() && player == null
-        val clockHeight = screenHeight * (0.20f + 0.24f * clockSize) * (if (roomy) 1f else 0.85f)
+        val clockHeight = screenHeight * (0.20f + 0.24f * clockSize) *
+            (if (bigArt) 0.62f else if (roomy) 1f else 0.85f)
+        val artSize = minOf(maxWidth * 0.70f, screenHeight * 0.30f)
         val clockWidth = 0.40f + 0.44f * clockSize
 
         // Wallpaper read from storage (older Android). Otherwise the window is
@@ -315,6 +343,15 @@ private fun LockScreen(
                     modifier = Modifier
                         .fillMaxWidth(clockWidth)
                         .height(clockHeight)
+                        // Customising: the clock gets the iOS selection outline.
+                        .border(
+                            2.dp,
+                            if (customising) Color.White.copy(alpha = 0.85f) else Color.Transparent,
+                            RoundedCornerShape(22.dp),
+                        )
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { requestUnlocked(context) { onCustomise(true) } })
+                        }
                         .onGloballyPositioned { coordinates ->
                             val bottom = coordinates.positionInRoot().y - pull * 0.45f + coordinates.size.height
                             clockBottom = with(density) { bottom.toDp() }
@@ -336,7 +373,7 @@ private fun LockScreen(
         }
 
         // Widgets just under the clock, over the person, like the iOS lock screen.
-        if (customClock && clockBottom > 0.dp && widgets.isNotEmpty()) {
+        if (customClock && clockBottom > 0.dp && widgets.isNotEmpty() && !bigArt) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -348,7 +385,21 @@ private fun LockScreen(
             }
         }
 
-        Column(
+        if (customising) {
+            ClockCustomiseSheet(
+                onClose = { onCustomise(false) },
+                onMore = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                    onCustomise(false)
+                    onClose()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -362,11 +413,34 @@ private fun LockScreen(
                 LiveActivityCard(notice, cardStyle) { openNotice(context, notice, onClose) }
                 Spacer(Modifier.height(8.dp))
             }
+            if (player != null && bigArt) {
+                LockArtwork(player, artSize) { NotifyPrefs.setLockPlayerArt(false) }
+                Spacer(Modifier.height(22.dp))
+            }
             if (player != null) {
-                LockPlayer(player, cardStyle)
+                LockPlayer(
+                    music = player,
+                    style = cardStyle,
+                    showArt = !bigArt,
+                    onArt = { NotifyPrefs.setLockPlayerArt(true) },
+                    onOutput = { QuickSettings.openCast(context) },
+                )
                 Spacer(Modifier.height(8.dp))
             }
-            if (stacked.isNotEmpty()) {
+            if (stacked.isNotEmpty() && bigArt) {
+                // Big art fills the middle; notifications wait behind a count, as on iOS.
+                Text(
+                    text = if (stacked.size == 1) "1 Notification" else "${stacked.size} Notifications",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clickable { NotifyPrefs.setLockPlayerArt(false) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            } else if (stacked.isNotEmpty()) {
                 NoticeStacks(
                     notices = stacked,
                     style = cardStyle,
@@ -560,6 +634,29 @@ private fun openNotice(context: Context, notice: ActiveNotice, onDone: () -> Uni
         activity,
         object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = open()
+        },
+    )
+}
+
+/** Runs [action] once the phone is unlocked (asks for PIN / fingerprint if needed), like iOS Customise. */
+private fun requestUnlocked(context: Context, action: () -> Unit) {
+    val activity = context.findActivity()
+    val keyguard = context.getSystemService(KeyguardManager::class.java)
+    if (activity == null || keyguard == null || !keyguard.isKeyguardLocked) {
+        action()
+        return
+    }
+    LockActivity.keepOnUnlock = true
+    keyguard.requestDismissKeyguard(
+        activity,
+        object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = action()
+            override fun onDismissCancelled() {
+                LockActivity.keepOnUnlock = false
+            }
+            override fun onDismissError() {
+                LockActivity.keepOnUnlock = false
+            }
         },
     )
 }

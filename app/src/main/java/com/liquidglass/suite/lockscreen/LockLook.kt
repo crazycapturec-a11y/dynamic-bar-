@@ -27,14 +27,15 @@ fun rememberClockLook(): ClockLook {
     val d3 by LockStyle.drops[3].collectAsState()
     val material by LockStyle.materialName.collectAsState()
     val color by LockStyle.colorIndex.collectAsState()
-    return remember(font, weight, shape, d0, d1, d2, d3, material, color) {
+    val hue by LockStyle.hue.collectAsState()
+    return remember(font, weight, shape, d0, d1, d2, d3, material, color, hue) {
         ClockLook(
             font = LockStyle.font(),
             weight = weight,
             shape = LockStyle.shape(),
             drops = listOf(d0, d1, d2, d3),
             material = LockStyle.material(),
-            color = clockColor(color),
+            color = clockColor(color, hue),
         )
     }
 }

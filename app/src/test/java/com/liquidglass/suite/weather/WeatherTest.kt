@@ -71,6 +71,22 @@ class WeatherTest {
     }
 
     @Test
+    fun parsesHourlyFromTheCurrentHour() {
+        val body = """
+            {"current":{"time":"2026-12-05T14:15","temperature_2m":28.6,"weather_code":2,"is_day":1},
+             "daily":{"temperature_2m_max":[31.2],"temperature_2m_min":[24.1]},
+             "hourly":{"time":["2026-12-05T13:00","2026-12-05T14:00","2026-12-05T15:00","2026-12-05T19:00"],
+                       "temperature_2m":[27.0,28.4,29.1,25.5],"weather_code":[1,2,61,0],"is_day":[1,1,1,0]}}
+        """.trimIndent()
+        val snapshot = WeatherParser.parse(body, "Colombo", 6.9, 79.9, 123L)!!
+        assertEquals(listOf(14, 15, 19), snapshot.hourly.map { it.hour })
+        assertEquals(Sky.Rain, snapshot.hourly[1].sky)
+        assertEquals(false, snapshot.hourly[2].isDay)
+        assertEquals(snapshot, WeatherParser.fromJson(WeatherParser.toJson(snapshot)))
+        assertTrue(WeatherParser.url(6.9, 79.9).contains("hourly=temperature_2m"))
+    }
+
+    @Test
     fun requestUrlRoundsCoordinates() {
         val url = WeatherParser.url(6.927123, 79.861234)
         assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=6.9271&longitude=79.8612"))

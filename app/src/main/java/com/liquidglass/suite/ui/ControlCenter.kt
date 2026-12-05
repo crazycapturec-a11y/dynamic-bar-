@@ -6,6 +6,25 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.provider.Settings
+import android.telephony.TelephonyManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.liquidglass.suite.dynamicbar.Artwork
+import com.liquidglass.suite.dynamicbar.ScrubBar
+import com.liquidglass.suite.lockscreen.LockData
+import com.liquidglass.suite.lockscreen.rememberLivePosition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -79,16 +98,17 @@ private val IosPurple = Color(0xFF5E5CE6)
 private val IosYellow = Color(0xFFFFD60A)
 private val SunYellow = Color(0xFFFFB800)
 private val Ink = Color(0xFF1C1C1E)
+private val SliderIcon = Color(0xFF8E8E93)
 
 /**
- * iOS-style Control Centre: swipe down from the right of the home screen.
+ * iOS 26 Control Centre: swipe down from the right of the home screen.
  *
- * Layout (4 columns): connectivity block + now playing block, then rotation
- * lock / screen cast / torch / timer beside tall brightness and volume
- * sliders, then battery saver, Focus, calculator, camera, screen recording
- * and silent mode. Every button shows the real system state. Switches Android
- * reserves for itself (aeroplane, mobile data, Wi-Fi, Bluetooth, cast, battery
- * saver) open the system panel that owns them.
+ * Top: + (settings) and power. A status row (signal, carrier, Wi-Fi, VPN,
+ * rotation lock, battery), a wide now-playing card, then two columns of
+ * glass pills (Bluetooth, Wi-Fi, VPN, Timer, Torch, Calculator) and a bottom
+ * row with the tall brightness slider, Focus, rotation lock, aeroplane mode
+ * and the tall volume slider. \u201cOn\u201d pills turn white like iOS. Switches
+ * Android reserves for itself open the system panel that owns them.
  */
 @Composable
 fun ControlCenter(onDismiss: () -> Unit) {
@@ -97,6 +117,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
     val music by IslandController.nowPlaying.collectAsState()
 
     var state by remember { mutableStateOf(QuickSettings.read(context)) }
+    var net by remember { mutableStateOf(readNet(context)) }
     var canWrite by remember { mutableStateOf(QuickSettings.canWriteSettings(context)) }
     var brightness by remember { mutableFloatStateOf(QuickSettings.systemBrightness(context)) }
 
@@ -104,8 +125,11 @@ fun ControlCenter(onDismiss: () -> Unit) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             canWrite = QuickSettings.canWriteSettings(context)
             if (canWrite) brightness = QuickSettings.systemBrightness(context)
+            var tick = 0
             while (true) {
                 state = QuickSettings.read(context)
+                if (tick % 3 == 0) net = withContext(Dispatchers.IO) { readNet(context) }
+                tick++
                 delay(1_000L)
             }
         }
@@ -140,16 +164,20 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 22.dp),
         ) {
-            val gap = 16.dp
-            val cell = ((maxWidth - gap * 3) / 4).coerceAtMost(84.dp)
-            val block = cell * 2 + gap
+            val gap = 14.dp
+            val byWidth = (maxWidth - gap * 3) / 4
+            // Seven rows of units: media (2), pills (3), sliders (2), plus the top rows.
+            val byHeight = (maxHeight - 120.dp - gap * 7) / 7
+            val unit = minOf(byWidth, byHeight).coerceIn(52.dp, 84.dp)
+            val pill = unit * 2 + gap
+            val tall = unit * 2 + gap
 
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .width(cell * 4 + gap * 3)
+                    .width(unit * 4 + gap * 3)
                     // Taps between buttons should not close the panel.
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -160,10 +188,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 26.dp),
+                        .padding(top = 10.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(R.drawable.ic_cc_add, "Settings", size = 30.dp) {
+                    CircleButton(R.drawable.ic_cc_add, "Settings", size = 34.dp) {
                         runCatching {
                             context.startActivity(
                                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -172,60 +200,98 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         onDismiss()
                     }
                     Spacer(Modifier.weight(1f))
-                    CircleButton(R.drawable.ic_cc_power, "Power menu", size = 30.dp) {
+                    CircleButton(R.drawable.ic_cc_power, "Power menu", size = 34.dp) {
                         if (!DepthCaptureService.openPowerMenu()) {
                             needsAccessibility(context, "the power menu")
                         }
                     }
                 }
 
+                StatusRow(net, state)
+                Spacer(Modifier.height(14.dp))
+
+                MediaCard(music, Modifier.fillMaxWidth().height(tall)) { QuickSettings.openCast(context) }
+
+                Spacer(Modifier.height(gap))
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    ConnectivityBlock(block, state, context)
-                    NowPlayingBlock(block, music)
+                    CcPill(
+                        icon = R.drawable.ic_cc_bluetooth,
+                        title = "Bluetooth",
+                        subtitle = if (state.bluetooth) net.btName ?: "On" else "Off",
+                        on = state.bluetooth,
+                        width = pill,
+                        height = unit,
+                    ) { QuickSettings.openBluetooth(context) }
+                    CcPill(
+                        icon = R.drawable.ic_cc_wifi,
+                        title = "Wi-Fi",
+                        subtitle = when {
+                            state.wifi -> net.wifiName ?: "Connected"
+                            else -> "Off"
+                        },
+                        on = state.wifi,
+                        width = pill,
+                        height = unit,
+                    ) { QuickSettings.openInternet(context) }
+                }
+                Spacer(Modifier.height(gap))
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    CcPill(
+                        icon = R.drawable.ic_cc_vpn,
+                        title = if (net.vpn) "Turn off" else "VPN",
+                        subtitle = if (net.vpn) "VPN is on" else "Not Connected",
+                        on = net.vpn,
+                        width = pill,
+                        height = unit,
+                    ) { openVpnSettings(context) }
+                    CcPill(
+                        icon = R.drawable.ic_cc_timer,
+                        title = "Timer",
+                        subtitle = "5 min",
+                        on = false,
+                        width = pill,
+                        height = unit,
+                        onColor = IosOrange,
+                    ) {
+                        IslandActions.startTimer(context, 5)
+                        toast(context, "5-minute timer started")
+                        onDismiss()
+                    }
+                }
+                Spacer(Modifier.height(gap))
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    CcPill(
+                        icon = R.drawable.ic_cc_torch,
+                        title = "Torch",
+                        subtitle = if (state.torch) "On" else "Off",
+                        on = state.torch,
+                        width = pill,
+                        height = unit,
+                        onColor = IosYellow,
+                        onIcon = Ink,
+                    ) {
+                        if (QuickSettings.hasTorch(context)) {
+                            QuickSettings.toggleTorch(context)
+                            refresh()
+                        } else {
+                            toast(context, "This phone has no flashlight")
+                        }
+                    }
+                    CcPill(
+                        icon = R.drawable.ic_cc_calculator,
+                        title = "Calculator",
+                        subtitle = "Open",
+                        on = false,
+                        width = pill,
+                        height = unit,
+                    ) {
+                        if (QuickSettings.openCalculator(context)) onDismiss()
+                        else toast(context, "No calculator app found")
+                    }
                 }
 
                 Spacer(Modifier.height(gap))
-
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            CircleButton(
-                                icon = R.drawable.ic_cc_rotation_lock,
-                                label = "Rotation lock",
-                                size = cell,
-                                background = if (state.rotationLocked) Color.White else null,
-                                tint = if (state.rotationLocked) IosRed else Color.White,
-                            ) {
-                                QuickSettings.setRotationLocked(context, !state.rotationLocked)
-                                refresh()
-                            }
-                            CircleButton(R.drawable.ic_cc_cast, "Screen mirroring", size = cell) {
-                                QuickSettings.openCast(context)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            CircleButton(
-                                icon = R.drawable.ic_cc_torch,
-                                label = "Torch",
-                                size = cell,
-                                background = if (state.torch) Color.White else null,
-                                tint = if (state.torch) Ink else Color.White,
-                            ) {
-                                if (QuickSettings.hasTorch(context)) {
-                                    QuickSettings.toggleTorch(context)
-                                    refresh()
-                                } else {
-                                    toast(context, "This phone has no flashlight")
-                                }
-                            }
-                            CircleButton(R.drawable.ic_cc_timer, "5-minute timer", size = cell) {
-                                IslandActions.startTimer(context, 5)
-                                toast(context, "5-minute timer started")
-                                onDismiss()
-                            }
-                        }
-                    }
-
                     VerticalSlider(
                         value = brightness,
                         onValueChange = { value ->
@@ -235,90 +301,61 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             }
                         },
                         icon = R.drawable.ic_cc_brightness,
-                        iconTint = SunYellow,
+                        iconTint = SliderIcon,
                         label = "Brightness",
-                        width = cell,
-                        height = block,
+                        width = unit,
+                        height = tall,
                     )
-
+                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                        CcPill(
+                            icon = R.drawable.ic_cc_person,
+                            title = "Focus",
+                            subtitle = if (state.silent) "Do Not Disturb" else null,
+                            on = state.silent,
+                            width = pill,
+                            height = unit,
+                            onColor = IosPurple,
+                            trailing = R.drawable.ic_cc_unfold,
+                        ) {
+                            QuickSettings.setSilent(context, !state.silent)
+                            refresh()
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            CircleButton(
+                                icon = R.drawable.ic_cc_rotation_lock,
+                                label = "Rotation lock",
+                                size = unit,
+                                background = if (state.rotationLocked) Color.White else null,
+                                tint = if (state.rotationLocked) IosRed else Color.White,
+                            ) {
+                                QuickSettings.setRotationLocked(context, !state.rotationLocked)
+                                refresh()
+                            }
+                            CircleButton(
+                                icon = R.drawable.ic_cc_airplane,
+                                label = "Aeroplane mode",
+                                size = unit,
+                                background = if (state.airplane) IosOrange else null,
+                            ) { QuickSettings.openAirplane(context) }
+                        }
+                    }
                     VerticalSlider(
-                        value = state.volume.toFloat() / state.volumeMax.toFloat(),
+                        value = state.volume.toFloat() / state.volumeMax.coerceAtLeast(1).toFloat(),
                         onValueChange = { value ->
                             val volume = Math.round(value * state.volumeMax).coerceIn(0, state.volumeMax)
                             QuickSettings.setVolume(context, volume)
                             state = state.copy(volume = volume)
                         },
                         icon = R.drawable.ic_cc_volume,
-                        iconTint = IosBlue,
+                        iconTint = SliderIcon,
                         label = "Volume",
-                        width = cell,
-                        height = block,
+                        width = unit,
+                        height = tall,
                     )
                 }
 
-                Spacer(Modifier.height(gap))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CircleButton(
-                        icon = R.drawable.ic_cc_battery_saver,
-                        label = "Battery saver",
-                        size = cell,
-                        background = if (state.batterySaver) IosYellow else null,
-                        tint = if (state.batterySaver) Ink else Color.White,
-                    ) { QuickSettings.openBatterySaver(context) }
-                    CircleButton(
-                        icon = R.drawable.ic_cc_focus,
-                        label = "Focus",
-                        size = cell,
-                        background = if (state.silent) Color.White else null,
-                        tint = if (state.silent) IosPurple else Color.White,
-                    ) {
-                        QuickSettings.setSilent(context, !state.silent)
-                        refresh()
-                    }
-                    CircleButton(R.drawable.ic_cc_calculator, "Calculator", size = cell) {
-                        if (QuickSettings.openCalculator(context)) onDismiss()
-                        else toast(context, "No calculator app found")
-                    }
-                    CircleButton(R.drawable.ic_cc_camera, "Camera", size = cell) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                        onDismiss()
-                    }
-                }
-
-                Spacer(Modifier.height(gap))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CircleButton(
-                        icon = R.drawable.ic_cc_record,
-                        label = "Screen recording",
-                        size = cell,
-                        background = IosGreen.copy(alpha = 0.22f),
-                    ) {
-                        // There is no public API to start the system recorder; its
-                        // tile lives in the system Quick Settings.
-                        if (DepthCaptureService.openQuickSettings()) onDismiss()
-                        else needsAccessibility(context, "the screen recorder")
-                    }
-                    CircleButton(
-                        icon = R.drawable.ic_cc_silent,
-                        label = "Silent mode",
-                        size = cell,
-                        background = if (state.ringerMuted) Color.White else null,
-                        tint = if (state.ringerMuted) IosRed else Color.White,
-                    ) {
-                        QuickSettings.setRingerMuted(context, !state.ringerMuted)
-                        refresh()
-                    }
-                }
-
                 if (!canWrite) {
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         text = "Allow \u201cModify system settings\u201d so brightness and rotation lock work everywhere \u203A",
                         color = Color.White.copy(alpha = 0.6f),
@@ -336,113 +373,302 @@ fun ControlCenter(onDismiss: () -> Unit) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Blocks                                                              */
+/* Status and blocks                                                   */
 /* ------------------------------------------------------------------ */
 
-@Composable
-private fun ConnectivityBlock(size: Dp, state: QuickSettings.State, context: Context) {
-    val inner = size * 0.08f
-    val button = (size - inner * 3) / 2
-    Column(
-        Modifier
-            .size(size)
-            .liquidGlass(RoundedCornerShape(size * 0.24f), fill = 0.07f, border = 0.42f, elevation = 8.dp)
-            .padding(inner),
-        verticalArrangement = Arrangement.spacedBy(inner),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(inner)) {
-            CircleButton(
-                icon = R.drawable.ic_cc_airplane,
-                label = "Aeroplane mode",
-                size = button,
-                background = if (state.airplane) IosOrange else Color.White.copy(alpha = 0.10f),
-                flat = true,
-            ) { QuickSettings.openAirplane(context) }
-            CircleButton(
-                icon = R.drawable.ic_cc_cellular,
-                label = "Mobile data",
-                size = button,
-                background = if (state.mobileData) IosGreen else Color.White.copy(alpha = 0.10f),
-                flat = true,
-            ) { QuickSettings.openMobileData(context) }
+/** What the status row and pills show beyond the plain switches. */
+private data class NetInfo(
+    val carrier: String = "",
+    val signal: Int = -1,
+    val hasSim: Boolean = false,
+    val wifiName: String? = null,
+    val vpn: Boolean = false,
+    val btName: String? = null,
+    val battery: Int = 0,
+    val charging: Boolean = false,
+)
+
+@Suppress("DEPRECATION")
+private fun readNet(context: Context): NetInfo {
+    val telephony = runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }.getOrNull()
+    val carrier = runCatching { telephony?.networkOperatorName.orEmpty() }.getOrDefault("")
+    val hasSim = runCatching { telephony?.simState == TelephonyManager.SIM_STATE_READY }.getOrDefault(false)
+    val signal = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) telephony?.signalStrength?.level ?: -1 else -1
+    }.getOrDefault(-1)
+    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val vpn = runCatching {
+        connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(false)
+    // The network name needs location access on Android 8.1+; without it Android
+    // reports "<unknown ssid>" and the pill just says Connected.
+    val wifiName = runCatching {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        wifi?.connectionInfo?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" && it != "0x" }
+    }.getOrNull()
+    val battery = runCatching {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+    return NetInfo(
+        carrier = carrier,
+        signal = signal,
+        hasSim = hasSim,
+        wifiName = wifiName,
+        vpn = vpn,
+        btName = runCatching { LockData.connectedDeviceName(context) }.getOrNull(),
+        battery = if (level >= 0 && scale > 0) level * 100 / scale else 0,
+        charging = plugged != 0,
+    )
+}
+
+private fun openVpnSettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(inner)) {
-            CircleButton(
-                icon = R.drawable.ic_cc_wifi,
-                label = "Wi-Fi",
-                size = button,
-                background = if (state.wifi) IosBlue else Color.White.copy(alpha = 0.10f),
-                flat = true,
-            ) { QuickSettings.openInternet(context) }
-            CircleButton(
-                icon = R.drawable.ic_cc_bluetooth,
-                label = "Bluetooth",
-                size = button,
-                background = if (state.bluetooth) IosBlue else Color.White.copy(alpha = 0.10f),
-                flat = true,
-            ) { QuickSettings.openBluetooth(context) }
+    }
+}
+
+/** Signal, carrier, Wi-Fi, VPN, rotation lock and battery, like the iOS status row. */
+@Composable
+private fun StatusRow(net: NetInfo, state: QuickSettings.State) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (net.hasSim) {
+            SignalBars(net.signal)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = net.carrier.ifBlank { if (state.airplane) "Aeroplane Mode" else "No Service" },
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (state.wifi) {
+            Spacer(Modifier.width(6.dp))
+            Icon(painterResource(R.drawable.ic_cc_wifi), "Wi-Fi", tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+        if (net.vpn) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "VPN",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .border(1.dp, Color.White, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 3.dp, vertical = 0.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.rotationLocked) {
+            Icon(painterResource(R.drawable.ic_cc_rotation_lock), "Rotation locked", tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text("${net.battery}%", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(5.dp))
+        BatteryGlyph(net.battery, net.charging)
+    }
+}
+
+@Composable
+private fun SignalBars(level: Int) {
+    Canvas(Modifier.size(width = 18.dp, height = 12.dp)) {
+        val bars = 4
+        val gapPx = size.width * 0.08f
+        val barWidth = (size.width - gapPx * (bars - 1)) / bars
+        for (i in 0 until bars) {
+            val h = size.height * (0.4f + 0.2f * i)
+            drawRoundRect(
+                color = if (i < level.coerceAtLeast(0) || level >= 4) Color.White else Color.White.copy(alpha = 0.3f),
+                topLeft = Offset(i * (barWidth + gapPx), size.height - h),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(barWidth * 0.3f),
+            )
         }
     }
 }
 
 @Composable
-private fun NowPlayingBlock(size: Dp, music: IslandContent.Music?) {
+private fun BatteryGlyph(percent: Int, charging: Boolean) {
+    Canvas(Modifier.size(width = 26.dp, height = 12.dp)) {
+        val body = Size(size.width * 0.9f, size.height)
+        val stroke = size.height * 0.09f
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            size = body,
+            cornerRadius = CornerRadius(size.height * 0.3f),
+            style = Stroke(stroke),
+        )
+        val inset = stroke * 1.8f
+        val fillWidth = (body.width - inset * 2) * (percent.coerceIn(0, 100) / 100f)
+        drawRoundRect(
+            color = when {
+                charging -> IosGreen
+                percent <= 20 -> IosRed
+                else -> Color.White
+            },
+            topLeft = Offset(inset, inset),
+            size = Size(fillWidth, body.height - inset * 2),
+            cornerRadius = CornerRadius(size.height * 0.18f),
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            topLeft = Offset(body.width + size.width * 0.02f, size.height * 0.32f),
+            size = Size(size.width * 0.06f, size.height * 0.36f),
+            cornerRadius = CornerRadius(size.width * 0.03f),
+        )
+    }
+}
+
+/** Wide glass now-playing card: artwork, title, AirPlay, controls and a scrub bar with times. */
+@Composable
+private fun MediaCard(music: IslandContent.Music?, modifier: Modifier, onOutput: () -> Unit) {
     val enabled = music != null
     Column(
-        Modifier
-            .size(size)
-            .liquidGlass(RoundedCornerShape(size * 0.24f), fill = 0.07f, border = 0.42f, elevation = 8.dp)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+        modifier
+            .liquidGlass(RoundedCornerShape(32.dp), fill = 0.07f, border = 0.42f, elevation = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Box(
-            Modifier
-                .size(size * 0.30f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.12f)),
-        ) {
-            music?.artwork?.let { art ->
-                Image(
-                    bitmap = art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Artwork(music?.artwork, 46.dp, 10.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = music?.title ?: "Not Playing",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = music?.artist?.takeIf { it.isNotBlank() } ?: "Music",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .clickable(role = Role.Button, onClickLabel = "Audio output", onClick = onOutput),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_cc_airplay), "Audio output", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.weight(1f))
-        Text(
-            text = music?.title ?: "Not Playing",
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (music != null && music.artist.isNotBlank()) {
-            Text(
-                text = music.artist,
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(38.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.35f)
-            PlainIcon(R.drawable.ic_cc_previous, "Previous", tint, 26.dp, enabled) { MediaActions.previous() }
+            PlainIcon(R.drawable.ic_cc_previous, "Previous", tint, 28.dp, enabled) { MediaActions.previous() }
             PlainIcon(
                 if (music?.playing == true) R.drawable.ic_cc_pause else R.drawable.ic_cc_play,
                 if (music?.playing == true) "Pause" else "Play",
                 tint,
-                30.dp,
+                34.dp,
                 enabled,
             ) { MediaActions.toggle() }
-            PlainIcon(R.drawable.ic_cc_next, "Next", tint, 26.dp, enabled) { MediaActions.next() }
+            PlainIcon(R.drawable.ic_cc_next, "Next", tint, 28.dp, enabled) { MediaActions.next() }
+        }
+        Spacer(Modifier.weight(1f))
+        if (music != null && music.durationMs > 0) {
+            val position = rememberLivePosition(music)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(clockText(position), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    ScrubBar(position, music.durationMs, Color.White) { MediaActions.seekTo(it) }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("-" + clockText(music.durationMs - position), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+            }
+        } else {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
+            )
+        }
+    }
+}
+
+private fun clockText(ms: Long): String {
+    val seconds = (ms / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
+/**
+ * iOS 26 pill: round icon, title and subtitle. Glass when off; white with a
+ * coloured icon circle when on.
+ */
+@Composable
+private fun CcPill(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String?,
+    on: Boolean,
+    width: Dp,
+    height: Dp,
+    onColor: Color = IosBlue,
+    onIcon: Color = Color.White,
+    @DrawableRes trailing: Int? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(height / 2)
+    val surface = if (on) {
+        Modifier.shadow(6.dp, shape, clip = false).clip(shape).background(Color.White)
+    } else {
+        Modifier.liquidGlass(shape, fill = 0.07f, border = 0.42f, elevation = 6.dp)
+    }
+    val text = if (on) Ink else Color.White
+    Row(
+        Modifier
+            .size(width, height)
+            .then(surface)
+            .clickable(role = Role.Button, onClickLabel = title, onClick = onClick)
+            .padding(start = height * 0.14f, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val circle = height * 0.68f
+        Box(
+            Modifier
+                .size(circle)
+                .clip(CircleShape)
+                .background(if (on) onColor else Color.White.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), null, tint = if (on) onIcon else Color.White, modifier = Modifier.size(circle * 0.52f))
+        }
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, color = text.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trailing != null) {
+            Icon(painterResource(trailing), null, tint = text.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
         }
     }
 }

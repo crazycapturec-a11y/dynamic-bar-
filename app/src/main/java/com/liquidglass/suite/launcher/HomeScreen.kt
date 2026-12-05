@@ -5,6 +5,36 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import com.liquidglass.suite.R
+import com.liquidglass.suite.weather.WeatherRepo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,6 +112,7 @@ private enum class HomePanel { None, Notification, Control }
 @Composable
 fun HomeScreen(onOpenSettings: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         AppRepository.load(context)
@@ -92,6 +123,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val apps by AppRepository.apps.collectAsState()
     val folders by LayoutStore.folders.collectAsState()
     val dockKeys by LayoutStore.dock.collectAsState()
+    val order by LayoutStore.order.collectAsState()
+    val widgets by LayoutStore.widgets.collectAsState()
     val style by HomePrefs.iconStyle.collectAsState()
 
     var searching by remember { mutableStateOf(false) }
@@ -99,6 +132,10 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var openFolder by remember { mutableStateOf<Folder?>(null) }
     var defaultHome by remember { mutableStateOf(isDefaultHome(context)) }
+    // iOS jiggle mode: long-press the home screen, then drag, add (+) or remove (–).
+    var editing by remember { mutableStateOf(false) }
+    var gallery by remember { mutableStateOf(false) }
+    var resizing by remember { mutableStateOf<HomeWidget?>(null) }
 
     val byKey = remember(apps) { apps.associateBy { it.key } }
 
@@ -108,19 +145,31 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         (pinned + filler).take(4)
     }
 
-    val pages = remember(apps, folders) { buildPages(apps, folders) }
-    val pagerState = rememberPagerState(pageCount = { pages.size + 1 })
+    val items = remember(order, apps, folders, widgets) { HomeGrid.items(order, apps, folders, widgets) }
+    val tokens = remember(items) { items.map { HomeGrid.token(it) } }
+    val spots = remember(items) { HomeGrid.pack(items.map { HomeGrid.span(it) }) }
+    val pageCount = HomeGrid.pageCount(spots)
+    val pagerState = rememberPagerState(pageCount = { pageCount + 1 })
+
+    val kinds = remember(widgets) { widgets.map { it.kind }.toSet() }
+    val widgetData = rememberHomeWidgetData(kinds)
+    val clear = style == IconStyle.Clear
+
+    val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     LaunchedEffect(Unit) {
         defaultHome = isDefaultHome(context)
     }
+
+    BackHandler(enabled = editing) { editing = false }
 
     Box(
         Modifier
             .fillMaxSize()
             // Pull down for a panel. The right corner is Control Centre, the rest
             // of the screen is Notification Centre, the way iOS splits it.
-            .pointerInput(Unit) {
+            .pointerInput(editing) {
+                if (editing) return@pointerInput
                 var pulled = 0f
                 var fromRight = false
                 detectVerticalDragGestures(
@@ -166,25 +215,53 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         ) {
             // Android's own status bar is shown (transparent) above the home screen.
             Spacer(Modifier.statusBarsPadding())
-            TopBar(
-                defaultHome = defaultHome,
-                onSettings = onOpenSettings,
-                onSetDefault = { defaultHome = openHomeSettings(context) },
-            )
+            if (editing) {
+                EditBar(onAdd = { gallery = true }, onDone = { editing = false })
+            } else {
+                TopBar(
+                    defaultHome = defaultHome,
+                    onSettings = onOpenSettings,
+                    onSetDefault = { defaultHome = openHomeSettings(context) },
+                )
+            }
 
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f),
                 key = { it },
             ) { page ->
-                if (page < pages.size) {
-                    AppPage(
-                        items = pages[page],
+                if (page < pageCount) {
+                    GridPage(
+                        page = page,
+                        items = items,
+                        tokens = tokens,
+                        spots = spots,
                         byKey = byKey,
                         style = style,
+                        widgetData = widgetData,
+                        editing = editing,
+                        onEdit = { editing = it },
                         onLaunch = { AppRepository.launch(context, it) },
-                        onLongPress = { menuApp = it },
+                        onAppMenu = { menuApp = it },
                         onFolder = { openFolder = it },
+                        onWidget = { widget ->
+                            if (editing) {
+                                resizing = widget
+                            } else {
+                                openWidget(
+                                    context = context,
+                                    widget = widget,
+                                    data = widgetData,
+                                    ask = { askPermissions.launch(it) },
+                                    refreshWeather = { scope.launch { WeatherRepo.refresh(context, force = true) } },
+                                )
+                            }
+                        },
+                        onRemoveWidget = { LayoutStore.removeWidget(it.id) },
+                        onRemoveFolder = { LayoutStore.deleteFolder(it.id) },
+                        onDrop = { token, row, col ->
+                            LayoutStore.setOrder(HomeGrid.dropTarget(tokens, spots, token, page, row, col))
+                        },
                     )
                 } else {
                     AppLibrary(
@@ -196,7 +273,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 }
             }
 
-            PageDots(page = pagerState.currentPage, count = pages.size + 1)
+            PageDots(page = pagerState.currentPage, count = pageCount + 1)
             Spacer(Modifier.height(10.dp))
             SearchPill { searching = true }
             Spacer(Modifier.height(10.dp))
@@ -226,6 +303,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 folders = folders,
                 pinned = menu.key in dockKeys,
                 onDismiss = { menuApp = null },
+                onEdit = { editing = true; menuApp = null },
                 onOpen = { AppRepository.launch(context, menu); menuApp = null },
                 onInfo = { openAppInfo(context, menu); menuApp = null },
                 onPin = {
@@ -239,6 +317,36 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 onAddToFolder = { folder ->
                     LayoutStore.addToFolder(menu.key, folder.id)
                     menuApp = null
+                },
+            )
+        }
+
+        if (gallery) {
+            WidgetGallery(
+                data = widgetData,
+                clear = clear,
+                onDismiss = { gallery = false },
+                onAdd = { kind, size ->
+                    val page = pagerState.currentPage.coerceAtMost(pageCount - 1)
+                    val index = spots.indexOfFirst { it.page == page }.takeIf { it >= 0 } ?: tokens.size
+                    LayoutStore.addWidget(kind, size, tokens, index)
+                    gallery = false
+                },
+            )
+        }
+
+        val sizing = resizing
+        if (sizing != null) {
+            WidgetSizeSheet(
+                kind = sizing.kind,
+                initial = sizing.size,
+                data = widgetData,
+                clear = clear,
+                confirm = "Done",
+                onDismiss = { resizing = null },
+                onConfirm = { size ->
+                    LayoutStore.resizeWidget(sizing.id, size)
+                    resizing = null
                 },
             )
         }
@@ -278,53 +386,245 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
 /* Pages                                                               */
 /* ------------------------------------------------------------------ */
 
-private fun buildPages(apps: List<AppEntry>, folders: List<Folder>): List<List<HomeItem>> {
-    val grouped = folders.flatMap { it.keys }.toSet()
-    val items = buildList<HomeItem> {
-        folders.forEach { add(HomeItem.FolderItem(it)) }
-        apps.filter { it.key !in grouped }.forEach { add(HomeItem.AppItem(it)) }
-    }
-    if (items.isEmpty()) return listOf(emptyList())
-    return items.chunked(24)
-}
-
+/**
+ * One home page: a 4 × 6 grid where apps take one cell and widgets 2 × 2,
+ * 4 × 2 or 4 × 4. In jiggle mode every item wiggles and can be dragged to a
+ * new cell; widgets and folders get a remove badge.
+ */
 @Composable
-private fun AppPage(
+private fun GridPage(
+    page: Int,
     items: List<HomeItem>,
+    tokens: List<String>,
+    spots: List<GridSpot>,
     byKey: Map<String, AppEntry>,
     style: IconStyle,
+    widgetData: HomeWidgetData,
+    editing: Boolean,
+    onEdit: (Boolean) -> Unit,
     onLaunch: (AppEntry) -> Unit,
-    onLongPress: (AppEntry) -> Unit,
+    onAppMenu: (AppEntry) -> Unit,
     onFolder: (Folder) -> Unit,
+    onWidget: (HomeWidget) -> Unit,
+    onRemoveWidget: (HomeWidget) -> Unit,
+    onRemoveFolder: (Folder) -> Unit,
+    onDrop: (token: String, row: Int, col: Int) -> Unit,
 ) {
-    Column(
+    val density = LocalDensity.current
+    val onPage = remember(spots, page) { spots.indices.filter { spots[it].page == page } }
+
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.SpaceEvenly,
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        for (row in 0 until 6) {
-            Row(
-                Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (col in 0 until 4) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        when (val item = items.getOrNull(row * 4 + col)) {
-                            is HomeItem.AppItem -> AppCell(item.app, style, onLaunch, onLongPress)
-                            is HomeItem.FolderItem -> FolderCell(
-                                folder = item.folder,
-                                members = item.folder.keys.mapNotNull { byKey[it] },
-                                style = style,
-                                onClick = { onFolder(item.folder) },
-                            )
-                            null -> Unit
+        val cellW = maxWidth / HomeGrid.COLS
+        val cellH = maxHeight / HomeGrid.ROWS
+        val cellWpx = with(density) { cellW.toPx() }
+        val cellHpx = with(density) { cellH.toPx() }
+
+        // Empty space: long-press starts jiggle mode, a tap ends it.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(editing, onPage, cellWpx, cellHpx) {
+                    fun onItem(offset: Offset): Boolean {
+                        val row = (offset.y / cellHpx).toInt()
+                        val col = (offset.x / cellWpx).toInt()
+                        return onPage.any { spots[it].contains(row, col) }
+                    }
+                    detectTapGestures(
+                        onTap = { offset -> if (editing && !onItem(offset)) onEdit(false) },
+                        onLongPress = { offset -> if (!editing && !onItem(offset)) onEdit(true) },
+                    )
+                }
+        )
+
+        onPage.forEachIndexed { order, index ->
+            val token = tokens[index]
+            val spot = spots[index]
+            key(token) {
+                GridItem(
+                    spot = spot,
+                    cellW = cellW,
+                    cellH = cellH,
+                    cellWpx = cellWpx,
+                    cellHpx = cellHpx,
+                    editing = editing,
+                    seed = order,
+                    removable = items[index] !is HomeItem.AppItem,
+                    onRemove = {
+                        when (val item = items[index]) {
+                            is HomeItem.WidgetItem -> onRemoveWidget(item.widget)
+                            is HomeItem.FolderItem -> onRemoveFolder(item.folder)
+                            is HomeItem.AppItem -> Unit
                         }
+                    },
+                    onDrop = { row, col -> onDrop(token, row, col) },
+                ) {
+                    when (val item = items[index]) {
+                        is HomeItem.AppItem -> AppCell(item.app, style, onLaunch, onAppMenu, editing)
+                        is HomeItem.FolderItem -> FolderCell(
+                            folder = item.folder,
+                            members = item.folder.keys.mapNotNull { byKey[it] },
+                            style = style,
+                            editing = editing,
+                            onClick = { onFolder(item.folder) },
+                            onLongPress = { onEdit(true) },
+                        )
+                        is HomeItem.WidgetItem -> WidgetCell(
+                            widget = item.widget,
+                            data = widgetData,
+                            clear = style == IconStyle.Clear,
+                            onClick = { onWidget(item.widget) },
+                            onLongPress = { if (!editing) onEdit(true) },
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GridItem(
+    spot: GridSpot,
+    cellW: Dp,
+    cellH: Dp,
+    cellWpx: Float,
+    cellHpx: Float,
+    editing: Boolean,
+    seed: Int,
+    removable: Boolean,
+    onRemove: () -> Unit,
+    onDrop: (row: Int, col: Int) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val target = Offset(spot.col * cellWpx, spot.row * cellHpx)
+    val base = remember { Animatable(target, Offset.VectorConverter) }
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    var dragging by remember { mutableStateOf(false) }
+    val currentSpot by rememberUpdatedState(spot)
+    val currentDrop by rememberUpdatedState(onDrop)
+
+    LaunchedEffect(target) {
+        if (!dragging) base.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 500f))
+    }
+
+    val wiggle = if (editing && !dragging) rememberWiggle(seed, if (spot.cols > 1) 0.7f else 1.8f) else 0f
+    val lift by animateFloatAsState(if (dragging) 1.08f else 1f, label = "lift")
+
+    Box(
+        Modifier
+            .offset { IntOffset((base.value.x + drag.x).roundToInt(), (base.value.y + drag.y).roundToInt()) }
+            .size(cellW * spot.cols, cellH * spot.rows)
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer {
+                rotationZ = wiggle
+                scaleX = lift
+                scaleY = lift
+            }
+            .pointerInput(editing, cellWpx, cellHpx) {
+                if (!editing) return@pointerInput
+                detectDragGestures(
+                    onDragStart = { dragging = true },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        drag += amount
+                    },
+                    onDragEnd = {
+                        val s = currentSpot
+                        val x = base.value.x + drag.x
+                        val y = base.value.y + drag.y
+                        val col = ((x + cellWpx / 2f) / cellWpx).toInt().coerceIn(0, HomeGrid.COLS - s.cols)
+                        val row = ((y + cellHpx / 2f) / cellHpx).toInt().coerceIn(0, HomeGrid.ROWS - s.rows)
+                        val landed = base.value + drag
+                        drag = Offset.Zero
+                        dragging = false
+                        currentDrop(row, col)
+                        scope.launch {
+                            base.snapTo(landed)
+                            // Let the new order land, then settle into the item's (new) cell.
+                            delay(48L)
+                            val now = currentSpot
+                            base.animateTo(Offset(now.col * cellWpx, now.row * cellHpx), spring(dampingRatio = 0.8f, stiffness = 500f))
+                        }
+                    },
+                    onDragCancel = {
+                        val landed = base.value + drag
+                        scope.launch {
+                            base.snapTo(landed)
+                            base.animateTo(Offset(currentSpot.col * cellWpx, currentSpot.row * cellHpx))
+                        }
+                        drag = Offset.Zero
+                        dragging = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+        if (editing && removable) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 2.dp, top = 2.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF5A5A60).copy(alpha = 0.92f))
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+/** The iOS jiggle: a quick rotation back and forth, slightly out of step per item. */
+@Composable
+private fun rememberWiggle(seed: Int, degrees: Float): Float {
+    val transition = rememberInfiniteTransition(label = "jiggle")
+    val angle by transition.animateFloat(
+        initialValue = if (seed % 2 == 0) -degrees else degrees,
+        targetValue = if (seed % 2 == 0) degrees else -degrees,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 120 + (seed % 3) * 18, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "jiggleAngle",
+    )
+    return angle
+}
+
+@Composable
+private fun WidgetCell(
+    widget: HomeWidget,
+    data: HomeWidgetData,
+    clear: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 10.dp)
+            .padding(top = 6.dp, bottom = 2.dp)
+            .pointerInput(widget.id) {
+                detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        HomeWidgetView(widget, data, clear, Modifier.weight(1f))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = widgetLabel(widget.kind),
+            color = Color.White,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -334,10 +634,12 @@ private fun AppCell(
     style: IconStyle,
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
+    editing: Boolean = false,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.pointerInput(app.key) {
+        modifier = Modifier.pointerInput(app.key, editing) {
+            if (editing) return@pointerInput
             detectTapGestures(
                 onTap = { onLaunch(app) },
                 onLongPress = { onLongPress(app) },
@@ -365,11 +667,16 @@ private fun FolderCell(
     folder: Folder,
     members: List<AppEntry>,
     style: IconStyle,
+    editing: Boolean,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.pointerInput(folder.id) { detectTapGestures(onTap = { onClick() }) },
+        modifier = Modifier.pointerInput(folder.id, editing) {
+            if (editing) return@pointerInput
+            detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+        },
     ) {
         FolderIcon(folder, members, 58.dp, style)
         Spacer(Modifier.height(5.dp))
@@ -383,6 +690,40 @@ private fun FolderCell(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(70.dp),
+        )
+    }
+}
+
+/** Jiggle-mode bar: + opens the widget gallery, Done leaves jiggle mode. */
+@Composable
+private fun EditBar(onAdd: () -> Unit, onDone: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .clickable(onClick = onAdd),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_cc_add), "Add widget", tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "Done",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .clickable(onClick = onDone)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
         )
     }
 }
@@ -695,6 +1036,7 @@ private fun AppMenu(
     folders: List<Folder>,
     pinned: Boolean,
     onDismiss: () -> Unit,
+    onEdit: () -> Unit,
     onOpen: () -> Unit,
     onInfo: () -> Unit,
     onPin: () -> Unit,
@@ -719,6 +1061,7 @@ private fun AppMenu(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            MenuRow("Edit Home Screen") { onEdit() }
             MenuRow("Open") { onOpen() }
             MenuRow(if (pinned) "Remove from dock" else "Add to dock") { onPin() }
             MenuRow("New folder with this app") { onNewFolder() }

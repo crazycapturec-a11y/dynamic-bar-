@@ -804,6 +804,14 @@ private fun LauncherPage() {
     SegmentedCard(styles.map { it.name }, styles.indexOf(iconStyle).coerceAtLeast(0)) {
         HomePrefs.setIconStyle(styles[it])
     }
+    Footnote("Clear turns icons and widgets into see-through glass with white glyphs, like iOS 26.")
+
+    SectionHeader("Widgets")
+    Footnote(
+        "Long-press an empty spot on the home screen (or choose Edit Home Screen on an app) to jiggle. " +
+            "Tap + to add Weather, Music, Batteries, Clock, Calendar or Up Next in small, medium or large, " +
+            "drag to move, tap a widget to resize it and \u2013 to remove it."
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

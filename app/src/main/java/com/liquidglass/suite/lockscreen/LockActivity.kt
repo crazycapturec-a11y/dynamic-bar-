@@ -77,7 +77,7 @@ class LockActivity : ComponentActivity() {
     private fun watchUnlock() {
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == Intent.ACTION_USER_PRESENT) finish()
+                if (intent?.action == Intent.ACTION_USER_PRESENT && !keepOnUnlock) finish()
             }
         }
         val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
@@ -95,10 +95,15 @@ class LockActivity : ComponentActivity() {
         unlockWatcher?.let { runCatching { unregisterReceiver(it) } }
         unlockWatcher = null
         LockTrigger.showing = false
+        keepOnUnlock = false
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_PREVIEW = "preview"
+
+        /** Set while the clock Customise panel unlocks the phone, so unlocking does not close it. */
+        @Volatile
+        var keepOnUnlock = false
     }
 }

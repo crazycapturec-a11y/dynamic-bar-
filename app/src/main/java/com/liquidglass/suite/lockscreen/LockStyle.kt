@@ -90,6 +90,8 @@ object LockStyle {
     private val dropPrefs = List(4) { FloatPref("drop_$it", 1f) }
     private val materialPref = StringPref("material", ClockMaterial.Glass.name)
     private val colorPref = IntPref("color", 0)
+    /** Custom colour from the hue slider of the Customise sheet; below 0 = use a preset dot. */
+    private val huePref = FloatPref("hue", -1f)
     private val weatherInDatePref = BooleanPref("weather_in_date", false)
     private val widgetsPref = StringPref("widgets", LockWidget.Battery.name)
     private val offsetsPref = StringPref("offsets", "{}")
@@ -97,7 +99,7 @@ object LockStyle {
     private val fahrenheitPref = BooleanPref("fahrenheit", false)
 
     private val all = listOf(
-        customClockPref.asPref(), fontPref, weightPref, sizePref, shapePref, materialPref, colorPref,
+        customClockPref.asPref(), fontPref, weightPref, sizePref, shapePref, materialPref, colorPref, huePref,
         weatherInDatePref.asPref(), widgetsPref, offsetsPref, worldZonePref, fahrenheitPref.asPref(),
     ) + dropPrefs
 
@@ -109,6 +111,7 @@ object LockStyle {
     val drops: List<StateFlow<Float>> = dropPrefs.map { it.state }
     val materialName: StateFlow<String> = materialPref.state
     val colorIndex: StateFlow<Int> = colorPref.state
+    val hue: StateFlow<Float> = huePref.state
     val weatherInDate: StateFlow<Boolean> = weatherInDatePref.state
     val widgetsRaw: StateFlow<String> = widgetsPref.state
     val offsetsRaw: StateFlow<String> = offsetsPref.state
@@ -146,7 +149,12 @@ object LockStyle {
     fun setWeight(value: Float) = weightPref.set(prefs, value.coerceIn(0f, 1f))
     fun setSize(value: Float) = sizePref.set(prefs, value.coerceIn(0f, 1f))
     fun setMaterial(value: ClockMaterial) = materialPref.set(prefs, value.name)
-    fun setColor(index: Int) = colorPref.set(prefs, index.coerceIn(0, Colors.lastIndex))
+    fun setColor(index: Int) {
+        colorPref.set(prefs, index.coerceIn(0, Colors.lastIndex))
+        huePref.set(prefs, -1f)
+    }
+
+    fun setHue(value: Float) = huePref.set(prefs, value.coerceIn(0f, 360f))
     fun setWeatherInDate(value: Boolean) = weatherInDatePref.set(prefs, value)
     fun setWorldZone(value: String) = worldZonePref.set(prefs, value)
     fun setFahrenheit(value: Boolean) = fahrenheitPref.set(prefs, value)
