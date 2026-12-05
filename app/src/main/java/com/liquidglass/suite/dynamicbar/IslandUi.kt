@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,6 +92,10 @@ private val RestingHeight = 38.dp
 private val WideHeight = 44.dp
 private val CameraGap = 34.dp
 private val BubbleGap = 7.dp
+private val PrivacyDotRoom = 14.dp
+private val PrivacyDotSize = 6.dp
+internal val PrivacyCamera = Color(0xFF30D158)
+internal val PrivacyMic = Color(0xFFFF9F0A)
 
 /** Room around the island inside the overlay window for the shadow, shake and spring overshoot. */
 private val EdgeRoom = 10.dp
@@ -158,6 +163,8 @@ fun DynamicIsland(
     aiGlow: Boolean = false,
     /** Rainbow ring that runs round the island to the beat while music plays. */
     beatRing: Boolean = false,
+    /** iOS privacy indicator: green while the camera is in use, orange for the microphone. */
+    privacyDot: Color? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -214,7 +221,18 @@ fun DynamicIsland(
     }
     // iOS 27 Siri: the resting island swells into a wider lens while it listens.
     val siriSwell = aiGlow && (presentation == Presentation.Resting || presentation == Presentation.Compact)
-    val targetWidth = ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale).coerceAtMost(maxWidth)
+    // Privacy dot: the idle island grows a little to hold it; with an activity it sits beside it.
+    val dotInside = privacyDot != null &&
+        (presentation == Presentation.Resting || presentation == Presentation.Lock)
+    val dotOutside = privacyDot != null && presentation == Presentation.Compact && secondary == null
+    val targetWidth = ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
+        if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
+    val heldDot = remember { mutableStateOf(PrivacyCamera) }
+    SideEffect { if (privacyDot != null) heldDot.value = privacyDot }
+    // Keeps its colour while fading out.
+    val lastDot = privacyDot ?: heldDot.value
+    val dotInAlpha by animateFloatAsState(if (dotInside) 1f else 0f, tween(260), label = "dotIn")
+    val dotOutAlpha by animateFloatAsState(if (dotOutside) 1f else 0f, tween(260), label = "dotOut")
     val targetHeight = when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
@@ -309,7 +327,11 @@ fun DynamicIsland(
     )
     val bubble = bubbleContent
     val bubbleOn = split > 0.001f && bubble != null
-    val reserve = if (bubbleOn || showBubble) BubbleGap + RestingHeight else 0.dp
+    val reserve = when {
+        bubbleOn || showBubble -> BubbleGap + RestingHeight
+        dotOutside || dotOutAlpha > 0.01f -> PrivacyDotRoom + 6.dp
+        else -> 0.dp
+    }
 
     fun setExpanded(value: Boolean) {
         if (value == expanded) return
@@ -353,6 +375,16 @@ fun DynamicIsland(
                     },
                 contentAlignment = Alignment.Center,
             ) { BubbleContent(bubble) }
+        }
+
+        if (dotOutAlpha > 0.01f) {
+            Box(
+                Modifier
+                    .offset(x = boxWidth / 2 + PrivacyDotRoom / 2 + 2.dp, y = boxHeight / 2 - PrivacyDotSize / 2)
+                    .size(PrivacyDotSize)
+                    .graphicsLayer { alpha = dotOutAlpha }
+                    .background(lastDot, CircleShape),
+            )
         }
 
         val cornerPx = with(density) { corner.toPx() }
@@ -405,6 +437,13 @@ fun DynamicIsland(
                             0.3f to Color.Transparent,
                         )
                     )
+                    if (dotInAlpha > 0.01f) {
+                        drawCircle(
+                            color = lastDot.copy(alpha = dotInAlpha),
+                            radius = PrivacyDotSize.toPx() / 2f,
+                            center = Offset(size.width - RestingHeight.toPx() / 2f, size.height / 2f),
+                        )
+                    }
                 }
                 .beatRim({ ringLevel }, beatClock, { bpm }, { cornerPx }),
             contentAlignment = Alignment.Center,
@@ -1166,13 +1205,17 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
         if (action != null) {
             Spacer(Modifier.height(9.dp))
             Pill(
-                if (action == StatusAction.TurnOffTorch) "Turn off" else "Dismiss"
+                when (action) {
+                    StatusAction.TurnOffTorch -> "Turn off"
+                    StatusAction.CopyCode -> "Copy"
+                    else -> "Dismiss"
+                }
             ) {
                 onAction(
-                    if (action == StatusAction.TurnOffTorch) {
-                        IslandAction.ToggleTorch
-                    } else {
-                        IslandAction.DismissStatus
+                    when (action) {
+                        StatusAction.TurnOffTorch -> IslandAction.ToggleTorch
+                        StatusAction.CopyCode -> IslandAction.CopyCode
+                        else -> IslandAction.DismissStatus
                     }
                 )
             }
@@ -1187,6 +1230,8 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
     StatusKind.Headset -> GlyphKind.Headset
     StatusKind.Vpn -> GlyphKind.Shield
     StatusKind.TimerDone -> GlyphKind.Clock
+    StatusKind.Code -> GlyphKind.Key
+    StatusKind.Focus -> GlyphKind.Moon
 }
 
 /* ------------------------------------------------------------------ */

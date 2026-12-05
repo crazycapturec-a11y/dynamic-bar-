@@ -22,8 +22,14 @@ import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.ArtworkColor
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
+import com.liquidglass.suite.dynamicbar.EdgeLighting
+import com.liquidglass.suite.dynamicbar.SecurityCodes
 import com.liquidglass.suite.lockscreen.LockPrivacy
 import com.liquidglass.suite.notify.HeldNotice
+import com.liquidglass.suite.notify.HistoryItem
+import com.liquidglass.suite.notify.NoticeHistory
+import com.liquidglass.suite.notify.ReadAloud
+import com.liquidglass.suite.notify.SmartPrefs
 import com.liquidglass.suite.notify.NoticeFacts
 import com.liquidglass.suite.notify.NoticeRules
 import com.liquidglass.suite.notify.NotifyPrefs
@@ -187,7 +193,33 @@ class NotificationRelay : NotificationListenerService() {
             publish()
             return
         }
+        val appName = appLabel(posted.packageName)
+        // Notification History: everything that carries words, kept on this phone only.
+        val groupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        if (!facts.ongoing && !facts.foregroundService && !groupSummary &&
+            (facts.title.isNotBlank() || facts.body.isNotBlank())
+        ) {
+            NoticeHistory.record(
+                HistoryItem(posted.key, posted.packageName, appName, facts.title, facts.body, posted.postTime)
+            )
+        }
         if (!verdict.popsUp) return
+        // Muted for an hour / for today: stays in the shade, nothing pops up.
+        if (SmartPrefs.isMuted(posted.packageName)) return
+        // An update of one already shown (progress, edits) does not light up again;
+        // a new message in the same conversation does. Nothing during Do Not Disturb.
+        val alertRanking = rankingFor(posted.key)
+        val firstTime = !previewed.containsKey(posted.key) ||
+            (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) == 0
+        val audible = (alertRanking?.importance ?: NotificationManager.IMPORTANCE_DEFAULT) >=
+            NotificationManager.IMPORTANCE_DEFAULT && (alertRanking?.matchesInterruptionFilter() ?: true)
+        if (firstTime && audible) {
+            EdgeLighting.flash(this, notification.color.takeIf { it != 0 } ?: DEFAULT_EDGE)
+            if (!isLocked()) ReadAloud.announce(this, appName, facts.title, facts.body)
+        }
+        // A security code takes the island instead of the regular notice.
+        val codeShown = firstTime && !isLocked() && SecurityCodes.onNotice(this, appName, facts.title, facts.body)
+        if (codeShown) previewed[posted.key] = Unit
         // The home screen is showing its own iOS banner for this one.
         if (com.liquidglass.suite.launcher.HomeBannerState.showing) return
         val wantBanner = NotifyPrefs.bannersEverywhere.value &&
@@ -220,7 +252,7 @@ class NotificationRelay : NotificationListenerService() {
             com.liquidglass.suite.launcher.BannerQueue.post(notice)
             return
         }
-        if (!IslandPrefs.notices.value) return
+        if (!IslandPrefs.notices.value || codeShown) return
 
         IslandController.showNotice(
             IslandContent.Notice(
@@ -495,6 +527,7 @@ class NotificationRelay : NotificationListenerService() {
 
     companion object {
         private const val NOTICE_SHOW_MS = 6_000L
+        private const val DEFAULT_EDGE = 0xFF0A84FF.toInt()
         private const val REFRESH_DEBOUNCE_MS = 150L
 
         @Volatile

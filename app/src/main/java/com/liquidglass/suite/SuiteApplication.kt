@@ -25,6 +25,8 @@ class SuiteApplication : Application() {
         LockPrefs.init(this)
         StandByPrefs.init(this)
         NotifyPrefs.init(this)
+        com.liquidglass.suite.notify.SmartPrefs.init(this)
+        com.liquidglass.suite.notify.NoticeHistory.load(this)
         GlassPrefs.init(this)
         ControlCenterPrefs.init(this)
         LockStyle.init(this)

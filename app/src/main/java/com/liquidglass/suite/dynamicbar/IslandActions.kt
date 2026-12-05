@@ -24,6 +24,7 @@ enum class IslandAction {
     ToggleTorch,
     DismissStatus,
     PlaySuggested,
+    CopyCode,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -41,6 +42,13 @@ object IslandActions {
             IslandAction.ToggleTorch -> QuickSettings.toggleTorch(context)
             IslandAction.DismissStatus -> dismissStatus()
             IslandAction.OpenSource -> openSource(context)
+            IslandAction.CopyCode -> {
+                val status = IslandController.content.value as? IslandContent.Status
+                if (status?.kind == StatusKind.Code) {
+                    SecurityCodes.copy(context, status.title)
+                    IslandController.clearStatus(StatusKind.Code)
+                }
+            }
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
                 IslandController.clearStatus(StatusKind.Headset)

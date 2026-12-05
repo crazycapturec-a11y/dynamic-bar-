@@ -1,5 +1,8 @@
 package com.liquidglass.suite.lockscreen
 
+import androidx.compose.runtime.collectAsState
+import com.liquidglass.suite.notify.SmartPrefs
+import com.liquidglass.suite.notify.Numerals
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.LinearGradient
@@ -65,6 +68,9 @@ fun LockClock(
     val typeface = remember(look.font, look.weight) { ClockFonts.get(context, look.font.fontFor(look.weight)) }
     var relative by remember { mutableStateOf<Offset?>(null) }
     val drag by rememberUpdatedState(onDigitDrag)
+    // Tamil, Sinhala, Devanagari or Arabic digits (Settings → Smart Features).
+    val numerals by SmartPrefs.numerals.collectAsState()
+    val shown = remember(time, numerals) { Numerals.convert(time, numerals) }
 
     val dragModifier = if (onDigitDrag != null) {
         Modifier.pointerInput(Unit) {
@@ -110,7 +116,7 @@ fun LockClock(
             }
         }
         drawIntoCanvas { canvas ->
-            painter.draw(canvas.nativeCanvas, time, look, typeface, size.width, size.height, density, picture)
+            painter.draw(canvas.nativeCanvas, shown, look, typeface, size.width, size.height, density, picture)
         }
     }
 }

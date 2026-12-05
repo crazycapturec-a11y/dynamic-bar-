@@ -34,6 +34,8 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
     is IslandContent.Status -> when (content.kind) {
         StatusKind.TimerDone -> IslandAlert("status:TimerDone", AlertStyle.Card, TIMER_DONE_ALERT_MS, shake = true)
         StatusKind.LowBattery -> IslandAlert("status:LowBattery", AlertStyle.Wide, WIDE_ALERT_MS, shake = true)
+        // A security code opens as a card with its Copy button.
+        StatusKind.Code -> IslandAlert("status:Code:${content.title}", AlertStyle.Card, CODE_ALERT_MS)
         // Buds / speaker connected: the island opens with the last song and a Play button.
         StatusKind.Headset -> if (content.action == StatusAction.PlayMusic) {
             IslandAlert("status:suggest:${content.title}", AlertStyle.Card, SUGGEST_ALERT_MS)
@@ -58,6 +60,7 @@ internal fun leadingPercent(text: String): Int? =
     Regex("""^\s*(\d{1,3})\s*%""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
 
 internal const val NOTICE_ALERT_MS = 3_800L
+internal const val CODE_ALERT_MS = 8_000L
 internal const val WIDE_ALERT_MS = 3_000L
 internal const val TIMER_DONE_ALERT_MS = 12_000L
 internal const val SUGGEST_ALERT_MS = 7_000L

@@ -2,6 +2,10 @@ package com.liquidglass.suite.lockscreen
 
 import android.app.RemoteInput
 import android.content.Context
+import java.util.TimeZone
+import com.liquidglass.suite.notify.SmartPrefs
+import com.liquidglass.suite.notify.MuteRules
+import android.widget.Toast
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -253,6 +257,45 @@ fun NoticeDetail(
                 }
             }
         }
+
+        // iOS: "Mute for 1 Hour" / "Mute for Today" from the long-press menu.
+        if (reply == null) {
+            val context = LocalContext.current
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MuteButton("Mute 1 Hour", style, Modifier.weight(1f)) {
+                    SmartPrefs.mute(notice.packageName, MuteRules.HOUR_MS)
+                    Toast.makeText(context, "${notice.app} muted for an hour", Toast.LENGTH_SHORT).show()
+                    onDone()
+                }
+                MuteButton("Mute Today", style, Modifier.weight(1f)) {
+                    val now = System.currentTimeMillis()
+                    SmartPrefs.mute(notice.packageName, MuteRules.untilMidnight(now, TimeZone.getDefault().getOffset(now).toLong()))
+                    Toast.makeText(context, "${notice.app} muted until tomorrow", Toast.LENGTH_SHORT).show()
+                    onDone()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MuteButton(label: String, style: CardStyle, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(style.text.copy(alpha = 0.07f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "\uD83D\uDD15 $label",
+            color = style.text.copy(alpha = 0.85f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 

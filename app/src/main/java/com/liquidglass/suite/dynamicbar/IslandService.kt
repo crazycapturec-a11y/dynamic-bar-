@@ -163,11 +163,13 @@ class IslandService : Service() {
                     IslandPrefs.vpnPill,
                     IslandPrefs.headsetPill,
                     IslandPrefs.playSuggestion,
+                    com.liquidglass.suite.notify.SmartPrefs.focusPill,
+                    com.liquidglass.suite.notify.SmartPrefs.privacyDots,
                 )
             ) { v ->
                 val pills = v[0]
                 // Re-run on any change (the list itself), on when anything is wanted.
-                v.toList() to ((pills && (v[1] || v[2] || v[3] || v[4])) || v[5])
+                v.toList() to ((pills && (v[1] || v[2] || v[3] || v[4] || v[6])) || v[5] || v[7])
             }.collect { (_, on) ->
                 StatusPills.stop(this@IslandService)
                 if (on) StatusPills.start(this@IslandService)
@@ -563,6 +565,8 @@ private fun IslandOverlay() {
     val aiActive by IslandController.aiActive.collectAsState()
     val aiGlowOn by IslandPrefs.aiGlow.collectAsState()
     val beatRingOn by IslandPrefs.beatRing.collectAsState()
+    val cameraOn by IslandController.cameraInUse.collectAsState()
+    val micOn by IslandController.micInUse.collectAsState()
     // Hidden for a split second while the helper screenshots the bare wallpaper.
     val captureHidden by IslandController.captureHidden.collectAsState()
     if (captureHidden) return
@@ -577,6 +581,11 @@ private fun IslandOverlay() {
                 secondary = secondary,
                 aiGlow = aiActive && aiGlowOn,
                 beatRing = beatRingOn,
+                privacyDot = when {
+                    cameraOn -> PrivacyCamera
+                    micOn -> PrivacyMic
+                    else -> null
+                },
                 onAction = { action -> IslandActions.handle(context, action) },
                 onSeek = { position -> MediaActions.seekTo(position) },
             )

@@ -99,6 +99,8 @@ internal enum class GlyphKind {
     Shield,
     Headset,
     Battery,
+    Key,
+    Moon,
 }
 
 @Composable
@@ -269,6 +271,31 @@ internal fun Glyph(kind: GlyphKind, color: Color, size: Dp, modifier: Modifier =
                     size = Size(w * 0.08f, bodyHeight * 0.40f),
                     cornerRadius = CornerRadius(w * 0.02f, w * 0.02f),
                 )
+            }
+
+            GlyphKind.Key -> {
+                // A code box with three dots: "security code".
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.08f, h * 0.26f),
+                    size = Size(w * 0.84f, h * 0.48f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = Stroke(w * 0.09f),
+                )
+                for (i in 0..2) {
+                    drawCircle(color, radius = w * 0.065f, center = Offset(w * (0.30f + i * 0.20f), h * 0.50f))
+                }
+            }
+
+            GlyphKind.Moon -> {
+                // Crescent: a full disc with an offset disc cut away.
+                val moon = Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(w * 0.12f, h * 0.12f, w * 0.88f, h * 0.88f))
+                }
+                val cut = Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(w * 0.36f, h * 0.02f, w * 1.02f, h * 0.68f))
+                }
+                drawPath(Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, moon, cut), color)
             }
 
             GlyphKind.Clock -> {

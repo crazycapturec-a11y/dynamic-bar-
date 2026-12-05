@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.app.NotificationManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -19,6 +20,7 @@ import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.StatusAction
 import com.liquidglass.suite.dynamicbar.StatusKind
+import com.liquidglass.suite.notify.SmartPrefs
 
 /**
  * The small iOS-style pills that slide out when something changes: ringer
@@ -34,6 +36,8 @@ object StatusPills {
         if (pills && IslandPrefs.vpnPill.value) VpnPill.start(context)
         // The headphone watcher also drives the Play suggestion.
         if ((pills && IslandPrefs.headsetPill.value) || IslandPrefs.playSuggestion.value) HeadsetPill.start(context)
+        if (pills && SmartPrefs.focusPill.value) FocusPill.start(context)
+        if (SmartPrefs.privacyDots.value) PrivacyWatch.start(context)
     }
 
     fun stop(context: Context) {
@@ -41,6 +45,65 @@ object StatusPills {
         TorchPill.stop(context)
         VpnPill.stop(context)
         HeadsetPill.stop(context)
+        FocusPill.stop(context)
+        PrivacyWatch.stop(context)
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Focus: Do Not Disturb on / off                                      */
+/* ------------------------------------------------------------------ */
+
+private object FocusPill {
+
+    private const val SHOW_MS = 3_500L
+    private var receiver: BroadcastReceiver? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    fun start(context: Context) {
+        if (receiver != null) return
+        val app = context.applicationContext
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                show(manager.currentInterruptionFilter)
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                app,
+                r,
+                IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onSuccess { receiver = r }
+    }
+
+    fun stop(context: Context) {
+        receiver?.let { runCatching { context.applicationContext.unregisterReceiver(it) } }
+        receiver = null
+        handler.removeCallbacksAndMessages(null)
+        IslandController.clearStatus(StatusKind.Focus)
+    }
+
+    private fun show(filter: Int) {
+        val on = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        IslandController.showStatus(
+            IslandContent.Status(
+                kind = StatusKind.Focus,
+                title = if (on) "Do Not Disturb" else "Focus Off",
+                detail = when (filter) {
+                    NotificationManager.INTERRUPTION_FILTER_NONE -> "Total silence"
+                    NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms only"
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority only"
+                    else -> "Notifications are back on"
+                },
+                accent = if (on) Color(0xFF5E5CE6) else Color(0xFF8E8E93),
+            )
+        )
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Focus) }, SHOW_MS)
     }
 }
 
