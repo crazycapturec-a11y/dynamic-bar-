@@ -86,6 +86,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -190,12 +195,42 @@ fun ControlCenter(onDismiss: () -> Unit) {
     val behind by animateFloatAsState(if (playerOpen) 1f else 0f, spring(0.9f, 420f), label = "behind")
     val blurs = remember { WindowBlur.supported(context) } || FrostedBackdrop.image != null
 
+    // Swiping up always closes, even when the controls fill the screen and
+    // scroll: once the list is at its end, the rest of the swipe closes it.
+    val density = LocalDensity.current
+    val dismissNow by rememberUpdatedState(onDismiss)
+    val closeOnOverscroll = remember(density) {
+        val threshold = with(density) { 90.dp.toPx() }
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    pulled -= available.y
+                    if (pulled > threshold) {
+                        pulled = 0f
+                        dismissNow()
+                    }
+                } else if (consumed.y != 0f || available.y > 0f) {
+                    pulled = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                pulled = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
             // The home screen behind is blurred on Android 12+ (see HomeScreen);
             // older versions cannot blur, so they get a darker tint instead.
             .background(Color.Black.copy(alpha = if (blurs) 0.34f else 0.74f))
+            .nestedScroll(closeOnOverscroll)
             .pointerInput(Unit) {
                 var pulled = 0f
                 detectVerticalDragGestures(
@@ -433,7 +468,18 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             .padding(vertical = 6.dp),
                     )
                 }
+                // Room above the close bar.
+                Spacer(Modifier.height(CloseBarHeight + 8.dp))
             }
+        }
+
+        // Always-there way out: a bar at the bottom. Tap it or swipe it up.
+        if (!playerOpen) {
+            CloseBar(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                onClose = { if (editing) editing = false else onDismiss() },
+                label = if (editing) "Done" else "Close",
+            )
         }
 
         // Tap the player: it grows into the big iOS now-playing card.
@@ -462,6 +508,46 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 onClose = { playerOpen = false },
             )
         }
+    }
+}
+
+private val CloseBarHeight = 56.dp
+
+/** Bottom bar: the grabber line; tap or swipe up to close (Done while editing). */
+@Composable
+private fun CloseBar(modifier: Modifier, label: String, onClose: () -> Unit) {
+    val close by rememberUpdatedState(onClose)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .height(CloseBarHeight)
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onVerticalDrag = { change, delta ->
+                        change.consume()
+                        pulled -= delta
+                    },
+                    onDragEnd = { if (pulled > 24.dp.toPx()) close() },
+                )
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = label,
+                onClick = { close() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .width(42.dp)
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.6f)),
+        )
     }
 }
 
