@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Everything the island can show. Each source publishes its own slot and the
@@ -37,7 +38,11 @@ sealed interface IslandContent {
         val canAnswer: Boolean = false,
     ) : IslandContent
 
-    data class Charging(val percent: Int, val fast: Boolean) : IslandContent
+    data class Charging(
+        val percent: Int,
+        val fast: Boolean,
+        val full: Boolean = false,
+    ) : IslandContent
 
     data class Timer(val endsAtMs: Long, val totalMs: Long) : IslandContent
 
@@ -48,7 +53,28 @@ sealed interface IslandContent {
         val icon: ImageBitmap? = null,
         val packageName: String? = null,
     ) : IslandContent
+
+    /** A short status pill: ringer mode, torch, VPN, headphones, low battery. */
+    data class Status(
+        val kind: StatusKind,
+        val title: String,
+        val detail: String,
+        val accent: Color,
+        val action: StatusAction? = null,
+    ) : IslandContent
 }
+
+/** Lower priority number wins when two status pills are live at the same time. */
+enum class StatusKind(val priority: Int) {
+    LowBattery(0),
+    Torch(1),
+    Ringer(2),
+    Headset(3),
+    Vpn(4),
+}
+
+/** The optional button on an expanded status pill. */
+enum class StatusAction { TurnOffTorch, Dismiss }
 
 object IslandController {
 
@@ -59,15 +85,22 @@ object IslandController {
     private val charging = MutableStateFlow<IslandContent.Charging?>(null)
     private val timer = MutableStateFlow<IslandContent.Timer?>(null)
     private val notice = MutableStateFlow<IslandContent.Notice?>(null)
+    private val statuses = MutableStateFlow<Map<StatusKind, IslandContent.Status>>(emptyMap())
+
+    /** Status pills beat notifications, and the most important pill wins. */
+    private val alert = combine(notice, statuses) { n, s ->
+        s.values.minByOrNull { it.kind.priority } ?: n ?: IslandContent.Idle
+    }
 
     val content: StateFlow<IslandContent> =
-        combine(media, call, charging, timer, notice) { m, c, ch, t, n ->
+        combine(media, call, charging, timer, alert) { m, c, ch, t, a ->
             when {
+                // A ringing or running call always wins.
                 c != null -> c
                 m != null && m.playing -> m
                 ch != null -> ch
+                a != IslandContent.Idle -> a
                 t != null -> t
-                n != null -> n
                 m != null -> m
                 else -> IslandContent.Idle
             }
@@ -81,8 +114,8 @@ object IslandController {
         call.value = value
     }
 
-    fun showCharging(percent: Int, fast: Boolean) {
-        charging.value = IslandContent.Charging(percent, fast)
+    fun showCharging(percent: Int, fast: Boolean, full: Boolean = false) {
+        charging.value = IslandContent.Charging(percent, fast, full)
     }
 
     fun clearCharging() {
@@ -95,6 +128,14 @@ object IslandController {
 
     fun clearNotice() {
         notice.value = null
+    }
+
+    fun showStatus(status: IslandContent.Status) {
+        statuses.update { it + (status.kind to status) }
+    }
+
+    fun clearStatus(kind: StatusKind) {
+        if (statuses.value.containsKey(kind)) statuses.update { it - kind }
     }
 
     fun startTimer(minutes: Int) {
