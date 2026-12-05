@@ -326,7 +326,56 @@ object LayoutStore {
             HomeGrid.DefaultWidgets
         }
         _hidden.value = LayoutCodec.decodeDock(store.getString("hidden", null)).toSet()
+        if (store.contains("today")) _today.value = HomeGrid.decodeWidgets(store.getString("today", null))
+        _freshNeeded.value = store.getInt("layout_version", 0) < HomeDefaults.LAYOUT_VERSION
         if (!store.contains("widgets")) save()
+    }
+
+    /* ---------------- Fresh iOS layout ---------------- */
+
+    private val _freshNeeded = MutableStateFlow(false)
+
+    /** True until the iOS default layout (see [HomeDefaults]) has been applied once. */
+    val freshNeeded: StateFlow<Boolean> = _freshNeeded.asStateFlow()
+
+    /** Settings → Launcher → Reset Home Screen. */
+    fun requestFresh(context: Context) {
+        init(context)
+        prefs?.edit()?.putInt("layout_version", 0)?.apply()
+        _freshNeeded.value = true
+    }
+
+    /** Replaces dock, pages, widgets and folders with the iPhone's defaults. */
+    fun applyFresh(fresh: HomeDefaults.Fresh) {
+        _dock.value = LayoutOps.setDock(fresh.dock)
+        _order.value = fresh.order
+        _widgets.value = fresh.widgets
+        _folders.value = emptyList()
+        _hidden.value = emptySet()
+        _today.value = DefaultToday
+        save()
+        prefs?.edit()
+            ?.putInt("layout_version", HomeDefaults.LAYOUT_VERSION)
+            ?.putBoolean("dock_seeded", true)
+            ?.apply()
+        _freshNeeded.value = false
+    }
+
+    /* ---------------- Today View widgets ---------------- */
+
+    private val _today = MutableStateFlow(DefaultToday)
+
+    /** The widget column left of the first page (iOS Today View). */
+    val today: StateFlow<List<HomeWidget>> = _today.asStateFlow()
+
+    fun addTodayWidget(kind: WidgetKind, size: WidgetSize) {
+        _today.value = listOf(HomeWidget("t" + System.currentTimeMillis(), kind, size)) + _today.value
+        save()
+    }
+
+    fun removeTodayWidget(id: String) {
+        _today.value = _today.value.filterNot { it.id == id }
+        save()
     }
 
     /** Fills the dock with iPhone-like defaults once, on the very first launch. */
@@ -357,6 +406,7 @@ object LayoutStore {
             .putString("order", LayoutCodec.encodeDock(_order.value))
             .putString("widgets", HomeGrid.encodeWidgets(_widgets.value))
             .putString("hidden", LayoutCodec.encodeDock(_hidden.value.toList()))
+            .putString("today", HomeGrid.encodeWidgets(_today.value))
             .apply()
     }
 
@@ -417,6 +467,15 @@ object LayoutStore {
     }
 }
 
+/** Today View on first run: weather, up next, batteries, music, like an iPhone's. */
+internal val DefaultToday = listOf(
+    HomeWidget("t-weather", WidgetKind.Weather, WidgetSize.Medium),
+    HomeWidget("t-upnext", WidgetKind.UpNext, WidgetSize.Small),
+    HomeWidget("t-clock", WidgetKind.Clock, WidgetSize.Small),
+    HomeWidget("t-batteries", WidgetKind.Batteries, WidgetSize.Medium),
+    HomeWidget("t-music", WidgetKind.Music, WidgetSize.Medium),
+)
+
 /** Icon style choice for the home screen. */
 object HomePrefs {
 
@@ -424,8 +483,8 @@ object HomePrefs {
 
     private var prefs: android.content.SharedPreferences? = null
 
-    // iOS draws plain app icons by default; Glass / Clear / Tinted are choices in Customise.
-    private val _iconStyle = MutableStateFlow(IconStyle.Original)
+    // iOS 26 Liquid Glass: clear icons by default; Original / Glass / Tinted are choices in Customise.
+    private val _iconStyle = MutableStateFlow(IconStyle.Clear)
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
     fun init(context: Context) {
@@ -433,8 +492,8 @@ object HomePrefs {
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
         _iconStyle.value = runCatching {
-            IconStyle.valueOf(store.getString("icon_style", IconStyle.Original.name)!!)
-        }.getOrDefault(IconStyle.Original)
+            IconStyle.valueOf(store.getString("icon_style", IconStyle.Clear.name)!!)
+        }.getOrDefault(IconStyle.Clear)
         loadExtras(store)
     }
 

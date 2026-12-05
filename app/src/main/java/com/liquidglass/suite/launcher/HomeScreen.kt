@@ -32,15 +32,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import com.liquidglass.suite.R
 import com.liquidglass.suite.weather.WeatherRepo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,8 +89,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -168,9 +167,15 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
 
     val byKey = remember(apps) { apps.associateBy { it.key } }
 
-    // A fresh install gets an iPhone-like dock: Phone, Messages, browser, camera.
-    LaunchedEffect(apps.isNotEmpty()) {
-        if (apps.isNotEmpty()) LayoutStore.seedDock(AppRepository.defaultDock(context, apps))
+    // The iPhone's own first Home Screen (see HomeDefaults): applied once on
+    // this version, and again from Settings → Launcher → Reset Home Screen.
+    val freshNeeded by LayoutStore.freshNeeded.collectAsState()
+    LaunchedEffect(apps.isNotEmpty(), freshNeeded) {
+        if (apps.isEmpty() || !freshNeeded) return@LaunchedEffect
+        val fresh = withContext(Dispatchers.Default) { HomeDefaults.build(context, apps) }
+        LayoutStore.applyFresh(fresh)
+        // iOS 26 Liquid Glass: clear icons.
+        HomePrefs.setIconStyle(IconStyle.Clear)
     }
     val dockApps = remember(dockKeys, apps) { dockKeys.mapNotNull { byKey[it] }.take(4) }
 
@@ -183,9 +188,13 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val tokens = remember(items) { items.map { HomeGrid.token(it) } }
     val spots = remember(items) { HomeGrid.pack(items.map { HomeGrid.span(it) }) }
     val pageCount = HomeGrid.pageCount(spots)
-    val pagerState = rememberPagerState(pageCount = { pageCount + 1 })
+    // Pages: Today View, the Home Screen pages, App Library (like iOS).
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { pageCount + 2 })
+    val todayWidgets by LayoutStore.today.collectAsState()
+    var todayEditing by remember { mutableStateOf(false) }
+    var galleryForToday by remember { mutableStateOf(false) }
 
-    val kinds = remember(widgets) { widgets.map { it.kind }.toSet() }
+    val kinds = remember(widgets, todayWidgets) { (widgets + todayWidgets).map { it.kind }.toSet() }
     val widgetData = rememberHomeWidgetData(kinds)
     val clear = style == IconStyle.Clear
 
@@ -261,6 +270,11 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val homePresses by HomeSignals.homePresses.collectAsState()
     LaunchedEffect(homePresses) {
         if (homePresses == 0) return@LaunchedEffect
+        val nothingOpen = panel == HomePanel.None && !editing && !todayEditing && menuApp == null &&
+            !searching && openFolder == null
+        // iOS: Home on an empty home screen goes back to the first page.
+        if (nothingOpen && pagerState.currentPage != 1) pagerState.animateScrollToPage(1)
+        todayEditing = false
         panel = HomePanel.None
         editing = false
         menuApp = null
@@ -269,6 +283,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     }
 
     BackHandler(enabled = editing) { editing = false }
+    BackHandler(enabled = todayEditing) { todayEditing = false }
     BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }
     BackHandler(enabled = menuApp != null) { menuApp = null }
 
@@ -422,8 +437,32 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     state = pagerState,
                     snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
                 ),
-            ) { page ->
-                if (page < pageCount) {
+            ) { index ->
+                val page = index - 1
+                if (index == 0) {
+                    TodayView(
+                        widgets = todayWidgets,
+                        data = widgetData,
+                        clear = clear,
+                        editing = todayEditing,
+                        onSearch = { openSearch() },
+                        onOpen = { widget ->
+                            openWidget(
+                                context = context,
+                                widget = widget,
+                                data = widgetData,
+                                ask = { askPermissions.launch(it) },
+                                refreshWeather = { scope.launch { WeatherRepo.refresh(context, force = true) } },
+                            )
+                        },
+                        onRemove = { LayoutStore.removeTodayWidget(it.id) },
+                        onAdd = {
+                            galleryForToday = true
+                            gallery = true
+                        },
+                        onEdit = { todayEditing = it },
+                    )
+                } else if (page < pageCount) {
                     GridPage(
                         page = page,
                         items = items,
@@ -459,7 +498,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         },
                     )
                 } else {
-                    AppLibrary(
+                    AppLibraryView(
                         apps = apps,
                         style = style,
                         onLaunch = { AppRepository.launch(context, it) },
@@ -468,10 +507,32 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 }
             }
 
-            PageDots(page = pagerState.currentPage, count = pageCount + 1)
-            Spacer(Modifier.height(10.dp))
-            SearchPill { openSearch() }
-            Spacer(Modifier.height(10.dp))
+            // iOS 26: the Search pill above the dock turns into page dots while
+            // the pages move (and in jiggle mode). Today View and App Library
+            // show neither.
+            val onHomePages = pagerState.currentPage in 1..pageCount
+            val showDots = pagerState.isScrollInProgress || editing
+            val dotsLevel by animateFloatAsState(if (showDots) 1f else 0f, tween(180), label = "dotsLevel")
+            val bottomLevel by animateFloatAsState(if (onHomePages || pagerState.isScrollInProgress) 1f else 0f, tween(200), label = "pillLevel")
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .graphicsLayer { alpha = bottomLevel },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (dotsLevel < 0.99f) {
+                    Box(Modifier.graphicsLayer { alpha = 1f - dotsLevel; scaleX = 1f - 0.2f * dotsLevel }) {
+                        SearchPill { if (onHomePages) openSearch() }
+                    }
+                }
+                if (dotsLevel > 0.01f) {
+                    Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
+                        PageDots(page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1), count = pageCount)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             GlassArea(BlurArea.Dock) {
                 Dock(
                     apps = dockApps,
@@ -557,11 +618,16 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             WidgetGallery(
                 data = widgetData,
                 clear = clear,
-                onDismiss = { gallery = false },
+                onDismiss = { gallery = false; galleryForToday = false },
                 onAdd = { kind, size ->
-                    val page = pagerState.currentPage.coerceAtMost(pageCount - 1)
-                    val index = spots.indexOfFirst { it.page == page }.takeIf { it >= 0 } ?: tokens.size
-                    LayoutStore.addWidget(kind, size, tokens, index)
+                    if (galleryForToday) {
+                        LayoutStore.addTodayWidget(kind, size)
+                    } else {
+                        val page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1)
+                        val index = spots.indexOfFirst { it.page == page }.takeIf { it >= 0 } ?: tokens.size
+                        LayoutStore.addWidget(kind, size, tokens, index)
+                    }
+                    galleryForToday = false
                     gallery = false
                 },
             )
@@ -1115,7 +1181,10 @@ private fun Dock(
 @Composable
 private fun PageDots(page: Int, count: Int) {
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1134,37 +1203,20 @@ private fun PageDots(page: Int, count: Int) {
     }
 }
 
+/** iOS 26 Search pill: a small Liquid Glass capsule above the dock. */
 @Composable
 private fun SearchPill(onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Canvas(Modifier.size(12.dp)) {
-                val stroke = size.minDimension * 0.12f
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.85f),
-                    radius = size.minDimension * 0.32f,
-                    center = Offset(size.width * 0.42f, size.height * 0.42f),
-                    style = Stroke(stroke),
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.85f),
-                    start = Offset(size.width * 0.64f, size.height * 0.64f),
-                    end = Offset(size.width * 0.88f, size.height * 0.88f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-            Spacer(Modifier.width(7.dp))
-            Text("Search", color = Color.White.copy(alpha = 0.9f), fontSize = 12.5.sp)
-        }
+    Row(
+        Modifier
+            .height(32.dp)
+            .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MagnifyingGlass(Color.White.copy(alpha = 0.9f), 13.dp)
+        Spacer(Modifier.width(6.dp))
+        Text("Search", color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1194,61 +1246,6 @@ private fun SetDefaultChip(onClick: () -> Unit) {
 /* ------------------------------------------------------------------ */
 /* App library                                                         */
 /* ------------------------------------------------------------------ */
-
-@Composable
-private fun AppLibrary(
-    apps: List<AppEntry>,
-    style: IconStyle,
-    onLaunch: (AppEntry) -> Unit,
-    onLongPress: (AppEntry) -> Unit,
-) {
-    val sections = remember(apps) {
-        apps.groupBy { it.label.take(1).uppercase() }.toSortedMap()
-    }
-
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        item {
-            Text(
-                text = "App Library",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-                modifier = Modifier.padding(vertical = 10.dp),
-            )
-        }
-        sections.forEach { (letter, group) ->
-            item(key = "header-$letter") {
-                Text(
-                    text = letter,
-                    color = Dim,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                )
-            }
-            group.chunked(4).forEachIndexed { index, rowApps ->
-                item(key = "row-$letter-$index") {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        for (col in 0 until 4) {
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                rowApps.getOrNull(col)?.let { app ->
-                                    AppCell(app, style, onLaunch, onLongPress)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(30.dp)) }
-    }
-}
 
 /* ------------------------------------------------------------------ */
 /* Search                                                              */

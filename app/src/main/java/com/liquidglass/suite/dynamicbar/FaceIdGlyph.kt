@@ -31,6 +31,9 @@ object FaceIdPhases {
     enum class Phase { Scanning, Processing, Done }
 
     private const val SCAN_END = 0.42f
+
+    /** Just before the scan ends: [CameraRing] loops up to here while waiting. */
+    const val SCAN_FRACTION = SCAN_END - 0.001f
     private const val PROCESS_END = 0.66f
 
     fun phase(t: Float): Phase = when {
@@ -146,3 +149,70 @@ private fun DrawScope.drawTick(color: Color, k: Float, path: Path) {
     measure.getSegment(0f, measure.length * k, partial, true)
     drawPath(partial, color, style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
+
+/**
+ * The small unlock: a ring that wraps the camera inside the island. Four arcs
+ * spin round the lens (scanning), close into a ring, and the ring turns green.
+ */
+@Composable
+fun CameraRing(size: Dp, scanning: Boolean, modifier: Modifier = Modifier) {
+    val time = remember { Animatable(0f) }
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            while (true) {
+                time.snapTo(0f)
+                time.animateTo(FaceIdPhases.SCAN_FRACTION, tween(900, easing = LinearEasing))
+            }
+        } else {
+            time.animateTo(1f, tween(((1f - time.value) * FaceIdPhases.TOTAL_MS).toInt().coerceAtLeast(1), easing = LinearEasing))
+        }
+    }
+    Canvas(modifier.size(size)) {
+        val t = time.value
+        val k = FaceIdPhases.local(t)
+        val w = this.size.width
+        val strokeWidth = w * 0.11f
+        val inset = strokeWidth / 2f + w * 0.02f
+        val box = Size(w - inset * 2, w - inset * 2)
+        val origin = Offset(inset, inset)
+        when (FaceIdPhases.phase(t)) {
+            FaceIdPhases.Phase.Scanning -> rotate(k * 300f) {
+                // Four short arcs, breathing like the Face ID corners.
+                val sweep = 34f + 10f * sin(k * Math.PI.toFloat() * 2f)
+                repeat(4) { i ->
+                    drawArc(
+                        Color.White.copy(alpha = 0.9f), i * 90f + 45f - sweep / 2f, sweep, false,
+                        topLeft = origin, size = box, style = Stroke(strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            FaceIdPhases.Phase.Processing -> rotate(300f + k * 120f) {
+                val sweep = 34f + (90f - 34f) * k
+                val color = lerpColor(Color.White, FaceIdGreen, k)
+                repeat(4) { i ->
+                    drawArc(
+                        color, i * 90f + 45f - sweep / 2f, sweep, false,
+                        topLeft = origin, size = box, style = Stroke(strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            FaceIdPhases.Phase.Done -> {
+                // Closed green ring with one soft pulse outwards.
+                drawCircle(FaceIdGreen, radius = box.width / 2f, style = Stroke(strokeWidth))
+                val pulse = (1f - k)
+                drawCircle(
+                    FaceIdGreen.copy(alpha = 0.45f * pulse),
+                    radius = box.width / 2f + w * 0.12f * k,
+                    style = Stroke(strokeWidth * 0.8f),
+                )
+            }
+        }
+    }
+}
+
+private fun lerpColor(a: Color, b: Color, f: Float): Color = Color(
+    red = a.red + (b.red - a.red) * f,
+    green = a.green + (b.green - a.green) * f,
+    blue = a.blue + (b.blue - a.blue) * f,
+    alpha = a.alpha + (b.alpha - a.alpha) * f,
+)
