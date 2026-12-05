@@ -197,13 +197,13 @@ object WallpaperDepth {
     }.getOrDefault("$depth")
 
     // Only called after canRead() confirmed the storage permission it needs.
-    @SuppressLint("MissingPermission")
     /** The home (system) wallpaper when Android lets us read it, shrunk; else null. Blocking. */
     fun homeWallpaper(context: Context): Bitmap? {
         if (!canRead(context)) return null
         return wallpaper(context)?.let { downscale(it, CAPTURE_EDGE) }
     }
 
+    @SuppressLint("MissingPermission")
     private fun wallpaper(context: Context): Bitmap? = runCatching {
         val manager = WallpaperManager.getInstance(context)
         val drawable = manager.drawable ?: return@runCatching null
