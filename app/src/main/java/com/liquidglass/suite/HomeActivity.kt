@@ -3,6 +3,7 @@ package com.liquidglass.suite
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
@@ -24,6 +25,15 @@ class HomeActivity : ComponentActivity() {
         // app, so on the home screen we hide it and draw the iOS-style bar
         // ourselves in the same band.
         showOwnStatusBar()
+        // A launcher never closes on back.
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    moveTaskToBack(true)
+                }
+            },
+        )
         setContent {
             LiquidGlassTheme {
                 HomeScreen(
@@ -49,8 +59,4 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
-    override fun onBackPressed() {
-        // A launcher never closes on back.
-        moveTaskToBack(true)
-    }
 }

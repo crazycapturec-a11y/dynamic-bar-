@@ -1,6 +1,7 @@
 package com.liquidglass.suite.lockscreen
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -75,6 +76,8 @@ object WallpaperDepth {
         "${manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)}-$depth"
     }.getOrDefault("$depth")
 
+    // Only called after canRead() confirmed the storage permission it needs.
+    @SuppressLint("MissingPermission")
     private fun wallpaper(context: Context): Bitmap? = runCatching {
         val manager = WallpaperManager.getInstance(context)
         val drawable = manager.drawable ?: return@runCatching null
