@@ -84,6 +84,11 @@ object QuickSettings {
         return torchOn
     }
 
+    /** The torch's real state, pushed here by the camera torch callback. */
+    fun syncTorch(on: Boolean) {
+        torchOn = on
+    }
+
     fun setVolume(context: Context, volume: Int) {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0) }
