@@ -188,15 +188,23 @@ object IslandController {
 
     private var badgeJob: Job? = null
 
-    fun showLocked() {
+    /** [force] = the screen went off; otherwise a running unlock animation wins. */
+    fun showLocked(force: Boolean = false) {
+        if (unlocking && !force) return
         badgeJob?.cancel()
         _lockBadge.value = LockBadge.Locked
     }
 
     fun clearLock() {
+        // Screen-on can arrive after the unlock broadcast: let the unlock finish.
+        if (unlocking) return
         badgeJob?.cancel()
         _lockBadge.value = LockBadge.None
     }
+
+    @Volatile
+    private var unlocking = false
+    private var unlockRun = 0
 
     /**
      * Swiped up on a locked lock screen: the island shows the Face ID scan while
@@ -212,15 +220,34 @@ object IslandController {
         }
     }
 
-    /** Briefly shows the open lock, then goes back to the plain pill. */
+    /**
+     * The phone was just unlocked (fingerprint, face or PIN on Samsung's own
+     * lock screen, or ours): the island plays the Face ID unlock — scan, ring,
+     * tick — then goes back to the plain pill. Runs whatever the badge was
+     * before: a quick fingerprint unlock turns the screen on already unlocked,
+     * so the lock state never got set and the animation used to be skipped.
+     */
     fun showUnlocked() {
         badgeJob?.cancel()
-        if (_lockBadge.value == LockBadge.None) return
-        _lockBadge.value = LockBadge.Unlocked
-        badgeJob = scope.launch {
-            delay(UNLOCKED_BADGE_MS)
+        if (!IslandPrefs.unlockAnimation.value) {
             _lockBadge.value = LockBadge.None
+            return
         }
+        unlocking = true
+        val run = ++unlockRun
+        val job = scope.launch {
+            try {
+                // Let Samsung's keyguard finish fading out first, or the start of
+                // the animation plays underneath it.
+                delay(UNLOCK_DELAY_MS)
+                _lockBadge.value = LockBadge.Unlocked
+                delay(UNLOCKED_BADGE_MS)
+                _lockBadge.value = LockBadge.None
+            } finally {
+                if (run == unlockRun) unlocking = false
+            }
+        }
+        badgeJob = job
     }
 
     private val _aiActive = MutableStateFlow(false)
@@ -329,5 +356,6 @@ object IslandController {
  */
 enum class LockBadge { None, Locked, Scanning, Unlocked }
 
-private const val UNLOCKED_BADGE_MS = 1_700L
+private const val UNLOCKED_BADGE_MS = 1_900L
+private const val UNLOCK_DELAY_MS = 220L
 private const val SCANNING_MAX_MS = 8_000L

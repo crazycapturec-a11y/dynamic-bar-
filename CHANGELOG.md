@@ -3,6 +3,51 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.17
+
+Installs over 1.16. Fixes from your 1.16 feedback, plus one new effect.
+
+**New: rainbow beat ring**
+
+- While music plays, a rainbow sweeps round the island and pulses to the beat: a glow outside the island, a thin rim inside it. Each song gets its own tempo.
+- It works in the small pill and in the big player. It fades out when you pause.
+- Settings → Island → Behavior → Rainbow beat ring.
+
+**Island no longer freezes**
+
+- The waveform, progress bar and time used to stop while music kept playing. This happened when Samsung power saving set Android's animation speed to 0.
+- The island now runs on its own frame clock at normal speed, whatever the system animation setting is.
+- When the screen comes back on, the island re-reads the player.
+
+**Unlock animation now plays**
+
+- The Face ID unlock (scan → ring → tick) now plays in the island every time you unlock. That includes fingerprint on Samsung's own lock screen.
+- Before, a quick fingerprint unlock turned the screen on already unlocked, so the animation was skipped.
+- It waits for Samsung's lock screen to fade out, then plays.
+- Settings → Island → Behavior → Face ID unlock animation.
+
+**Our Control Centre, not Samsung's panel**
+
+- Pull down from the top-right corner of any screen and Liquid Glass Control Centre opens. Pulling from the left still opens Android's notifications.
+- This needs the accessibility helper. Only the helper can sit above the status bar.
+- On the lock screen the corner is left to Samsung.
+- Settings → Control Center → Open from any app (and "Try it now").
+
+**Control Centre fixes**
+
+- The big music player no longer shows the controls through it. The panel fades and sinks behind it, and the player is more solid.
+- **+ now edits controls** instead of opening the app:
+  - the round controls jiggle;
+  - tap one with – to remove it;
+  - pick from Add a Control: Low Power Mode, Personal Hotspot, Location, Dark Mode, Silent Mode, Do Not Disturb (1 hour), Voice Memos, Code Scanner, Screen Recording, Alarm, Torch, Timer, Calculator and Camera.
+- You can also hide Now Playing, or reset the controls. Long-press a control to start editing. Your layout is saved.
+
+**Battery**
+
+- Paused music and closed panels no longer redraw the island 60 times a second. Every animation stops while the screen is off.
+- Lock screen widgets only refresh while they are on screen.
+- Banners over apps disappear when you dismiss their notification elsewhere.
+
 ## 1.16
 
 Installs over 1.15. Fixes from your 1.15 feedback.

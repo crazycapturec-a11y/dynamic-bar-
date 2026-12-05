@@ -454,6 +454,22 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
             onCheckedChange = { IslandPrefs.setMusic(it) },
         )
         RowGap()
+        val beatRing by IslandPrefs.beatRing.collectAsState()
+        ToggleRow(
+            title = "Rainbow beat ring",
+            subtitle = "A rainbow runs round the island and pulses to the beat while music plays.",
+            checked = beatRing,
+            onCheckedChange = { IslandPrefs.setBeatRing(it) },
+        )
+        RowGap()
+        val unlockAnim by IslandPrefs.unlockAnimation.collectAsState()
+        ToggleRow(
+            title = "Face ID unlock animation",
+            subtitle = "Scan, ring and tick in the island every time you unlock \u2014 fingerprint, face or PIN.",
+            checked = unlockAnim,
+            onCheckedChange = { IslandPrefs.setUnlockAnimation(it) },
+        )
+        RowGap()
         ToggleRow(
             title = "Calls",
             subtitle = if (access.phone) "Ringing and active calls, answer from the island." else "Needs the phone permission.",
@@ -806,14 +822,38 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
 @Composable
 private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     val context = LocalContext.current
+    val handle by ControlCenterPrefs.handle.collectAsState()
+    val helperOn = com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)
+    ToggleRow(
+        title = "Open from any app",
+        subtitle = "Pull down from the top-right corner of the screen \u2014 our Control Center opens instead of Samsung\u2019s panel. The left side still opens Android\u2019s notifications.",
+        checked = handle,
+        onCheckedChange = { ControlCenterPrefs.setHandle(it) },
+    )
+    if (handle && !helperOn) {
+        RowGap()
+        SetRow(
+            "Needs the accessibility helper",
+            subtitle = "Only the helper can sit above the status bar to catch the swipe.",
+            action = "Turn on",
+            onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+        )
+    }
+    RowGap()
+    SetRow(
+        "Try it now",
+        action = "Open",
+        onClick = { ControlCenterActivity.open(context) },
+    )
+    RowGap()
     SetRow(
         "Open home screen",
-        subtitle = "Control Center lives on the Liquid Glass home screen.",
+        subtitle = "On the Liquid Glass home screen, pull down on the right for Control Center.",
         action = "Open",
         onClick = { runCatching { context.startActivity(Intent(context, HomeActivity::class.java)) } },
     )
     Footnote(
-        "Swipe down from the top right to open Control Center. From the left or center \u2014 Notification Center."
+        "Tap + at the top of Control Center to add or remove controls \u2014 Low Power, Hotspot, Dark Mode, Do Not Disturb, Voice Memos, Code Scanner and more. Tap a control with \u2013 to remove it."
     )
 
     SectionHeader("Brightness & rotation")

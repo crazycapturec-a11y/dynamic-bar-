@@ -10,6 +10,7 @@ import com.liquidglass.suite.lockscreen.LockStyle
 import com.liquidglass.suite.notify.NotifyPrefs
 import com.liquidglass.suite.notify.SummaryStore
 import com.liquidglass.suite.standby.StandByPrefs
+import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.GlassPrefs
 import com.liquidglass.suite.weather.WeatherRepo
 
@@ -25,6 +26,7 @@ class SuiteApplication : Application() {
         StandByPrefs.init(this)
         NotifyPrefs.init(this)
         GlassPrefs.init(this)
+        ControlCenterPrefs.init(this)
         LockStyle.init(this)
         Clutter.init(this)
         WeatherRepo.init(this)

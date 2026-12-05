@@ -380,29 +380,26 @@ internal fun Artwork(bitmap: ImageBitmap?, size: Dp, radius: Dp) {
 internal fun Bars(color: Color, count: Int, height: Dp, playing: Boolean) {
     // iOS's live waveform: every bar moves to its own rhythm (a mix of two
     // waves at different speeds), heights ease when playback pauses.
-    val transition = rememberInfiniteTransition(label = "bars")
-    val time by transition.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "barsTime",
-    )
     val level by animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 260f),
         label = "barsLevel",
     )
+    // Frame clock: immune to Android's animation scale, idle when paused.
+    val clock = rememberFrameMillis(active = playing || level > 0.001f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         repeat(count) { index ->
-            val wave = BarWave.height(time, index)
-            val factor = 0.24f + 0.76f * wave * level
             Box(
                 Modifier
                     .width(2.5.dp)
                     .height(height)
-                    .graphicsLayer { scaleY = factor }
+                    .graphicsLayer {
+                        val wave = BarWave.height(BeatPulse.loop(clock.value, 4_000), index)
+                        scaleY = 0.24f + 0.76f * wave * level
+                    }
                     .clip(CircleShape)
                     .background(color),
             )

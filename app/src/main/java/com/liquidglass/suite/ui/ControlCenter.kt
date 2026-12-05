@@ -31,6 +31,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,6 +71,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,9 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.liquidglass.suite.MainActivity
 import com.liquidglass.suite.R
-import com.liquidglass.suite.dynamicbar.IslandActions
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.QuickSettings
@@ -173,6 +177,17 @@ fun ControlCenter(onDismiss: () -> Unit) {
 
     var playerOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = playerOpen) { playerOpen = false }
+
+    // iOS edit mode: + makes the controls jiggle, − removes one, the list
+    // below adds more. Saved, so the layout survives restarts.
+    val tilesRaw by ControlCenterPrefs.tilesRaw.collectAsState()
+    val tiles = remember(tilesRaw) { ControlCenterPrefs.tiles() }
+    val showMusic by ControlCenterPrefs.showMusic.collectAsState()
+    var editing by remember { mutableStateOf(false) }
+    BackHandler(enabled = editing && !playerOpen) { editing = false }
+    // The big player covers the panel completely: fade and sink the controls
+    // behind it so nothing shows through the glass.
+    val behind by animateFloatAsState(if (playerOpen) 1f else 0f, spring(0.9f, 420f), label = "behind")
     val blurs = remember { WindowBlur.supported(context) } || FrostedBackdrop.image != null
 
     Box(
@@ -204,8 +219,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
         ) {
             val gap = 14.dp
             val byWidth = (maxWidth - gap * 3) / 4
-            // Seven rows of units: media (2), pills (3), sliders (2), plus the top rows.
-            val byHeight = (maxHeight - 120.dp - gap * 7) / 7
+            // Rows of units: media (2), pills (2), round controls, sliders (2), plus the top rows.
+            val tileRows = (tiles.size + 3) / 4
+            val rows = (if (showMusic) 2 else 0) + 2 + tileRows.coerceAtLeast(1) + 2
+            val byHeight = (maxHeight - 120.dp - gap * rows) / rows
             val unit = minOf(byWidth, byHeight).coerceIn(52.dp, 84.dp)
             val pill = unit * 2 + gap
             val tall = unit * 2 + gap
@@ -214,6 +231,13 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 Modifier
                     .align(Alignment.TopCenter)
                     .width(unit * 4 + gap * 3)
+                    .graphicsLayer {
+                        alpha = 1f - behind
+                        val shrink = 1f - 0.06f * behind
+                        scaleX = shrink
+                        scaleY = shrink
+                    }
+                    .verticalScroll(rememberScrollState())
                     // Taps between buttons should not close the panel.
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -227,15 +251,23 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         .padding(top = 10.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(R.drawable.ic_cc_add, "Settings", size = 34.dp) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                        onDismiss()
-                    }
+                    CircleButton(
+                        icon = if (editing) R.drawable.ic_cc_check else R.drawable.ic_cc_add,
+                        label = if (editing) "Done" else "Edit controls",
+                        size = 34.dp,
+                        background = if (editing) Color.White else null,
+                        tint = if (editing) Ink else Color.White,
+                    ) { editing = !editing }
                     Spacer(Modifier.weight(1f))
+                    if (editing) {
+                        Text(
+                            "Edit Controls",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                    }
                     CircleButton(R.drawable.ic_cc_power, "Power menu", size = 34.dp) {
                         if (!DepthCaptureService.openPowerMenu()) {
                             needsAccessibility(context, "the power menu")
@@ -246,13 +278,14 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 StatusRow(net, state)
                 Spacer(Modifier.height(14.dp))
 
-                MediaCard(
-                    music = music,
-                    modifier = Modifier.fillMaxWidth().height(tall),
-                    onExpand = { playerOpen = true },
-                ) { QuickSettings.openCast(context) }
-
-                Spacer(Modifier.height(gap))
+                if (showMusic) {
+                    MediaCard(
+                        music = music,
+                        modifier = Modifier.fillMaxWidth().height(tall),
+                        onExpand = { if (!editing) playerOpen = true },
+                    ) { QuickSettings.openCast(context) }
+                    Spacer(Modifier.height(gap))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     CcPill(
                         icon = R.drawable.ic_cc_bluetooth,
@@ -299,49 +332,30 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     ) { openVpnSettings(context) }
                 }
                 Spacer(Modifier.height(gap))
-                // iOS: the small round controls.
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CircleButton(
-                        icon = R.drawable.ic_cc_torch,
-                        label = "Torch",
-                        size = unit,
-                        background = if (state.torch) IosYellow else null,
-                        tint = if (state.torch) Ink else Color.White,
-                    ) {
-                        if (QuickSettings.hasTorch(context)) {
-                            QuickSettings.toggleTorch(context)
-                            refresh()
-                        } else {
-                            toast(context, "This phone has no flashlight")
-                        }
-                    }
-                    CircleButton(
-                        icon = R.drawable.ic_cc_timer,
-                        label = "Timer",
-                        size = unit,
-                    ) {
-                        IslandActions.startTimer(context, 5)
-                        toast(context, "5-minute timer started")
-                        onDismiss()
-                    }
-                    CircleButton(
-                        icon = R.drawable.ic_cc_calculator,
-                        label = "Calculator",
-                        size = unit,
-                    ) {
-                        if (QuickSettings.openCalculator(context)) onDismiss()
-                        else toast(context, "No calculator app found")
-                    }
-                    CircleButton(
-                        icon = R.drawable.ic_cc_camera,
-                        label = "Camera",
-                        size = unit,
-                    ) {
-                        if (openCameraApp(context)) onDismiss()
-                        else toast(context, "No camera app found")
-                    }
+                // iOS: the small round controls, chosen by the user.
+                TileGrid(
+                    tiles = tiles,
+                    editing = editing,
+                    unit = unit,
+                    gap = gap,
+                    isOn = { tile -> CcTileActions.isOn(context, tile, state) },
+                    onRemove = { tile -> ControlCenterPrefs.setTiles(CcLayout.remove(tiles, tile)) },
+                    onLongPress = { editing = true },
+                ) { tile ->
+                    val close = CcTileActions.perform(context, tile, state) { toast(context, it) }
+                    refresh()
+                    if (close) onDismiss()
                 }
-
+                if (editing) {
+                    Spacer(Modifier.height(gap))
+                    AddControls(
+                        missing = CcLayout.missing(tiles),
+                        showMusic = showMusic,
+                        onAdd = { tile -> ControlCenterPrefs.setTiles(CcLayout.add(tiles, tile)) },
+                        onMusic = { ControlCenterPrefs.setShowMusic(it) },
+                        onReset = { ControlCenterPrefs.setTiles(CcLayout.DEFAULT) },
+                    )
+                }
                 Spacer(Modifier.height(gap))
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     VerticalSlider(
@@ -406,7 +420,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     )
                 }
 
-                if (!canWrite) {
+                if (!canWrite && !editing) {
                     Spacer(Modifier.height(14.dp))
                     Text(
                         text = "Allow \u201cModify system settings\u201d so brightness and rotation lock work everywhere \u203A",
@@ -925,7 +939,7 @@ private fun ExpandedPlayer(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.25f))
+            .background(Color.Black.copy(alpha = 0.5f))
             .pointerInput(Unit) {
                 var pulled = 0f
                 detectVerticalDragGestures(
@@ -952,7 +966,7 @@ private fun ExpandedPlayer(
                 .clip(shape)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf((music?.accent ?: Color(0xFF3A3A3C)).copy(alpha = 0.30f), Color.Black.copy(alpha = 0.35f))
+                        listOf((music?.accent ?: Color(0xFF3A3A3C)).copy(alpha = 0.42f), Color.Black.copy(alpha = 0.62f))
                     )
                 )
                 .clickable(
@@ -1113,10 +1127,205 @@ private fun HorizontalLevel(value: Float, onValueChange: (Float) -> Unit, modifi
     }
 }
 
-/** Opens the camera app, like the iOS Camera control. */
-private fun openCameraApp(context: Context): Boolean = runCatching {
-    context.startActivity(
-        Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-}.isSuccess
+/* ------------------------------------------------------------------ */
+/* Editable round controls                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The round controls in rows of four. In edit mode they jiggle like iOS and
+ * carry a − badge; a long press anywhere on them starts edit mode.
+ */
+@Composable
+private fun TileGrid(
+    tiles: List<CcTile>,
+    editing: Boolean,
+    unit: Dp,
+    gap: Dp,
+    isOn: (CcTile) -> Boolean,
+    onRemove: (CcTile) -> Unit,
+    onLongPress: () -> Unit,
+    onClick: (CcTile) -> Unit,
+) {
+    if (tiles.isEmpty()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(unit)
+                .clip(RoundedCornerShape(unit / 2))
+                .background(Color.White.copy(alpha = 0.06f))
+                .clickable(onClick = onLongPress),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Tap + to add controls", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+        }
+        return
+    }
+    // Gesture handlers outlive recompositions: always call the latest callbacks.
+    val remove by rememberUpdatedState(onRemove)
+    val click by rememberUpdatedState(onClick)
+    val longPress by rememberUpdatedState(onLongPress)
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        tiles.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                row.forEach { tile ->
+                    key(tile.id) {
+                        val on = isOn(tile)
+                        val wobble = jiggle(editing, tile.ordinal)
+                        Box(
+                            Modifier
+                                .size(unit)
+                                .graphicsLayer { rotationZ = wobble }
+                                .pointerInput(editing) {
+                                    detectTapGestures(
+                                        onLongPress = { if (!editing) longPress() },
+                                        onTap = { if (editing) remove(tile) else click(tile) },
+                                    )
+                                },
+                        ) {
+                            TileFace(tile, on, unit)
+                            if (editing) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .size(22.dp)
+                                        .shadow(3.dp, CircleShape)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF48484A)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_cc_minus),
+                                        contentDescription = "Remove ${tile.label}",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TileFace(tile: CcTile, on: Boolean, size: Dp) {
+    val onColor = when (tile) {
+        CcTile.Torch -> IosYellow
+        CcTile.LowPower -> IosYellow
+        CcTile.Location, CcTile.Hotspot -> IosBlue
+        CcTile.Ringer -> IosRed
+        CcTile.DndHour -> IosPurple
+        else -> Color.White
+    }
+    val base = Modifier.size(size)
+    val styled = if (on) {
+        base.shadow(6.dp, CircleShape, clip = false).clip(CircleShape).background(onColor)
+    } else {
+        base.liquidGlass(CircleShape, fill = 0.07f, border = 0.42f, elevation = 6.dp)
+    }
+    Box(styled, contentAlignment = Alignment.Center) {
+        Icon(
+            painter = painterResource(tile.icon),
+            contentDescription = tile.label,
+            tint = if (on) (if (onColor == Color.White || onColor == IosYellow) Ink else Color.White) else Color.White,
+            modifier = Modifier.size(size * 0.44f),
+        )
+    }
+}
+
+/** A small, slightly different wobble per control, like iOS edit mode. */
+@Composable
+private fun jiggle(active: Boolean, seed: Int): Float {
+    if (!active) return 0f
+    var angle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(seed) {
+        val period = 260f + (seed * 37) % 60
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                val t = (now - start) / 1_000_000f
+                angle = 1.6f * kotlin.math.sin(t / period * 2f * Math.PI.toFloat() + seed)
+            }
+        }
+    }
+    return angle
+}
+
+/** iOS "Add a Control": every control that is not in the panel yet. */
+@Composable
+private fun AddControls(
+    missing: List<CcTile>,
+    showMusic: Boolean,
+    onAdd: (CcTile) -> Unit,
+    onMusic: (Boolean) -> Unit,
+    onReset: () -> Unit,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .liquidGlass(shape, fill = 0.10f, border = 0.36f, elevation = 8.dp)
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            "ADD A CONTROL",
+            color = Color.White.copy(alpha = 0.55f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+        )
+        AddRow(
+            icon = R.drawable.ic_cc_note,
+            label = if (showMusic) "Hide Now Playing" else "Show Now Playing",
+            adding = !showMusic,
+        ) { onMusic(!showMusic) }
+        missing.forEach { tile ->
+            key(tile.id) { AddRow(tile.icon, tile.label, adding = true) { onAdd(tile) } }
+        }
+        Text(
+            "Reset Controls",
+            color = IosBlue,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onReset)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun AddRow(@DrawableRes icon: Int, label: String, adding: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(24.dp).clip(CircleShape).background(if (adding) IosGreen else IosRed),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (adding) R.drawable.ic_cc_add else R.drawable.ic_cc_minus),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
