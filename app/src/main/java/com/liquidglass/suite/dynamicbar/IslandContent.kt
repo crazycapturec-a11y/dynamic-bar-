@@ -1,16 +1,21 @@
 package com.liquidglass.suite.dynamicbar
 
+import android.os.SystemClock
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Everything the island can show. Each source publishes its own slot and the
@@ -25,8 +30,12 @@ sealed interface IslandContent {
         val artist: String,
         val artwork: ImageBitmap? = null,
         val playing: Boolean = true,
+        /** Position reported by the player at [positionUpdatedAt]. */
         val positionMs: Long = 0L,
         val durationMs: Long = 0L,
+        /** [SystemClock.elapsedRealtime] of the last position report; 0 = unknown. */
+        val positionUpdatedAt: Long = 0L,
+        val speed: Float = 1f,
         val accent: Color = Color(0xFF6EE7C7),
         val packageName: String? = null,
     ) : IslandContent
@@ -34,7 +43,8 @@ sealed interface IslandContent {
     data class Call(
         val name: String,
         val incoming: Boolean,
-        val startedAtMs: Long = 0L,
+        /** [SystemClock.elapsedRealtime] when the call went off-hook; 0 while ringing. */
+        val startedAt: Long = 0L,
         val canAnswer: Boolean = false,
     ) : IslandContent
 
@@ -44,7 +54,8 @@ sealed interface IslandContent {
         val full: Boolean = false,
     ) : IslandContent
 
-    data class Timer(val endsAtMs: Long, val totalMs: Long) : IslandContent
+    /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
+    data class Timer(val endsAt: Long, val totalMs: Long) : IslandContent
 
     data class Notice(
         val app: String,
@@ -52,9 +63,11 @@ sealed interface IslandContent {
         val body: String,
         val icon: ImageBitmap? = null,
         val packageName: String? = null,
+        /** StatusBarNotification key, so removing one notification only clears its own preview. */
+        val key: String? = null,
     ) : IslandContent
 
-    /** A short status pill: ringer mode, torch, VPN, headphones, low battery. */
+    /** A short status pill: ringer mode, torch, VPN, headphones, low battery, timer done. */
     data class Status(
         val kind: StatusKind,
         val title: String,
@@ -64,17 +77,54 @@ sealed interface IslandContent {
     ) : IslandContent
 }
 
-/** Lower priority number wins when two status pills are live at the same time. */
-enum class StatusKind(val priority: Int) {
-    LowBattery(0),
-    Torch(1),
-    Ringer(2),
-    Headset(3),
-    Vpn(4),
+/**
+ * Lower priority number wins when two status pills are live at the same time.
+ *
+ * [lingering] pills stay up for as long as their condition lasts (torch on,
+ * battery low). They rank below notifications and the timer so they cannot hide
+ * everything else for minutes; short pills rank above notifications.
+ */
+enum class StatusKind(val priority: Int, val lingering: Boolean) {
+    TimerDone(0, lingering = false),
+    LowBattery(1, lingering = true),
+    Torch(2, lingering = true),
+    Ringer(3, lingering = false),
+    Headset(4, lingering = false),
+    Vpn(5, lingering = false),
 }
 
 /** The optional button on an expanded status pill. */
 enum class StatusAction { TurnOffTorch, Dismiss }
+
+/**
+ * The island's priority order, kept free of Android types so it can be unit
+ * tested:
+ *
+ * call → playing music → charging → short pill → notification → timer →
+ * lingering pill (torch, low battery) → paused music → idle.
+ */
+internal fun pickContent(
+    media: IslandContent.Music?,
+    call: IslandContent.Call?,
+    charging: IslandContent.Charging?,
+    timer: IslandContent.Timer?,
+    notice: IslandContent.Notice?,
+    statuses: Collection<IslandContent.Status>,
+): IslandContent {
+    val short = statuses.filterNot { it.kind.lingering }.minByOrNull { it.kind.priority }
+    val lingering = statuses.filter { it.kind.lingering }.minByOrNull { it.kind.priority }
+    return when {
+        call != null -> call
+        media != null && media.playing -> media
+        charging != null -> charging
+        short != null -> short
+        notice != null -> notice
+        timer != null -> timer
+        lingering != null -> lingering
+        media != null -> media
+        else -> IslandContent.Idle
+    }
+}
 
 object IslandController {
 
@@ -87,23 +137,17 @@ object IslandController {
     private val notice = MutableStateFlow<IslandContent.Notice?>(null)
     private val statuses = MutableStateFlow<Map<StatusKind, IslandContent.Status>>(emptyMap())
 
-    /** Status pills beat notifications, and the most important pill wins. */
-    private val alert = combine(notice, statuses) { n, s ->
-        s.values.minByOrNull { it.kind.priority } ?: n ?: IslandContent.Idle
-    }
+    private var timerJob: Job? = null
+
+    /** Bumped when the island should fold back to its resting pill (e.g. a tap outside it). */
+    private val _collapseRequests = MutableStateFlow(0)
+    val collapseRequests: StateFlow<Int> = _collapseRequests.asStateFlow()
+
+    private val alerts = combine(notice, statuses) { n, s -> n to s.values }
 
     val content: StateFlow<IslandContent> =
-        combine(media, call, charging, timer, alert) { m, c, ch, t, a ->
-            when {
-                // A ringing or running call always wins.
-                c != null -> c
-                m != null && m.playing -> m
-                ch != null -> ch
-                a != IslandContent.Idle -> a
-                t != null -> t
-                m != null -> m
-                else -> IslandContent.Idle
-            }
+        combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s) ->
+            pickContent(m, c, ch, t, n, s)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
 
     fun setMedia(value: IslandContent.Music?) {
@@ -138,12 +182,43 @@ object IslandController {
         if (statuses.value.containsKey(kind)) statuses.update { it - kind }
     }
 
-    fun startTimer(minutes: Int) {
+    fun requestCollapse() {
+        _collapseRequests.update { it + 1 }
+    }
+
+    /**
+     * Starts a countdown. Expiry is handled here rather than in the UI, so the
+     * timer finishes even while music or a call is covering it. [onFinished]
+     * runs on the main thread (sound / vibration).
+     */
+    fun startTimer(minutes: Int, onFinished: () -> Unit = {}) {
         val total = minutes * 60_000L
-        timer.value = IslandContent.Timer(System.currentTimeMillis() + total, total)
+        timerJob?.cancel()
+        clearStatus(StatusKind.TimerDone)
+        timer.value = IslandContent.Timer(SystemClock.elapsedRealtime() + total, total)
+        timerJob = scope.launch {
+            delay(total)
+            timer.value = null
+            showStatus(
+                IslandContent.Status(
+                    kind = StatusKind.TimerDone,
+                    title = "Timer done",
+                    detail = "Your $minutes-minute timer has finished",
+                    accent = Color(0xFF64D2FF),
+                    action = StatusAction.Dismiss,
+                )
+            )
+            launch(Dispatchers.Main) { runCatching(onFinished) }
+            delay(TIMER_DONE_SHOW_MS)
+            clearStatus(StatusKind.TimerDone)
+        }
     }
 
     fun cancelTimer() {
+        timerJob?.cancel()
+        timerJob = null
         timer.value = null
     }
+
+    private const val TIMER_DONE_SHOW_MS = 60_000L
 }

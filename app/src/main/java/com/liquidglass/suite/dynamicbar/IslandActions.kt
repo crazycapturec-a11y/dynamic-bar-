@@ -2,6 +2,12 @@ package com.liquidglass.suite.dynamicbar
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.CallActions
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
@@ -34,6 +40,35 @@ object IslandActions {
             IslandAction.ToggleTorch -> QuickSettings.toggleTorch(context)
             IslandAction.DismissStatus -> dismissStatus()
             IslandAction.OpenSource -> openSource(context)
+        }
+    }
+
+    /** Starts the island timer; when it ends the phone plays the notification sound and buzzes. */
+    fun startTimer(context: Context, minutes: Int) {
+        val app = context.applicationContext
+        IslandController.startTimer(minutes) { alertTimerDone(app) }
+    }
+
+    private fun alertTimerDone(context: Context) {
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(context, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                play()
+            }
+        }
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Vibrator::class.java)
+            }
+            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 400), -1))
         }
     }
 

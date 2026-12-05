@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.liquidglass.suite.dynamicbar.IslandActions
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.QuickSettings
@@ -265,7 +266,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     glyph = Glyph.Timer,
                     modifier = Modifier.weight(1f),
                 ) {
-                    IslandController.startTimer(5)
+                    IslandActions.startTimer(context, 5)
                     onDismiss()
                 }
             }

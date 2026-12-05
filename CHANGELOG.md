@@ -1,0 +1,54 @@
+# Changelog
+
+Each `## <version>` section becomes the GitHub release notes when that
+`versionName` reaches `main`.
+
+## 1.6
+
+**One-time reinstall:** builds are now signed with a fixed release key. If an
+earlier build is installed, uninstall it once before installing 1.6. After
+that, updates install over each other (once the signing secrets are set; see
+README → Signing).
+
+### Fixed
+- **StandBy now opens when you plug in.** Android 8+ never delivered the
+  charger broadcast to the old manifest receiver; the trigger now runs inside
+  the island service.
+- **Lock screen respects notification privacy.** Hidden ("secret")
+  notifications are not shown, and private ones are redacted unless the system
+  allows sensitive content on the lock screen. Tapping a notification asks you
+  to unlock first, and the camera button opens the lock-screen camera.
+- **Music progress no longer jumps back every second.** The bar now
+  extrapolates from the player's last reported position and speed, and the
+  one-second polling loop is gone (sessions are followed through callbacks).
+- **The island no longer blocks taps beside it.** The overlay window is only
+  as wide as the island, and tapping outside an open island closes it.
+- **Calls switch works live.** Turning Calls off stops the call card; granting
+  phone access applies without restarting the island; Decline no longer hides a
+  call that is still ringing.
+- Ongoing, progress and "alert once" notifications no longer flood the island,
+  and Do Not Disturb is respected.
+- Newly installed or removed apps show up on the home screen right away.
+- The torch and low-battery pills no longer hide notifications and the timer.
+- The timer finishes with sound and vibration even while music covers it, and
+  is unaffected by clock changes. The call timer keeps counting.
+- The lock screen shows your real wallpaper when the app cannot read it
+  (Android 13+), and asks for photo access on Android 8.1–12 for the depth
+  effect.
+- The lock screen and StandBy no longer drop you into this app when they close.
+- The island comes back after a reboot or update if it was on.
+- Android 13+ asks for notification permission so the "Island is on"
+  notification is visible.
+
+### Developer
+- Gradle wrapper committed; CI builds pull requests, runs unit tests and lint,
+  and publishes a signed release APK per `versionName`.
+- Unit tests for the island priority order, battery rules, notification
+  filter, lock-screen privacy, launcher layout and cutout geometry.
+
+## 1.5
+
+Live pills: the charging card stays while the cable is in and turns into Full
+at 100%, a low-battery warning appears under 15%, and short pills slide out
+when the ringer goes silent or vibrates, the torch comes on, a VPN connects or
+headphones go in. You can drag the progress bar on the music card to scrub.

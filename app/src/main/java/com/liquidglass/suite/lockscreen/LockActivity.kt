@@ -21,7 +21,7 @@ import androidx.core.content.ContextCompat
  * The iOS-style lock screen. It is an activity shown over the system keyguard
  * (`showWhenLocked`), so the real lock screen and its security stay in place —
  * we only paint the clock, widgets and notifications on top. It dismisses with
- * a swipe up, Back, or after half a minute, and whenever the phone is unlocked.
+ * a swipe up, Back, or after 45 seconds, and whenever the phone is unlocked.
  */
 class LockActivity : ComponentActivity() {
 

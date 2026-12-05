@@ -14,9 +14,10 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.dynamicbar.sources.StatusPills
 import com.liquidglass.suite.lockscreen.LockTrigger
+import com.liquidglass.suite.standby.StandByTrigger
 import com.liquidglass.suite.ui.LiquidGlassTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,7 @@ import kotlinx.coroutines.launch
 class IslandService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var composeView: ComposeView? = null
+    private var composeView: OverlayRoot? = null
     private var overlayOwner: OverlayOwner? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
@@ -79,16 +81,32 @@ class IslandService : Service() {
         runningFlag.value = true
 
         BatteryWatcher.start(this)
-        PhoneWatcher.start(this)
+        QuickSettings.watchTorch(this)
         attachOverlay()
 
         LockTrigger.start(this)
+        // Manifest receivers never get POWER_CONNECTED on Android 8+, so the
+        // StandBy trigger lives here, registered at runtime.
+        StandByTrigger.register(this)
 
         val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = coroutineScope
         coroutineScope.launch {
             combine(IslandPrefs.geometry, IslandPrefs.autoAnchor) { geometry, _ -> geometry }
                 .collect { applyGeometry(it) }
+        }
+
+        // The Calls switch starts and stops the phone watcher live.
+        coroutineScope.launch {
+            IslandPrefs.calls.collect { on ->
+                if (on) PhoneWatcher.start(this@IslandService) else PhoneWatcher.stop()
+            }
+        }
+
+        // Charging / battery switches apply to the current reading straight away.
+        coroutineScope.launch {
+            combine(IslandPrefs.charging, IslandPrefs.batteryAlerts) { _, _ -> Unit }
+                .collect { BatteryWatcher.reapply() }
         }
 
         // Start, stop or restart the extra pills whenever their switches change.
@@ -121,7 +139,9 @@ class IslandService : Service() {
         scope?.cancel()
         scope = null
         LockTrigger.stop(this)
+        StandByTrigger.unregister(this)
         BatteryWatcher.stop(this)
+        PhoneWatcher.stop()
         StatusPills.stop(this)
         detachOverlay()
         runningFlag.value = false
@@ -144,19 +164,26 @@ class IslandService : Service() {
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner
 
-        val view = ComposeView(this).apply {
+        val compose = ComposeView(this).apply {
+            setContent { IslandOverlay() }
+        }
+        // A tap anywhere outside the island folds it back to the resting pill.
+        val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent { IslandOverlay() }
+            addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
 
+        // The window is only as wide as the island itself: a full-width window
+        // would swallow taps meant for the app underneath on both sides of it.
         val layout = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
@@ -274,7 +301,9 @@ class IslandService : Service() {
         private val runningFlag = MutableStateFlow(false)
         val running: StateFlow<Boolean> = runningFlag.asStateFlow()
 
+        /** Starts the island and remembers that the user wants it on (restored after reboot). */
         fun start(context: Context) {
+            IslandPrefs.setEnabled(true)
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, IslandService::class.java),
@@ -282,6 +311,7 @@ class IslandService : Service() {
         }
 
         fun stop(context: Context) {
+            IslandPrefs.setEnabled(false)
             context.stopService(Intent(context, IslandService::class.java))
         }
     }
@@ -292,16 +322,32 @@ private fun IslandOverlay() {
     val context = LocalContext.current
     val content by IslandController.content.collectAsState()
     val geometry by IslandPrefs.geometry.collectAsState()
+    val collapse by IslandController.collapseRequests.collectAsState()
 
     LiquidGlassTheme {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(contentAlignment = Alignment.TopCenter) {
             DynamicIsland(
                 content = content,
                 widthScale = geometry.widthScale,
+                collapseKey = collapse,
                 onAction = { action -> IslandActions.handle(context, action) },
                 onSeek = { position -> MediaActions.seekTo(position) },
             )
         }
+    }
+}
+
+/** Root of the overlay window; reports taps that land outside it (FLAG_WATCH_OUTSIDE_TOUCH). */
+private class OverlayRoot(
+    context: Context,
+    private val onOutsideTouch: () -> Unit,
+) : FrameLayout(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onOutsideTouch()
+            return false
+        }
+        return super.dispatchTouchEvent(event)
     }
 }
 

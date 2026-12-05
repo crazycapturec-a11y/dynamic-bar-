@@ -51,12 +51,15 @@ import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandGeometry
 import com.liquidglass.suite.dynamicbar.IslandPrefs
 import com.liquidglass.suite.dynamicbar.IslandService
+import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+import com.liquidglass.suite.BuildConfig
 import com.liquidglass.suite.HomeActivity
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
 import com.liquidglass.suite.lockscreen.LockPrefs
 import com.liquidglass.suite.lockscreen.LockTrigger
+import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.standby.StandByPrefs
 import com.liquidglass.suite.standby.StandByTrigger
 
@@ -102,6 +105,28 @@ fun LiquidGlassApp() {
     ) {
         canPhone = PhoneWatcher.hasPermission(context)
         canAnswer = PhoneWatcher.canAnswer(context)
+        // A grant made while the island is running takes effect without a restart.
+        if (running) PhoneWatcher.refresh(context)
+    }
+
+    // Android 13+: without this the "Island is on" notification is hidden.
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    var canReadWallpaper by remember { mutableStateOf(WallpaperDepth.canRead(context)) }
+    val wallpaperLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { canReadWallpaper = WallpaperDepth.canRead(context) }
+
+    fun startIsland() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        IslandService.start(context)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -112,6 +137,7 @@ fun LiquidGlassApp() {
                 canNotify = listenerEnabled(context)
                 canPhone = PhoneWatcher.hasPermission(context)
                 canAnswer = PhoneWatcher.canAnswer(context)
+                canReadWallpaper = WallpaperDepth.canRead(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -167,7 +193,7 @@ fun LiquidGlassApp() {
                     letterSpacing = 2.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("v1.5", color = Glass.TextDim, fontSize = 11.sp)
+                Text("v${BuildConfig.VERSION_NAME}", color = Glass.TextDim, fontSize = 11.sp)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -204,6 +230,7 @@ fun LiquidGlassApp() {
                         content = content,
                         widthScale = geometry.widthScale,
                         onAction = { IslandActions.handle(context, it) },
+                        onSeek = { MediaActions.seekTo(it) },
                     )
                 }
                 Spacer(Modifier.height(18.dp))
@@ -244,7 +271,7 @@ fun LiquidGlassApp() {
                         checked = running && canOverlay,
                         onCheckedChange = { on ->
                             if (on) {
-                                if (canOverlay) IslandService.start(context) else askOverlay()
+                                if (canOverlay) startIsland() else askOverlay()
                             } else {
                                 IslandService.stop(context)
                             }
@@ -264,7 +291,7 @@ fun LiquidGlassApp() {
                 } else {
                     GlassButton(
                         "Start island",
-                        onClick = { IslandService.start(context) },
+                        onClick = { startIsland() },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -409,7 +436,7 @@ fun LiquidGlassApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassButton(
                         "Timer 5 min",
-                        onClick = { IslandController.startTimer(5) },
+                        onClick = { IslandActions.startTimer(context, 5) },
                         modifier = Modifier.weight(1f),
                         primary = false,
                     )
@@ -492,10 +519,23 @@ fun LiquidGlassApp() {
                 )
                 SourceRow(
                     title = "Clock behind wallpaper subject",
-                    subtitle = "Finds the person in your wallpaper and lifts them in front of the clock",
+                    subtitle = when {
+                        canReadWallpaper -> "Finds the person in your wallpaper and lifts them in front of the clock"
+                        WallpaperDepth.canRequest() -> "Needs photo access to read your wallpaper"
+                        else -> "Unavailable on Android 13+: apps can no longer read the wallpaper. Your normal wallpaper is shown instead."
+                    },
                     enabled = lockDepth,
                     onEnabledChange = { LockPrefs.setDepth(it) },
                 )
+                if (lockDepth && !canReadWallpaper && WallpaperDepth.canRequest()) {
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(
+                        "Allow wallpaper access",
+                        onClick = { wallpaperLauncher.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE) },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = false,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 GlassButton(
                     "Preview lock screen",
@@ -519,10 +559,10 @@ fun LiquidGlassApp() {
 
             Spacer(Modifier.height(12.dp))
             GlassCard {
-                SectionLabel("STANDY")
+                SectionLabel("STANDBY")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Plug the phone in while it is locked and the screen becomes a big clock with battery, alarm and now-playing widgets. Pull the cable or tap the screen to leave. It needs overlay access to open over the lock screen.",
+                    text = "Plug the phone in while it is locked and the screen becomes a big clock with battery, alarm and now-playing widgets. Pull the cable or tap the screen to leave. It needs overlay access to open over the lock screen, and works while the island is running.",
                     color = Glass.TextDim,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,

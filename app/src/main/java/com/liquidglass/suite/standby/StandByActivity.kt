@@ -101,7 +101,7 @@ class StandByActivity : ComponentActivity() {
         private var current: StandByActivity? = null
 
         /** Closes StandBy when the cable comes out. */
-        fun dismiss(context: Context) {
+        fun dismiss() {
             current?.finish()
         }
     }

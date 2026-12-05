@@ -10,3 +10,9 @@ captures/
 *.apk
 build.log
 wrapper.log
+
+# Signing keys and CI scratch files
+*.jks
+*.keystore
+gradle-output.log
+notes.md
