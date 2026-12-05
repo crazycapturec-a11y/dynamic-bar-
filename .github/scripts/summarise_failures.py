@@ -13,9 +13,17 @@ lines = []
 
 log = pathlib.Path("gradle-output.log")
 if log.exists():
-    for line in log.read_text(errors="replace").splitlines():
-        if re.match(r"^(e: |w: .*error)", line) or "FAILED" in line or line.startswith("* What went wrong"):
+    log_lines = log.read_text(errors="replace").splitlines()
+    for index, line in enumerate(log_lines):
+        if re.match(r"^\s*(e: |w: .*error|ERROR:)", line) or "FAILED" in line:
             lines.append(line.strip())
+        elif line.startswith("* What went wrong"):
+            # Gradle explains the failure on the next few lines, up to "* Try".
+            for detail in log_lines[index:index + 12]:
+                if detail.startswith("* Try"):
+                    break
+                if detail.strip():
+                    lines.append(detail.strip())
 
 for report in glob.glob("app/build/test-results/**/*.xml", recursive=True):
     root = ET.parse(report).getroot()
