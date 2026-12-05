@@ -16,7 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -130,9 +133,12 @@ fun AppIcon(
 @Composable
 private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifier: Modifier) {
     val context = LocalContext.current
-    val glyph by produceState(AppRepository.cachedGlyph(app.key), app.key) {
-        // Cached glyphs come straight back; new ones are drawn off the main thread.
-        value = withContext(Dispatchers.IO) { AppRepository.glyph(context, app) }
+    var glyph by remember(app.key) { mutableStateOf(AppRepository.cachedGlyph(app.key)) }
+    LaunchedEffect(app.key) {
+        // New glyphs are drawn off the main thread, then cached.
+        if (!AppRepository.hasGlyph(app.key)) {
+            glyph = withContext(Dispatchers.IO) { AppRepository.glyph(context, app) }
+        }
     }
     Box(
         modifier
