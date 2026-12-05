@@ -11,6 +11,12 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Control Centre: system-wide brightness and rotation lock. Granted by the user
+         under "Modify system settings"; without it brightness only changes for this app. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Control Centre: Focus (Do Not Disturb) and silent mode. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Reading the wallpaper pixels for the lock screen depth effect (Android 8.1–12).
          Android 13+ only allows that with all-files access, so there the lock screen
          shows the system wallpaper without depth instead. -->
@@ -106,6 +112,19 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+        <!-- Lock-screen depth effect: screenshot of the bare wallpaper (Android 11+). -->
+        <service
+            android:name=".lockscreen.DepthCaptureService"
+            android:exported="true"
+            android:label="@string/depth_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/depth_capture_service" />
         </service>
     </application>
 

@@ -58,12 +58,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.liquidglass.suite.ui.TabularDigits
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.PulsingDot
 import kotlinx.coroutines.delay
@@ -254,7 +254,7 @@ private fun Collapsed(content: IslandContent, onAction: (IslandAction) -> Unit) 
                     text = formatTime(rememberCallElapsed(content)),
                     color = Green,
                     fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace,
+                    style = TabularDigits,
                 )
             }
 
@@ -267,7 +267,7 @@ private fun Collapsed(content: IslandContent, onAction: (IslandAction) -> Unit) 
                     color = if (content.full) colour else Color.White,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
+                    style = TabularDigits,
                 )
             }
 
@@ -297,7 +297,7 @@ private fun Collapsed(content: IslandContent, onAction: (IslandAction) -> Unit) 
                         color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
+                        style = TabularDigits,
                     )
                 }
             }
@@ -492,7 +492,7 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
             color = Color.White,
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
+            style = TabularDigits,
         )
         Text(
             text = when {
@@ -531,7 +531,7 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
             color = Color.White,
             fontSize = 32.sp,
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
+            style = TabularDigits,
         )
         Spacer(Modifier.height(9.dp))
         ProgressBar(content.totalMs - remaining, content.totalMs, Cyan)

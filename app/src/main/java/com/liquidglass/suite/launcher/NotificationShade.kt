@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
-import com.liquidglass.suite.ui.IosStatusBar
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -111,7 +111,8 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                     onClick = {},
                 )
         ) {
-            IosStatusBar()
+            // The real status bar stays visible above the panel.
+            Spacer(Modifier.statusBarsPadding())
 
             Text(
                 text = clock,

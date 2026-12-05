@@ -6,10 +6,16 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.BatteryManager
+import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,54 +26,66 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.launcher.AppRepository
-import com.liquidglass.suite.ui.IosStatusBar
+import com.liquidglass.suite.ui.ClockFont
 import com.liquidglass.suite.ui.StatusSnapshot
+import com.liquidglass.suite.ui.TabularDigits
+import com.liquidglass.suite.ui.liquidGlass
 import com.liquidglass.suite.ui.rememberStatusSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -78,7 +96,10 @@ import java.util.Locale
 
 private const val AUTO_DISMISS_MS = 45_000L
 
-private val ClockShadow = Shadow(Color.Black.copy(alpha = 0.28f), Offset(0f, 2f), 12f)
+/** Time for the window to show the bare wallpaper before the depth screenshot. */
+private const val CAPTURE_SETTLE_MS = 700L
+
+private val TextShadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), 10f)
 
 @Composable
 fun LockScreenHost(onClose: () -> Unit) {
@@ -86,13 +107,43 @@ fun LockScreenHost(onClose: () -> Unit) {
     val depth by LockPrefs.depth.collectAsState()
     val notices by NoticeStore.items.collectAsState()
     var layers by remember { mutableStateOf<WallpaperDepth.Layers?>(null) }
+    var capturing by remember { mutableStateOf(false) }
     // Honour "Notifications on lock screen" / "Sensitive content" and each
     // notification's visibility before anything is drawn over the keyguard.
     val policy = remember { LockPrivacy.policy(context) }
     val lockSafe = remember(notices, policy) { LockPrivacy.filter(notices, policy) }
 
     LaunchedEffect(depth) {
-        layers = withContext(Dispatchers.IO) { WallpaperDepth.load(context, depth) }
+        layers = null
+        // 1. Android 8.1–12 with photo access: read the wallpaper directly.
+        val direct = withContext(Dispatchers.IO) { WallpaperDepth.load(context, depth) }
+        if (direct != null || !depth) {
+            layers = direct
+            return@LaunchedEffect
+        }
+        // 2. A cut-out saved from an earlier screenshot of this wallpaper.
+        val cached = withContext(Dispatchers.IO) { WallpaperDepth.cachedCapture(context) }
+        if (cached != null) {
+            layers = cached
+            return@LaunchedEffect
+        }
+        // 3. Take that screenshot now (accessibility service, Android 11+). Only
+        // while locked, so the picture behind the window is the lock wallpaper.
+        val lockWallpaperShowing = isKeyguardLocked(context) || WallpaperDepth.lockSharesHomeWallpaper(context)
+        if (!DepthCaptureService.isRunning || !DepthCaptureService.canCapture || !lockWallpaperShowing) {
+            return@LaunchedEffect
+        }
+        val activity = context.findActivity()
+        val bars = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
+        capturing = true
+        bars?.hide(WindowInsetsCompat.Type.statusBars())
+        delay(CAPTURE_SETTLE_MS)
+        val shot = DepthCaptureService.captureScreen()
+        bars?.show(WindowInsetsCompat.Type.statusBars())
+        capturing = false
+        if (shot != null) {
+            layers = withContext(Dispatchers.Default) { WallpaperDepth.fromCapture(context, shot) }
+        }
     }
 
     // Never trap the user: if nobody touches it, step back to the real lock screen.
@@ -101,9 +152,15 @@ fun LockScreenHost(onClose: () -> Unit) {
         onClose()
     }
 
+    if (capturing) {
+        // Draw nothing: the system paints the bare lock wallpaper for the screenshot.
+        Box(Modifier.fillMaxSize())
+        return
+    }
+
     LockScreen(
         layers = layers,
-        notices = lockSafe.take(4),
+        notices = lockSafe,
         onClose = onClose,
     )
 }
@@ -123,11 +180,11 @@ private fun LockScreen(
         label = "lockPull",
     )
     val threshold = with(LocalDensity.current) { 110.dp.toPx() }
+    var torchOn by remember { mutableStateOf(QuickSettings.read(context).torch) }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = pull * 0.45f }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, delta ->
@@ -140,6 +197,10 @@ private fun LockScreen(
                 )
             },
     ) {
+        val screenHeight = maxHeight
+
+        // Wallpaper read from storage (older Android). Otherwise the window is
+        // transparent and the system draws the real wallpaper behind it.
         val background = layers?.background
         if (background != null) {
             Image(
@@ -149,29 +210,55 @@ private fun LockScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // No bitmap (still loading, or the wallpaper is unreadable on Android
-        // 13+): the window is transparent, so the system wallpaper shows through.
 
+        // Soft shade at the bottom so notifications stay readable on bright photos.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.32f),
-                        0.42f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.62f),
+                        0f to Color.Black.copy(alpha = 0.12f),
+                        0.55f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.45f),
                     )
                 )
         )
 
-        // Clock first: the subject layer is painted over it below.
-        LockClock(time = snapshot.time)
+        // Lock glyph, date and the big glass clock. The person cut out of the
+        // wallpaper is painted after this, so the clock sits behind them.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = pull * 0.45f }
+                .statusBarsPadding()
+                .padding(top = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_cc_lock),
+                contentDescription = "Locked",
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            DateLine()
+            Spacer(Modifier.height(4.dp))
+            GlassClock(
+                time = snapshot.time,
+                modifier = Modifier
+                    .fillMaxWidth(0.66f)
+                    .height(screenHeight * 0.38f),
+            )
+        }
 
-        layers?.foreground?.let { person ->
+        val person = layers?.foreground
+        if (person != null) {
             Image(
                 bitmap = person,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                // A screenshot matches the screen pixel for pixel; a wallpaper
+                // file is cropped the same way as the background above.
+                contentScale = if (layers?.screenAligned == true) ContentScale.FillBounds else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -180,251 +267,378 @@ private fun LockScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .graphicsLayer { translationY = pull * 0.45f }
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LockWidgets(snapshot)
+            WidgetRow(snapshot)
+            Spacer(Modifier.height(28.dp))
             if (notices.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                notices.forEach { notice ->
-                    LockNoticeCard(notice) { openNotice(context, notice, onClose) }
-                    Spacer(Modifier.height(8.dp))
-                }
+                NoticeStack(notices) { notice -> openNotice(context, notice, onClose) }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(12.dp))
+            if (snapshot.charging) {
+                ChargingLine(snapshot)
+                Spacer(Modifier.height(18.dp))
+            }
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LockCircleButton(Glyph.Flashlight) { toggleTorch(context) }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .width(112.dp)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.62f))
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    Text(
-                        text = "Swipe up",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                LockCircleButton(R.drawable.ic_cc_torch, "Torch", active = torchOn) {
+                    torchOn = toggleTorch(context)
                 }
-                LockCircleButton(Glyph.Camera) { openCamera(context) }
+                LockCircleButton(R.drawable.ic_cc_camera, "Camera") { openCamera(context) }
             }
         }
-
-        IosStatusBar(Modifier.align(Alignment.TopCenter))
     }
 }
 
-@Composable
-private fun LockClock(time: String) {
-    val dateText = remember {
-        SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
-    }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 46.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LockGlyph()
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = dateText,
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            style = TextStyle(shadow = ClockShadow),
-        )
-        Spacer(Modifier.height(2.dp))
-        BoxWithConstraints(contentAlignment = Alignment.Center) {
-            val clockSize = (maxWidth.value * 0.27f).coerceIn(58f, 100f).sp
-            Text(
-                text = time,
-                color = Color.White,
-                fontSize = clockSize,
-                lineHeight = clockSize,
-                fontWeight = FontWeight.Light,
-                letterSpacing = (-2).sp,
-                style = TextStyle(shadow = ClockShadow),
-            )
-        }
-    }
-}
+/* ------------------------------------------------------------------ */
+/* Clock                                                               */
+/* ------------------------------------------------------------------ */
 
 @Composable
-private fun LockGlyph() {
-    Canvas(Modifier.size(20.dp, 26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = Stroke(width = w * 0.14f, cap = StrokeCap.Round)
-        drawArc(
-            color = Color.White.copy(alpha = 0.92f),
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(w * 0.2f, h * 0.04f),
-            size = Size(w * 0.6f, h * 0.66f),
-            style = stroke,
-        )
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.92f),
-            topLeft = Offset(0f, h * 0.44f),
-            size = Size(w, h * 0.54f),
-            cornerRadius = CornerRadius(w * 0.24f, w * 0.24f),
-        )
+private fun DateLine() {
+    val text = remember {
+        SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
     }
-}
-
-@Composable
-private fun LockWidgets(snapshot: StatusSnapshot) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        GlassTile(Modifier.weight(1f)) {
-            BatteryTile(snapshot)
-        }
-        GlassTile(Modifier.weight(1f)) {
-            AlarmTile()
-        }
-    }
-}
-
-@Composable
-private fun GlassTile(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.15f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        content = content,
+    Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.95f),
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        style = TextStyle(shadow = TextShadow),
     )
 }
 
+/**
+ * The tall iOS 26 style "glass" clock: narrow digits stretched to fill the
+ * space, drawn as a translucent fill with a bright bevelled rim and a soft
+ * shadow, so the wallpaper shows through the numbers.
+ */
 @Composable
-private fun BatteryTile(snapshot: StatusSnapshot) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(26.dp)) {
-            val stroke = Stroke(width = size.minDimension * 0.13f, cap = StrokeCap.Round)
-            drawArc(
-                color = Color.White.copy(alpha = 0.28f),
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = stroke,
+private fun GlassClock(time: String, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    Canvas(modifier) {
+        val probeStyle = TextStyle(fontFamily = ClockFont, fontWeight = FontWeight.Medium, fontSize = 100.sp)
+        val probe = measurer.measure(time, probeStyle)
+        if (probe.size.width == 0 || probe.size.height == 0) return@Canvas
+
+        // Fit the width, then stretch vertically to fill the height.
+        val fit = size.width / probe.size.width
+        val layout = measurer.measure(time, probeStyle.copy(fontSize = 100.sp * fit))
+        val stretch = (size.height / layout.size.height).coerceIn(1f, 2.8f)
+        val left = (size.width - layout.size.width) / 2f
+        val w = layout.size.width.toFloat()
+        val h = layout.size.height.toFloat()
+        val rim = 1.6.dp.toPx()
+
+        withTransform({
+            translate(left, 0f)
+            scale(1f, stretch, pivot = Offset.Zero)
+        }) {
+            // Soft drop shadow.
+            drawText(
+                textLayoutResult = layout,
+                color = Color.Black.copy(alpha = 0.16f),
+                topLeft = Offset(0f, 2f),
+                shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 22f),
             )
-            drawArc(
-                color = if (snapshot.charging) Color(0xFF34C759) else Color.White,
-                startAngle = -90f,
-                sweepAngle = 360f * (snapshot.batteryPercent.coerceIn(0, 100) / 100f),
-                useCenter = false,
-                style = stroke,
+            // Translucent glass body.
+            drawText(
+                textLayoutResult = layout,
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.22f),
+                    0.5f to Color.White.copy(alpha = 0.08f),
+                    1f to Color.White.copy(alpha = 0.16f),
+                    startY = 0f,
+                    endY = h,
+                ),
             )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(
-                text = "${snapshot.batteryPercent}%",
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = if (snapshot.charging) "Charging" else "Battery",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 10.sp,
+            // Inner shade on the lower-right edge for depth.
+            translate(rim * 0.9f, rim * 0.7f) {
+                drawText(
+                    textLayoutResult = layout,
+                    color = Color.Black.copy(alpha = 0.30f),
+                    drawStyle = Stroke(width = rim),
+                )
+            }
+            // Bright rim, strongest at the top-left like light on glass.
+            drawText(
+                textLayoutResult = layout,
+                brush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.90f),
+                    0.45f to Color.White.copy(alpha = 0.28f),
+                    1f to Color.White.copy(alpha = 0.60f),
+                    start = Offset.Zero,
+                    end = Offset(w, h),
+                ),
+                drawStyle = Stroke(width = rim),
             )
         }
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Widgets                                                             */
+/* ------------------------------------------------------------------ */
+
 @Composable
-private fun AlarmTile() {
+private fun WidgetRow(snapshot: StatusSnapshot) {
     val context = LocalContext.current
-    val next = remember {
+    val alarm = remember {
         runCatching {
             (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock
         }.getOrNull()
     }
-    val label = remember(next) {
-        next?.let {
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.triggerTime))
-        } ?: "--:--"
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RingWidget(
+            progress = snapshot.batteryPercent / 100f,
+            icon = if (snapshot.charging) R.drawable.ic_cc_bolt else null,
+            label = "${snapshot.batteryPercent}%",
+        )
+        if (alarm != null) {
+            val time = remember(alarm) {
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(alarm.triggerTime))
+            }
+            RingWidget(progress = null, icon = R.drawable.ic_cc_alarm, label = time)
+        }
     }
-    Column {
+}
+
+/** Glass widget with a ring (or plain icon) above a short label, like the iOS battery widget. */
+@Composable
+private fun RingWidget(progress: Float?, @DrawableRes icon: Int?, label: String) {
+    Column(
+        Modifier
+            .width(128.dp)
+            .liquidGlass(RoundedCornerShape(22.dp), fill = 0.13f, border = 0.55f, elevation = 10.dp)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 3.4.dp.toPx()
+                val inset = stroke / 2f
+                val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                drawArc(
+                    color = Color.White.copy(alpha = 0.22f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(stroke),
+                )
+                if (progress != null) {
+                    drawArc(
+                        color = Color.White,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            if (icon != null) {
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = label,
             color = Color.White,
-            fontSize = 18.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = if (next != null) "Alarm" else "No alarm",
-            color = Color.White.copy(alpha = 0.7f),
-            fontSize = 10.sp,
+            style = TabularDigits,
         )
     }
 }
 
+/** "⚡ 44%" and "45 m until full" under the notifications while charging. */
 @Composable
-private fun LockNoticeCard(notice: ActiveNotice, onOpen: () -> Unit) {
+private fun ChargingLine(snapshot: StatusSnapshot) {
+    val context = LocalContext.current
+    var remainingMs by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(snapshot.batteryPercent) {
+        while (true) {
+            remainingMs = chargeTimeRemaining(context)
+            delay(60_000L)
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(R.drawable.ic_cc_bolt),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "${snapshot.batteryPercent}%",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                style = TextStyle(shadow = TextShadow),
+            )
+        }
+        Text(
+            text = chargeLabel(remainingMs, snapshot.batteryPercent),
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            style = TextStyle(shadow = TextShadow),
+        )
+    }
+}
+
+private fun chargeTimeRemaining(context: Context): Long {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return -1L
+    val battery = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return -1L
+    return runCatching { battery.computeChargeTimeRemaining() }.getOrDefault(-1L)
+}
+
+private fun chargeLabel(remainingMs: Long, percent: Int): String {
+    if (percent >= 100) return "Charged"
+    if (remainingMs <= 0L) return "Charging"
+    val minutes = (remainingMs / 60_000L).coerceAtLeast(1L)
+    val hours = minutes / 60
+    return if (hours > 0) "$hours h ${minutes % 60} m until full" else "$minutes m until full"
+}
+
+/* ------------------------------------------------------------------ */
+/* Notifications                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The newest notification as a dark glass card with the rest stacked behind
+ * it, like iOS. Tap the stack to fan it out; tap a card to open it.
+ */
+@Composable
+private fun NoticeStack(notices: List<ActiveNotice>, onOpen: (ActiveNotice) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val sorted = remember(notices) { notices.sortedByDescending { it.postedAt } }
+
+    AnimatedVisibility(visible = expanded, enter = fadeIn(), exit = fadeOut()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Show less",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable { expanded = false }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+            sorted.take(4).forEach { notice ->
+                NoticeCard(notice) { onOpen(notice) }
+            }
+        }
+    }
+
+    if (!expanded) {
+        val behind = (sorted.size - 1).coerceIn(0, 2)
+        Box(Modifier.fillMaxWidth()) {
+            // Cards waiting underneath: narrower and a little lower each.
+            for (layer in behind downTo 1) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = 9.dp * layer)
+                        .padding(horizontal = 12.dp * layer)
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp)),
+                )
+            }
+            NoticeCard(sorted.first()) {
+                if (sorted.size > 1) expanded = true else onOpen(sorted.first())
+            }
+        }
+        if (behind > 0) Spacer(Modifier.height(9.dp * behind))
+    }
+}
+
+@Composable
+private fun NoticeCard(notice: ActiveNotice, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = 0.16f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
-            .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color(0xFF26262A).copy(alpha = 0.86f),
+                    1f to Color(0xFF111113).copy(alpha = 0.86f),
+                )
+            )
+            .border(
+                0.8.dp,
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.45f),
+                    1f to Color.White.copy(alpha = 0.12f),
+                ),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.14f))
+                .size(42.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(Color.White.copy(alpha = 0.10f)),
         ) {
             notice.icon?.let { icon ->
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Image(bitmap = icon, contentDescription = null, modifier = Modifier.fillMaxSize())
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = notice.app,
-                color = Color.White.copy(alpha = 0.68f),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = notice.title,
-                color = Color.White,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (notice.body.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = notice.body,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 11.sp,
+                    text = notice.app,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = ago(notice.postedAt),
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 13.sp,
+                )
+            }
+            val line = listOf(notice.title, notice.body)
+                .filter { it.isNotBlank() && it != notice.app }
+                .joinToString(": ")
+            if (line.isNotEmpty()) {
+                Text(
+                    text = line,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 14.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -432,75 +646,52 @@ private fun LockNoticeCard(notice: ActiveNotice, onOpen: () -> Unit) {
     }
 }
 
-private enum class Glyph { Flashlight, Camera }
-
-@Composable
-private fun LockCircleButton(glyph: Glyph, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(50.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.18f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(22.dp)) {
-            val w = size.width
-            val h = size.height
-            when (glyph) {
-                Glyph.Flashlight -> {
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(w * 0.28f, h * 0.04f),
-                        size = Size(w * 0.44f, h * 0.24f),
-                        cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-                    )
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(w * 0.37f, h * 0.28f),
-                        size = Size(w * 0.26f, h * 0.16f),
-                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(w * 0.5f, h * 0.44f),
-                        end = Offset(w * 0.5f, h * 0.94f),
-                        strokeWidth = w * 0.16f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                Glyph.Camera -> {
-                    drawCircle(
-                        color = Color.White,
-                        radius = w * 0.34f,
-                        center = Offset(w * 0.5f, h * 0.56f),
-                        style = Stroke(width = w * 0.10f),
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = w * 0.14f,
-                        center = Offset(w * 0.5f, h * 0.56f),
-                    )
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(w * 0.14f, h * 0.12f),
-                        size = Size(w * 0.26f, h * 0.12f),
-                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
-                    )
-                }
-            }
-        }
+private fun ago(postedAt: Long): String {
+    val minutes = ((System.currentTimeMillis() - postedAt) / 60_000L).coerceAtLeast(0L)
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 24 * 60 -> "${minutes / 60}h"
+        else -> "${minutes / (24 * 60)}d"
     }
 }
 
-private fun toggleTorch(context: Context) {
+/* ------------------------------------------------------------------ */
+/* Buttons and actions                                                 */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun LockCircleButton(
+    @DrawableRes icon: Int,
+    label: String,
+    active: Boolean = false,
+    size: Dp = 52.dp,
+    onClick: () -> Unit,
+) {
+    val base = Modifier.size(size)
+    val styled = if (active) {
+        base.clip(CircleShape).background(Color.White)
+    } else {
+        base.liquidGlass(CircleShape, fill = 0.10f, border = 0.50f, elevation = 8.dp)
+            .background(Color.Black.copy(alpha = 0.25f), CircleShape)
+    }
+    Box(styled.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = if (active) Color(0xFF1C1C1E) else Color.White,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/** Returns the torch state after the tap. */
+private fun toggleTorch(context: Context): Boolean {
     if (!QuickSettings.hasTorch(context)) {
         Toast.makeText(context, "Flashlight is not available", Toast.LENGTH_SHORT).show()
-        return
+        return false
     }
-    QuickSettings.toggleTorch(context)
+    return QuickSettings.toggleTorch(context)
 }
 
 /** Opens the camera that is allowed over the keyguard while locked, the normal one otherwise. */

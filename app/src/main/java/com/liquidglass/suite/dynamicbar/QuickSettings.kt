@@ -6,11 +6,13 @@ import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 
 /**
@@ -29,6 +31,11 @@ object QuickSettings {
         val torch: Boolean,
         val volume: Int,
         val volumeMax: Int,
+        val mobileData: Boolean = false,
+        val rotationLocked: Boolean = false,
+        val batterySaver: Boolean = false,
+        /** Ringer on vibrate or silent. */
+        val ringerMuted: Boolean = false,
     )
 
     @Volatile
@@ -61,6 +68,21 @@ object QuickSettings {
         val max = runCatching { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(1)
             .coerceAtLeast(1)
 
+        val mobileData = runCatching {
+            Settings.Global.getInt(context.contentResolver, "mobile_data", 0) == 1
+        }.getOrDefault(false)
+
+        val rotationLocked = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0
+        }.getOrDefault(false)
+
+        val batterySaver = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+
+        val ringerMuted = runCatching { audio.ringerMode != AudioManager.RINGER_MODE_NORMAL }
+            .getOrDefault(false)
+
         return State(
             wifi = wifi,
             bluetooth = bluetooth,
@@ -69,6 +91,10 @@ object QuickSettings {
             torch = torchOn,
             volume = volume,
             volumeMax = max,
+            mobileData = mobileData,
+            rotationLocked = rotationLocked,
+            batterySaver = batterySaver,
+            ringerMuted = ringerMuted,
         )
     }
 
@@ -157,6 +183,108 @@ object QuickSettings {
             return
         }
         start(context, Intent(Settings.ACTION_WIFI_SETTINGS))
+    }
+
+    /** "Modify system settings": needed for system-wide brightness and rotation lock. */
+    fun canWriteSettings(context: Context): Boolean = Settings.System.canWrite(context)
+
+    fun openWriteSettings(context: Context) {
+        start(
+            context,
+            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")),
+        )
+    }
+
+    /** Screen brightness 0..1 as the system sees it. */
+    fun systemBrightness(context: Context): Float = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+    }.getOrDefault(0.5f).coerceIn(0f, 1f)
+
+    /** Sets system brightness (turning auto-brightness off). False without write access. */
+    fun setSystemBrightness(context: Context, value: Float): Boolean {
+        if (!canWriteSettings(context)) return false
+        return runCatching {
+            val resolver = context.contentResolver
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                (value.coerceIn(0.02f, 1f) * 255).toInt(),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Locks or unlocks auto-rotate; opens the permission screen when not allowed. */
+    fun setRotationLocked(context: Context, locked: Boolean): Boolean {
+        if (!canWriteSettings(context)) {
+            openWriteSettings(context)
+            return false
+        }
+        return runCatching {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                if (locked) 0 else 1,
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Mutes or unmutes the ringer. Silent needs Do Not Disturb access on
+     * Android 7+, so without it "muted" means vibrate.
+     */
+    fun setRingerMuted(context: Context, muted: Boolean) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val mode = when {
+            !muted -> AudioManager.RINGER_MODE_NORMAL
+            notifications?.isNotificationPolicyAccessGranted == true -> AudioManager.RINGER_MODE_SILENT
+            else -> AudioManager.RINGER_MODE_VIBRATE
+        }
+        runCatching { audio.ringerMode = mode }
+    }
+
+    fun openMobileData(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            start(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+        ) {
+            return
+        }
+        start(context, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+    }
+
+    fun openBatterySaver(context: Context) {
+        start(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+    }
+
+    fun openCast(context: Context) {
+        if (!start(context, Intent(Settings.ACTION_CAST_SETTINGS))) {
+            start(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
+    }
+
+    /** The phone's calculator: the standard category first, then common packages. */
+    fun openCalculator(context: Context): Boolean {
+        val selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR)
+        if (start(context, selector)) return true
+        val known = listOf(
+            "com.sec.android.app.popupcalculator",
+            "com.google.android.calculator",
+            "com.android.calculator2",
+            "com.miui.calculator",
+            "com.oneplus.calculator",
+        )
+        for (pkg in known) {
+            val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            if (start(context, launch)) return true
+        }
+        return false
     }
 
     fun openBluetooth(context: Context) {

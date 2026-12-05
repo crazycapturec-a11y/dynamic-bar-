@@ -150,6 +150,9 @@ object IslandController {
             pickContent(m, c, ch, t, n, s)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
 
+    /** The current player, whatever the island is showing (Control Centre, lock screen). */
+    val nowPlaying: StateFlow<IslandContent.Music?> = media.asStateFlow()
+
     fun setMedia(value: IslandContent.Music?) {
         media.value = value
     }

@@ -86,6 +86,7 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
             onBackground = Glass.Text,
             onSurface = Glass.Text,
         ),
+        typography = appTypography(),
         content = content,
     )
 }

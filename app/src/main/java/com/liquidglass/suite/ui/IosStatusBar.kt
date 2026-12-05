@@ -167,7 +167,7 @@ fun IosStatusBar(
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.2.sp,
-            style = TextStyle(shadow = barShadow),
+            style = TextStyle(shadow = barShadow, fontFamily = AppFont),
         )
 
         Spacer(Modifier.weight(1f))
