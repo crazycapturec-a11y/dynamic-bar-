@@ -99,6 +99,8 @@ private enum class Page(val title: String, val parentName: String? = null) {
     SystemClutter("Hide System Clutter", "LockScreen"),
     FilterSummary("Filter & Summary", "LockScreen"),
     BlurGlass("Blur & Liquid Glass"),
+    Smart("Smart Features"),
+    History("Notification History", "Smart"),
     ControlCenter("Control Center"),
     Launcher("Launcher"),
     Permissions("Permissions"),
@@ -217,6 +219,8 @@ fun LiquidGlassApp() {
                 Page.SystemClutter -> SettingsPage(shown.title, back) { ClutterPage() }
                 Page.FilterSummary -> SettingsPage(shown.title, back) { FilterSummaryPage() }
                 Page.BlurGlass -> SettingsPage(shown.title, back) { BlurGlassPage() }
+                Page.Smart -> SettingsPage(shown.title, back) { SmartFeaturesPage { open(Page.History) } }
+                Page.History -> SettingsPage(shown.title, back) { HistoryPage() }
                 Page.ControlCenter -> SettingsPage(shown.title, back) { ControlCenterPage(access, actions) }
                 Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage() }
                 Page.Permissions -> SettingsPage(shown.title, back) { PermissionsPage(access, actions) }
@@ -385,6 +389,13 @@ private fun MainPage(
         NavRow("Launcher", R.drawable.ic_set_grid, SetUi.Teal, value = iconStyle.name) { open(Page.Launcher) }
         RowGap()
         NavRow("Blur & Liquid Glass", R.drawable.ic_cc_brightness, SetUi.Blue) { open(Page.BlurGlass) }
+        RowGap()
+        NavRow(
+            "Smart Features",
+            R.drawable.ic_cc_bolt,
+            SetUi.Purple,
+            subtitle = "Codes, edge lighting, history, mute",
+        ) { open(Page.Smart) }
 
         SectionHeader("General")
         val missing = access.coreMissing

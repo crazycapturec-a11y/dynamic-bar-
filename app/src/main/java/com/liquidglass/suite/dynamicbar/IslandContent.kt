@@ -93,10 +93,14 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
     Ringer(3, lingering = false),
     Headset(4, lingering = false),
     Vpn(5, lingering = false),
+    /** A security code (OTP) from a message, with Copy. */
+    Code(0, lingering = false),
+    /** Do Not Disturb / Focus switched on or off. */
+    Focus(3, lingering = false),
 }
 
 /** The optional button on an expanded status pill. */
-enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic }
+enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic, CopyCode }
 
 /**
  * The island's priority order, kept free of Android types so it can be unit
@@ -307,6 +311,21 @@ object IslandController {
 
     fun clearStatus(kind: StatusKind) {
         if (statuses.value.containsKey(kind)) statuses.update { it - kind }
+    }
+
+    private val _cameraInUse = MutableStateFlow(false)
+    private val _micInUse = MutableStateFlow(false)
+
+    /** iOS privacy indicators: green dot = camera, orange dot = microphone. */
+    val cameraInUse: StateFlow<Boolean> = _cameraInUse.asStateFlow()
+    val micInUse: StateFlow<Boolean> = _micInUse.asStateFlow()
+
+    fun setCameraInUse(value: Boolean) {
+        _cameraInUse.value = value
+    }
+
+    fun setMicInUse(value: Boolean) {
+        _micInUse.value = value
     }
 
     fun requestCollapse() {

@@ -3,6 +3,62 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.18
+
+Installs over 1.17. The first batch of the 365-feature plan: smart notification features, privacy dots and native clock digits. Everything is in Settings → **Smart Features**.
+
+**Security codes in the island**
+
+- A one-time code in a message (OTP, verification code, PIN) pops out of the island as a card with a **Copy** button.
+- It works with English, Tamil, Sinhala and Hindi wording. It skips amounts, dates and phone numbers.
+- Turn on **Copy automatically** and the code goes straight to the clipboard. The clipboard marks it as sensitive, so Android hides the preview.
+- Codes are found on the phone only. They are never stored or sent anywhere.
+- The card only appears while the phone is unlocked.
+
+**Edge lighting**
+
+- The screen edges glow when a notification arrives. Pick Rainbow, App colour or White.
+- Updates to the same notification (download progress and so on) don't light up again. Nothing lights up during Do Not Disturb or for silent notifications.
+- It needs the accessibility helper or "Display over other apps".
+
+**Announce notifications**
+
+- New notifications are read aloud (app, sender, message) while headphones or buds are connected. Never on the speaker.
+- Off by default. It only reads while the phone is unlocked.
+
+**Notification history**
+
+- The last 300 notifications are kept on this phone, grouped by day.
+- Search by app, sender or text. Tap one to open the app. **Clear History** wipes it.
+- They are stored in the app's private storage. Turn the switch off to stop keeping new ones.
+
+**Mute an app for 1 hour or for today**
+
+- Long-press a notification. Under the actions there are now **Mute 1 Hour** and **Mute Today**.
+- A muted app gets no island, banner, edge light or voice. Its notifications still go to the Android shade.
+- Muted apps are listed in Smart Features with an **Unmute** button.
+
+**Camera and microphone dots**
+
+- A green dot on the island while any app uses the camera, orange while one records with the microphone, as on iOS.
+- When the island is idle it grows slightly to hold the dot. With an activity showing, the dot sits beside the island.
+- The torch doesn't count as the camera. "Hey Google" / Bixby wake-word listening doesn't count as the microphone.
+
+**Focus pill**
+
+- Turning Do Not Disturb on or off shows a pill in the island: Do Not Disturb, Priority only, Alarms only, or Focus Off.
+
+**Clock digits in your language**
+
+- The lock screen clock can use Tamil (௧௨:௪௫), Sinhala, Hindi or Arabic digits. Settings → Smart Features → Lock screen clock digits.
+- Only the clock changes. The rest of the phone stays as it is.
+- The Sinhala digits are the traditional Sinhala numerals. Some fonts draw them in a fallback style.
+
+**Limits**
+
+- Announce uses your phone's text-to-speech voice and language.
+- The camera/mic dots use Android's public callbacks. A few system apps may not report through them.
+
 ## 1.17
 
 Installs over 1.16. Fixes from your 1.16 feedback, plus one new effect.

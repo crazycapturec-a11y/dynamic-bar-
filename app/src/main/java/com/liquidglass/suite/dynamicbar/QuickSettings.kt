@@ -41,6 +41,9 @@ object QuickSettings {
     @Volatile
     private var torchOn = false
 
+    /** Last known torch state (the privacy dot ignores the camera while the torch holds it). */
+    val isTorchOn: Boolean get() = torchOn
+
     fun read(context: Context): State {
         watchTorch(context)
         val wifi = runCatching {
