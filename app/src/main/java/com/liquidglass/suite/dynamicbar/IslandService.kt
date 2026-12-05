@@ -40,7 +40,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.liquidglass.suite.MainActivity
 import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
+import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
+import com.liquidglass.suite.dynamicbar.sources.StatusPills
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.ui.LiquidGlassTheme
 import kotlinx.coroutines.CoroutineScope
@@ -88,6 +90,22 @@ class IslandService : Service() {
             combine(IslandPrefs.geometry, IslandPrefs.autoAnchor) { geometry, _ -> geometry }
                 .collect { applyGeometry(it) }
         }
+
+        // Start, stop or restart the extra pills whenever their switches change.
+        coroutineScope.launch {
+            combine(
+                IslandPrefs.pills,
+                IslandPrefs.ringerPill,
+                IslandPrefs.torchPill,
+                IslandPrefs.vpnPill,
+                IslandPrefs.headsetPill,
+            ) { pills, ringer, torch, vpn, headset ->
+                pills && (ringer || torch || vpn || headset)
+            }.collect { on ->
+                StatusPills.stop(this@IslandService)
+                if (on) StatusPills.start(this@IslandService)
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -104,6 +122,7 @@ class IslandService : Service() {
         scope = null
         LockTrigger.stop(this)
         BatteryWatcher.stop(this)
+        StatusPills.stop(this)
         detachOverlay()
         runningFlag.value = false
         super.onDestroy()
@@ -280,6 +299,7 @@ private fun IslandOverlay() {
                 content = content,
                 widthScale = geometry.widthScale,
                 onAction = { action -> IslandActions.handle(context, action) },
+                onSeek = { position -> MediaActions.seekTo(position) },
             )
         }
     }
