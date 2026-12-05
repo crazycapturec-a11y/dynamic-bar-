@@ -287,6 +287,33 @@ object QuickSettings {
         return false
     }
 
+    /**
+     * Android's own “Allow <app> to turn Bluetooth on/off?” request. Apps may
+     * not flip Bluetooth silently on Android 13+, but this system popup does it
+     * with one tap. Needs BLUETOOTH_CONNECT on Android 12+.
+     */
+    fun bluetoothRequest(turnOn: Boolean): Intent =
+        Intent(if (turnOn) BLUETOOTH_REQUEST_ENABLE else BLUETOOTH_REQUEST_DISABLE)
+
+    private const val BLUETOOTH_REQUEST_ENABLE = "android.bluetooth.adapter.action.REQUEST_ENABLE"
+    private const val BLUETOOTH_REQUEST_DISABLE = "android.bluetooth.adapter.action.REQUEST_DISABLE"
+
+    /** True when the Bluetooth popup may be shown (Android 12+ asks for Nearby devices first). */
+    fun canRequestBluetooth(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** The small Wi-Fi sheet with the on/off switch (Android 10+), else Wi-Fi settings. */
+    fun openWifiPanel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            start(context, Intent(Settings.Panel.ACTION_WIFI))
+        ) {
+            return
+        }
+        start(context, Intent(Settings.ACTION_WIFI_SETTINGS))
+    }
+
     fun openBluetooth(context: Context) {
         start(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
     }

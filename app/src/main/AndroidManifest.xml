@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Lock screen gallery: switching sets the phone's lock (and home) wallpaper. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Control Centre: system-wide brightness and rotation lock. Granted by the user
          under "Modify system settings"; without it brightness only changes for this app. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"

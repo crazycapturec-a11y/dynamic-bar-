@@ -47,6 +47,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.TabularDigits
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -203,16 +205,34 @@ fun DynamicIsland(
     // Opening: soft and bouncy, width slightly ahead of height so it stretches
     // like liquid. Closing: firmer, with only a hint of overshoot.
     val opening = presentation >= Presentation.WideAlert
+    // iOS-like response (~0.45 s) with a small, soft overshoot; height trails width a touch.
     val width by animateDpAsState(
         targetWidth,
-        if (opening) spring(0.64f, 290f, 0.5.dp) else spring(0.80f, 400f, 0.5.dp),
+        if (opening) spring(0.72f, 210f, 0.5.dp) else spring(0.86f, 300f, 0.5.dp),
         label = "islandWidth",
     )
     val height by animateDpAsState(
         targetHeight,
-        if (opening) spring(0.70f, 240f, 0.5.dp) else spring(0.86f, 440f, 0.5.dp),
+        if (opening) spring(0.78f, 185f, 0.5.dp) else spring(0.90f, 320f, 0.5.dp),
         label = "islandHeight",
     )
+
+    // The overlay window wraps this composable, and resizing a window on every
+    // frame is what made the island stutter. So the frame jumps straight to the
+    // size the island is heading for (with room for the spring's overshoot) and
+    // only tightens once the island has settled: two window resizes per change
+    // instead of one per frame.
+    var frameWidth by remember { mutableStateOf(targetWidth) }
+    var frameHeight by remember { mutableStateOf(targetHeight) }
+    LaunchedEffect(targetWidth, targetHeight) {
+        frameWidth = maxOf(frameWidth, targetWidth + FrameSlackWidth)
+        frameHeight = maxOf(frameHeight, targetHeight + FrameSlackHeight)
+        snapshotFlow {
+            abs((width - targetWidth).value) < 0.6f && abs((height - targetHeight).value) < 0.6f
+        }.first { it }
+        frameWidth = targetWidth + 12.dp
+        frameHeight = targetHeight + 4.dp
+    }
 
     // Touch: the island swells under your finger and stretches when pulled.
     val interaction = remember { MutableInteractionSource() }
@@ -262,8 +282,8 @@ fun DynamicIsland(
         modifier
             .padding(start = EdgeRoom, end = EdgeRoom, bottom = EdgeRoom)
             .offset { IntOffset(shake.value.roundToInt(), 0) }
-            .width(boxWidth + reserve * 2)
-            .height(boxHeight),
+            .width(maxOf(frameWidth, boxWidth) + reserve * 2)
+            .height(maxOf(frameHeight, boxHeight)),
         contentAlignment = Alignment.TopCenter,
     ) {
         if (bubbleOn && bubble != null) {
@@ -353,10 +373,13 @@ fun DynamicIsland(
                 contentAlignment = Alignment.Center,
                 transitionSpec = {
                     val grows = targetState.presentation >= initialState.presentation
-                    val enter = fadeIn(tween(if (grows) 260 else 200, delayMillis = if (grows) 90 else 50)) +
-                        scaleIn(spring(0.72f, 320f), initialScale = if (grows) 0.80f else 1.12f)
-                    val exit = fadeOut(tween(120)) +
-                        scaleOut(tween(200), targetScale = if (grows) 1.10f else 0.84f)
+                    // iOS: the old content blurs away at once, the new content
+                    // arrives once the shape has mostly opened (it rides the
+                    // tail of the spring) and settles from slightly small.
+                    val enter = fadeIn(tween(if (grows) 240 else 180, delayMillis = if (grows) 110 else 40)) +
+                        scaleIn(spring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f)
+                    val exit = fadeOut(tween(if (grows) 100 else 140)) +
+                        scaleOut(tween(180), targetScale = if (grows) 1.06f else 0.88f)
                     (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "islandBody",
@@ -382,6 +405,10 @@ fun DynamicIsland(
         }
     }
 }
+
+/** Extra room the window keeps while the island springs open (covers the overshoot). */
+private val FrameSlackWidth = 28.dp
+private val FrameSlackHeight = 22.dp
 
 /** iOS-style rubber band: follows the finger at first, then resists. */
 private fun rubberBand(distance: Dp, limit: Dp): Dp {

@@ -160,7 +160,45 @@ object AppRepository {
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(entry.packageName, entry.activityName))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        runCatching { context.startActivity(intent) }
+        // iOS zoom: the app grows out of the icon that was tapped.
+        val source = IconBounds.take()
+        val options = source?.let { (view, rect) ->
+            intent.sourceBounds = rect
+            runCatching {
+                android.app.ActivityOptions.makeScaleUpAnimation(view, rect.left, rect.top, rect.width(), rect.height())
+                    .toBundle()
+            }.getOrNull()
+        }
+        runCatching { context.startActivity(intent, options) }
+            .onFailure { runCatching { context.startActivity(intent) } }
+    }
+
+    /** Uninstall prompt for an app (\u201cDelete App\u201d). */
+    fun uninstall(context: Context, entry: AppEntry) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", entry.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Phone, Messages, browser and camera for a fresh dock, like the iPhone's. */
+    fun defaultDock(context: Context, apps: List<AppEntry>): List<String> {
+        val pm = context.packageManager
+        fun pkgFor(intent: Intent): String? = runCatching {
+            pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName?.takeIf { it != "android" }
+        }.getOrNull()
+        val wanted = listOfNotNull(
+            pkgFor(Intent(Intent.ACTION_DIAL)),
+            pkgFor(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:"))),
+            pkgFor(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))),
+            pkgFor(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
+        )
+        val picked = wanted.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg }?.key }.distinct()
+        val filler = apps.map { it.key }.filter { it !in picked }
+        return (picked + filler).take(LayoutOps.DOCK_SIZE)
     }
 
     /** Opens an app by package name, used when a notification has no tap action. */
@@ -269,6 +307,10 @@ object LayoutStore {
     private val _widgets = MutableStateFlow<List<HomeWidget>>(emptyList())
     val widgets: StateFlow<List<HomeWidget>> = _widgets.asStateFlow()
 
+    /** Apps removed from the Home Screen; they stay in the App Library. */
+    private val _hidden = MutableStateFlow<Set<String>>(emptySet())
+    val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -281,7 +323,28 @@ object LayoutStore {
         } else {
             HomeGrid.DefaultWidgets
         }
+        _hidden.value = LayoutCodec.decodeDock(store.getString("hidden", null)).toSet()
         if (!store.contains("widgets")) save()
+    }
+
+    /** Fills the dock with iPhone-like defaults once, on the very first launch. */
+    fun seedDock(keys: List<String>) {
+        val store = prefs ?: return
+        if (store.getBoolean("dock_seeded", false)) return
+        store.edit().putBoolean("dock_seeded", true).apply()
+        if (_dock.value.isEmpty() && keys.isNotEmpty()) setDock(keys)
+    }
+
+    /** \u201cRemove from Home Screen\u201d: off the pages, still in the App Library. */
+    fun hide(key: String) {
+        _hidden.value = _hidden.value + key
+        save()
+    }
+
+    /** \u201cAdd to Home Screen\u201d from the App Library. */
+    fun unhide(key: String) {
+        _hidden.value = _hidden.value - key
+        save()
     }
 
     private fun save() {
@@ -291,6 +354,7 @@ object LayoutStore {
             .putString("dock", LayoutCodec.encodeDock(_dock.value))
             .putString("order", LayoutCodec.encodeDock(_order.value))
             .putString("widgets", HomeGrid.encodeWidgets(_widgets.value))
+            .putString("hidden", LayoutCodec.encodeDock(_hidden.value.toList()))
             .apply()
     }
 
@@ -368,10 +432,49 @@ object HomePrefs {
         _iconStyle.value = runCatching {
             IconStyle.valueOf(store.getString("icon_style", IconStyle.Glass.name)!!)
         }.getOrDefault(IconStyle.Glass)
+        loadExtras(store)
     }
 
     fun setIconStyle(style: IconStyle) {
         _iconStyle.value = style
         prefs?.edit()?.putString("icon_style", style.name)?.apply()
+    }
+
+    /** iOS 18 \u201cLarge\u201d icons: bigger icons without names. */
+    private val _largeIcons = MutableStateFlow(false)
+    val largeIcons: StateFlow<Boolean> = _largeIcons.asStateFlow()
+
+    fun setLargeIcons(value: Boolean) {
+        _largeIcons.value = value
+        prefs?.edit()?.putBoolean("large_icons", value)?.apply()
+    }
+
+    internal fun loadExtras(store: android.content.SharedPreferences) {
+        _largeIcons.value = store.getBoolean("large_icons", false)
+    }
+}
+
+/**
+ * Where the last tapped icon is on screen, so the app can zoom out of it.
+ * Only used for a moment after the tap.
+ */
+object IconBounds {
+    private var view: java.lang.ref.WeakReference<android.view.View>? = null
+    private var rect: android.graphics.Rect? = null
+    private var at = 0L
+
+    fun record(view: android.view.View, rect: android.graphics.Rect) {
+        this.view = java.lang.ref.WeakReference(view)
+        this.rect = rect
+        at = android.os.SystemClock.uptimeMillis()
+    }
+
+    fun take(): Pair<android.view.View, android.graphics.Rect>? {
+        val v = view?.get()
+        val r = rect
+        val fresh = android.os.SystemClock.uptimeMillis() - at < 1_000L
+        view = null
+        rect = null
+        return if (v != null && r != null && fresh) v to r else null
     }
 }

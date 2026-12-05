@@ -1025,7 +1025,7 @@ internal fun ColumnScope.BlurGlassPage() {
             "Live blur supported",
             value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Yes" else "No",
         )
-        Footnote("Android 12 and newer can blur in real time. Older phones use the picture below.")
+        Footnote("Blur strength also sets how much the wallpaper blurs behind Control Centre, Notification Centre and the app menu on the home screen (Android 12+). Lock screen glass uses the picture below.")
         RowGap()
         WallpaperRow()
         RowGap()

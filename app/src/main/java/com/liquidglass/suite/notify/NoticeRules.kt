@@ -177,7 +177,7 @@ object NoticeRules {
         "using battery", "app updated", "apps updated", "updates available", "update available",
         "successfully installed", "successfully updated", "installed", "device care", "android system",
         "checking for updates", "optimised", "optimized", "keyboard", "choose input method",
-        "wireless debugging", "sim card", "sensors off",
+        "wireless debugging", "sim card", "sensors off", "more notification", "more notifications",
     )
 
     fun isSystemNoise(facts: NoticeFacts): Boolean {

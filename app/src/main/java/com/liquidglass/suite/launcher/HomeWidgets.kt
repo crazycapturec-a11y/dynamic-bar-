@@ -214,15 +214,33 @@ private fun WidgetSurface(tint: Color, clear: Boolean, modifier: Modifier, conte
 private fun WeatherWidget(size: WidgetSize, data: HomeWidgetData) {
     val weather = data.weather
     if (weather == null) {
+        // The iOS layout with dashes until the first forecast arrives.
         Column(Modifier.fillMaxSize()) {
-            Text("Weather", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            CityLine("My Location")
+            Text("--\u00b0", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
             Spacer(Modifier.weight(1f))
-            WeatherGlyph(Sky.PartlyCloudy, true, 30.dp)
-            Spacer(Modifier.height(6.dp))
+            if (size != WidgetSize.Small) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf("Now", "+1", "+2", "+3", "+4", "+5").forEach { hour ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(hour, color = SoftWhite, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            WeatherGlyph(Sky.PartlyCloudy, true, 18.dp, color = Color.White.copy(alpha = 0.55f))
+                            Spacer(Modifier.height(4.dp))
+                            Text("--\u00b0", color = SoftWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            } else {
+                WeatherGlyph(Sky.PartlyCloudy, true, 20.dp)
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 if (data.hasLocation) "Updating\u2026" else "Tap to allow location",
                 color = SoftWhite,
                 fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 lineHeight = 15.sp,
             )
         }

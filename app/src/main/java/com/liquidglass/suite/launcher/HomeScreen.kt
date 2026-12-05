@@ -101,9 +101,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.ui.AppFont
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import com.liquidglass.suite.ui.ControlCenter
+import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.ui.WallpaperBlurEffect
 
-private val DockShape = RoundedCornerShape(34.dp)
+private val DockShape = RoundedCornerShape(38.dp)
 private val Dim = Color(0xFFC7CCD6)
 
 /** Which of the two iOS panels is pulled down, if any. */
@@ -125,27 +135,37 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val dockKeys by LayoutStore.dock.collectAsState()
     val order by LayoutStore.order.collectAsState()
     val widgets by LayoutStore.widgets.collectAsState()
+    val hidden by LayoutStore.hidden.collectAsState()
     val style by HomePrefs.iconStyle.collectAsState()
+    val large by HomePrefs.largeIcons.collectAsState()
 
     var searching by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(HomePanel.None) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    val menuAnchor = PressedIcon.rect
     var openFolder by remember { mutableStateOf<Folder?>(null) }
     var defaultHome by remember { mutableStateOf(isDefaultHome(context)) }
     // iOS jiggle mode: long-press the home screen, then drag, add (+) or remove (–).
     var editing by remember { mutableStateOf(false) }
     var gallery by remember { mutableStateOf(false) }
     var resizing by remember { mutableStateOf<HomeWidget?>(null) }
+    var customising by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<AppEntry?>(null) }
 
     val byKey = remember(apps) { apps.associateBy { it.key } }
 
-    val dockApps = remember(dockKeys, apps) {
-        val pinned = dockKeys.mapNotNull { byKey[it] }.take(4)
-        val filler = apps.filter { it.key !in dockKeys && pinned.none { p -> p.key == it.key } }
-        (pinned + filler).take(4)
+    // A fresh install gets an iPhone-like dock: Phone, Messages, browser, camera.
+    LaunchedEffect(apps.isNotEmpty()) {
+        if (apps.isNotEmpty()) LayoutStore.seedDock(AppRepository.defaultDock(context, apps))
     }
+    val dockApps = remember(dockKeys, apps) { dockKeys.mapNotNull { byKey[it] }.take(4) }
 
-    val items = remember(order, apps, folders, widgets) { HomeGrid.items(order, apps, folders, widgets) }
+    // Like iOS, an app in the dock is not on the pages too, and removed apps
+    // live on only in the App Library.
+    val offPages = remember(hidden, dockApps) { hidden + dockApps.map { it.key } }
+    val items = remember(order, apps, folders, widgets, offPages) {
+        HomeGrid.items(order, apps, folders, widgets, offPages)
+    }
     val tokens = remember(items) { items.map { HomeGrid.token(it) } }
     val spots = remember(items) { HomeGrid.pack(items.map { HomeGrid.span(it) }) }
     val pageCount = HomeGrid.pageCount(spots)
@@ -162,6 +182,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     }
 
     BackHandler(enabled = editing) { editing = false }
+    BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }
+    BackHandler(enabled = menuApp != null) { menuApp = null }
 
     Box(
         Modifier
@@ -201,11 +223,16 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 )
         )
 
-        // Frosted home screen behind an open panel, like iOS (Android 12+).
+        // Frosted home screen behind an open panel, like iOS (Android 12+): the
+        // icons blur in the app and the wallpaper blurs through the window.
+        // Both follow Blur & Liquid Glass → Blur strength.
+        val blurStrength by GlassPrefs.blur.collectAsState()
+        val frosted = panel != HomePanel.None || menuApp != null
         val panelBlur by animateDpAsState(
-            targetValue = if (panel == HomePanel.None) 0.dp else 28.dp,
+            targetValue = if (frosted) (6f + blurStrength * 40f).dp else 0.dp,
             label = "panelBlur",
         )
+        WallpaperBlurEffect(active = frosted)
 
         Column(
             Modifier
@@ -216,13 +243,17 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             // Android's own status bar is shown (transparent) above the home screen.
             Spacer(Modifier.statusBarsPadding())
             if (editing) {
-                EditBar(onAdd = { gallery = true }, onDone = { editing = false })
-            } else {
-                TopBar(
-                    defaultHome = defaultHome,
+                EditBar(
+                    onAddWidget = { gallery = true },
+                    onCustomise = { customising = true },
                     onSettings = onOpenSettings,
-                    onSetDefault = { defaultHome = openHomeSettings(context) },
+                    onDone = { editing = false },
                 )
+            } else if (!defaultHome) {
+                SetDefaultChip { defaultHome = openHomeSettings(context) }
+            } else {
+                // iOS has nothing above the icons but the status bar.
+                Spacer(Modifier.height(EditBarHeight))
             }
 
             HorizontalPager(
@@ -238,6 +269,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         spots = spots,
                         byKey = byKey,
                         style = style,
+                        large = large,
                         widgetData = widgetData,
                         editing = editing,
                         onEdit = { editing = it },
@@ -259,6 +291,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         },
                         onRemoveWidget = { LayoutStore.removeWidget(it.id) },
                         onRemoveFolder = { LayoutStore.deleteFolder(it.id) },
+                        onRemoveApp = { removing = it },
                         onDrop = { token, row, col ->
                             LayoutStore.setOrder(HomeGrid.dropTarget(tokens, spots, token, page, row, col))
                         },
@@ -300,11 +333,13 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         if (menu != null) {
             AppMenu(
                 app = menu,
+                anchor = menuAnchor,
+                style = style,
                 folders = folders,
                 pinned = menu.key in dockKeys,
+                onPages = menu.key !in hidden,
                 onDismiss = { menuApp = null },
                 onEdit = { editing = true; menuApp = null },
-                onOpen = { AppRepository.launch(context, menu); menuApp = null },
                 onInfo = { openAppInfo(context, menu); menuApp = null },
                 onPin = {
                     if (menu.key in dockKeys) LayoutStore.unpin(menu.key) else LayoutStore.pin(menu.key)
@@ -318,6 +353,32 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     LayoutStore.addToFolder(menu.key, folder.id)
                     menuApp = null
                 },
+                onRemove = { removing = menu; menuApp = null },
+                onAddToHome = { LayoutStore.unhide(menu.key); menuApp = null },
+            )
+        }
+
+        val toRemove = removing
+        if (toRemove != null) {
+            RemoveAppAlert(
+                app = toRemove,
+                onDelete = { AppRepository.uninstall(context, toRemove); removing = null },
+                onRemoveFromHome = {
+                    if (toRemove.key in dockKeys) LayoutStore.unpin(toRemove.key)
+                    LayoutStore.hide(toRemove.key)
+                    removing = null
+                },
+                onCancel = { removing = null },
+            )
+        }
+
+        if (customising) {
+            HomeCustomiseSheet(
+                style = style,
+                large = large,
+                onStyle = { HomePrefs.setIconStyle(it) },
+                onLarge = { HomePrefs.setLargeIcons(it) },
+                onDismiss = { customising = false },
             )
         }
 
@@ -399,6 +460,7 @@ private fun GridPage(
     spots: List<GridSpot>,
     byKey: Map<String, AppEntry>,
     style: IconStyle,
+    large: Boolean,
     widgetData: HomeWidgetData,
     editing: Boolean,
     onEdit: (Boolean) -> Unit,
@@ -408,6 +470,7 @@ private fun GridPage(
     onWidget: (HomeWidget) -> Unit,
     onRemoveWidget: (HomeWidget) -> Unit,
     onRemoveFolder: (Folder) -> Unit,
+    onRemoveApp: (AppEntry) -> Unit,
     onDrop: (token: String, row: Int, col: Int) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -452,18 +515,19 @@ private fun GridPage(
                     cellHpx = cellHpx,
                     editing = editing,
                     seed = order,
-                    removable = items[index] !is HomeItem.AppItem,
+                    removable = true,
+                    isWidget = items[index] is HomeItem.WidgetItem,
                     onRemove = {
                         when (val item = items[index]) {
                             is HomeItem.WidgetItem -> onRemoveWidget(item.widget)
                             is HomeItem.FolderItem -> onRemoveFolder(item.folder)
-                            is HomeItem.AppItem -> Unit
+                            is HomeItem.AppItem -> onRemoveApp(item.app)
                         }
                     },
                     onDrop = { row, col -> onDrop(token, row, col) },
                 ) {
                     when (val item = items[index]) {
-                        is HomeItem.AppItem -> AppCell(item.app, style, onLaunch, onAppMenu, editing)
+                        is HomeItem.AppItem -> AppCell(item.app, style, onLaunch, onAppMenu, editing, large)
                         is HomeItem.FolderItem -> FolderCell(
                             folder = item.folder,
                             members = item.folder.keys.mapNotNull { byKey[it] },
@@ -496,6 +560,7 @@ private fun GridItem(
     editing: Boolean,
     seed: Int,
     removable: Boolean,
+    isWidget: Boolean = false,
     onRemove: () -> Unit,
     onDrop: (row: Int, col: Int) -> Unit,
     content: @Composable () -> Unit,
@@ -569,7 +634,7 @@ private fun GridItem(
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 2.dp, top = 2.dp)
+                    .padding(start = if (isWidget) 2.dp else 6.dp, top = if (isWidget) 2.dp else 4.dp)
                     .size(22.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF5A5A60).copy(alpha = 0.92f))
@@ -635,32 +700,79 @@ private fun AppCell(
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
     editing: Boolean = false,
+    large: Boolean = false,
+    showLabel: Boolean = !large,
 ) {
+    val view = LocalView.current
+    var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // Pressing an icon dims it a little, like iOS.
+    var pressed by remember { mutableStateOf(false) }
+    val dim by animateFloatAsState(if (pressed) 0.55f else 1f, tween(90), label = "iconPress")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.pointerInput(app.key, editing) {
             if (editing) return@pointerInput
             detectTapGestures(
-                onTap = { onLaunch(app) },
-                onLongPress = { onLongPress(app) },
+                onPress = {
+                    pressed = true
+                    tryAwaitRelease()
+                    pressed = false
+                },
+                onTap = {
+                    bounds?.let { b ->
+                        IconBounds.record(
+                            view,
+                            android.graphics.Rect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt()),
+                        )
+                    }
+                    onLaunch(app)
+                },
+                onLongPress = {
+                    pressed = false
+                    PressedIcon.rect = bounds
+                    onLongPress(app)
+                },
             )
         },
     ) {
-        AppIcon(app, 58.dp, style)
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = app.label,
-            color = Color.White,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(70.dp),
+        AppIcon(
+            app,
+            if (large) LargeIconSize else IconSize,
+            style,
+            Modifier
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .graphicsLayer { alpha = dim },
         )
+        if (showLabel) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = app.label,
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                style = LabelStyle,
+                modifier = Modifier.width(76.dp),
+            )
+        }
     }
 }
+
+/** The long-pressed icon's place on screen, so its menu can open beside it. */
+private object PressedIcon {
+    var rect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+}
+
+private val IconSize = 60.dp
+private val LargeIconSize = 68.dp
+private val EditBarHeight = 46.dp
+private val LabelStyle = TextStyle(
+    fontFamily = AppFont,
+    shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), 3f),
+)
 
 @Composable
 private fun FolderCell(
@@ -678,7 +790,7 @@ private fun FolderCell(
             detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
         },
     ) {
-        FolderIcon(folder, members, 58.dp, style)
+        FolderIcon(folder, members, IconSize, style)
         Spacer(Modifier.height(5.dp))
         Text(
             text = folder.name,
@@ -694,38 +806,87 @@ private fun FolderCell(
     }
 }
 
-/** Jiggle-mode bar: + opens the widget gallery, Done leaves jiggle mode. */
+/**
+ * iOS 18 jiggle-mode bar: “Edit” on the left opens Add Widget / Customise,
+ * “Done” on the right leaves jiggle mode.
+ */
 @Composable
-private fun EditBar(onAdd: () -> Unit, onDone: () -> Unit) {
+private fun EditBar(
+    onAddWidget: () -> Unit,
+    onCustomise: () -> Unit,
+    onSettings: () -> Unit,
+    onDone: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().height(EditBarHeight).padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            EditPill("Edit") { menu = !menu }
+            Spacer(Modifier.weight(1f))
+            EditPill("Done", onClick = onDone)
+        }
+        if (menu) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, with(LocalDensity.current) { (EditBarHeight - 4.dp).roundToPx() }),
+                onDismissRequest = { menu = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier
+                        .width(230.dp)
+                        .shadow(24.dp, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MenuColor)
+                ) {
+                    MenuItem("Add Widget", R.drawable.ic_cc_add) { menu = false; onAddWidget() }
+                    MenuDivider()
+                    MenuItem("Customise", R.drawable.ic_set_grid) { menu = false; onCustomise() }
+                    MenuDivider()
+                    MenuItem("Liquid Glass Settings", R.drawable.ic_set_tune) { menu = false; onSettings() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditPill(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = Color.White,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.24f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 7.dp),
+    )
+}
+
+private val MenuColor = Color(0xF0262629)
+
+@Composable
+private fun MenuItem(label: String, icon: Int?, color: Color = Color.White, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                .clickable(onClick = onAdd),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_cc_add), "Add widget", tint = Color.White, modifier = Modifier.size(18.dp))
+        Text(label, color = color, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (icon != null) {
+            Spacer(Modifier.width(10.dp))
+            Icon(painterResource(icon), null, tint = color, modifier = Modifier.size(19.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "Done",
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                .clickable(onClick = onDone)
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-        )
     }
+}
+
+@Composable
+private fun MenuDivider() {
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.14f)))
 }
 
 @Composable
@@ -742,22 +903,14 @@ private fun Dock(
                 .clip(DockShape)
                 .background(Color.White.copy(alpha = 0.13f))
                 .border(0.8.dp, Color.White.copy(alpha = 0.22f), DockShape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .height(86.dp)
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             apps.forEach { app ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.pointerInput(app.key) {
-                            detectTapGestures(
-                                onTap = { onLaunch(app) },
-                                onLongPress = { onLongPress(app) },
-                            )
-                        }
-                    ) {
-                        AppIcon(app, 56.dp, style)
-                    }
+                    AppCell(app, style, onLaunch, onLongPress, showLabel = false)
                 }
             }
         }
@@ -824,66 +977,21 @@ private fun SearchPill(onClick: () -> Unit) {
 /* Top bar                                                             */
 /* ------------------------------------------------------------------ */
 
+/** Shown until Liquid Glass is the default home app. */
 @Composable
-private fun TopBar(
-    defaultHome: Boolean,
-    onSettings: () -> Unit,
-    onSetDefault: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (!defaultHome) {
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .clickable(onClick = onSetDefault)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF30D158)))
-                Spacer(Modifier.width(7.dp))
-                Text("Set as home app", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Box(
+private fun SetDefaultChip(onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(EditBarHeight).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+        Row(
             Modifier
-                .size(34.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                .clickable(onClick = onSettings),
-            contentAlignment = Alignment.Center,
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Canvas(Modifier.size(15.dp)) {
-                val stroke = size.minDimension * 0.13f
-                drawCircle(
-                    color = Color.White,
-                    radius = size.minDimension * 0.22f,
-                    style = Stroke(stroke),
-                )
-                repeat(8) { index ->
-                    val angle = index * (Math.PI / 4).toFloat()
-                    val inner = size.minDimension * 0.32f
-                    val outer = size.minDimension * 0.46f
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(
-                            size.width / 2f + inner * kotlin.math.cos(angle),
-                            size.height / 2f + inner * kotlin.math.sin(angle),
-                        ),
-                        end = Offset(
-                            size.width / 2f + outer * kotlin.math.cos(angle),
-                            size.height / 2f + outer * kotlin.math.sin(angle),
-                        ),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF30D158)))
+            Spacer(Modifier.width(7.dp))
+            Text("Set as home app", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -1030,60 +1138,169 @@ private fun SearchOverlay(
 /* Menus                                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The iOS long-press menu: the home screen blurs, the icon stays lifted where
+ * it was and the menu opens right beside it.
+ */
 @Composable
 private fun AppMenu(
     app: AppEntry,
+    anchor: androidx.compose.ui.geometry.Rect?,
+    style: IconStyle,
     folders: List<Folder>,
     pinned: Boolean,
+    onPages: Boolean,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
-    onOpen: () -> Unit,
     onInfo: () -> Unit,
     onPin: () -> Unit,
     onNewFolder: () -> Unit,
     onAddToFolder: (Folder) -> Unit,
+    onRemove: () -> Unit,
+    onAddToHome: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    val density = LocalDensity.current
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(app.key) { appear.animateTo(1f, spring(0.72f, 420f)) }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.18f * appear.value))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+    ) {
+        val screenW = with(density) { maxWidth.toPx() }
+        val screenH = with(density) { maxHeight.toPx() }
+        val rect = anchor ?: androidx.compose.ui.geometry.Rect(
+            Offset(screenW / 2f - 90f, screenH / 2f - 220f),
+            androidx.compose.ui.geometry.Size(180f, 180f),
+        )
+        val menuW = with(density) { 250.dp.toPx() }
+        val below = rect.center.y < screenH * 0.55f
+        val left = rect.left.coerceIn(with(density) { 12.dp.toPx() }, screenW - menuW - with(density) { 12.dp.toPx() })
+        val gap = with(density) { 10.dp.toPx() }
+
+        // The lifted icon, a touch bigger, exactly over the real one.
+        Box(
+            Modifier
+                .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+                .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
+                .graphicsLayer {
+                    val s = 1f + 0.08f * appear.value
+                    scaleX = s
+                    scaleY = s
+                }
+        ) {
+            AppIcon(app, with(density) { rect.width.toDp() }, style)
+        }
+
         Column(
             Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF21A1B20))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
-                .padding(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(app, 40.dp, IconStyle.Glass)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(app.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(app.packageName, color = Dim, fontSize = 10.sp, maxLines = 1)
+                .offset {
+                    IntOffset(
+                        left.roundToInt(),
+                        if (below) (rect.bottom + gap).roundToInt() else 0,
+                    )
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            MenuRow("Edit Home Screen") { onEdit() }
-            MenuRow("Open") { onOpen() }
-            MenuRow(if (pinned) "Remove from dock" else "Add to dock") { onPin() }
-            MenuRow("New folder with this app") { onNewFolder() }
+                .then(
+                    // Above the icon: the box reaches down to just above it, so
+                    // the menu stays inside its bounds (and stays tappable).
+                    if (below) Modifier else Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                        val bottom = (rect.top - gap).roundToInt()
+                            .coerceIn(placeable.height, maxOf(placeable.height, constraints.maxHeight))
+                        layout(placeable.width, bottom) {
+                            placeable.place(0, bottom - placeable.height)
+                        }
+                    }
+                )
+                .width(250.dp)
+                .graphicsLayer {
+                    alpha = appear.value.coerceIn(0f, 1f)
+                    val s = 0.6f + 0.4f * appear.value
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(0.15f, if (below) 0f else 1f)
+                }
+                .shadow(28.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(MenuColor)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            MenuItem("Edit Home Screen", R.drawable.ic_set_grid, onClick = onEdit)
+            MenuDivider()
+            MenuItem(if (pinned) "Remove from Dock" else "Add to Dock", R.drawable.ic_set_fit, onClick = onPin)
+            MenuDivider()
+            MenuItem("New Folder", R.drawable.ic_cc_add, onClick = onNewFolder)
             folders.forEach { folder ->
-                MenuRow("Move to \u201C${folder.name}\u201D") { onAddToFolder(folder) }
+                MenuDivider()
+                MenuItem("Move to \u201C${folder.name}\u201D", null) { onAddToFolder(folder) }
             }
-            MenuRow("App info") { onInfo() }
+            MenuDivider()
+            MenuItem("App Info", R.drawable.ic_set_tune, onClick = onInfo)
+            Box(Modifier.fillMaxWidth().height(7.dp).background(Color.Black.copy(alpha = 0.25f)))
+            if (onPages) {
+                MenuItem("Remove App", R.drawable.ic_cc_remove, color = IosRed, onClick = onRemove)
+            } else {
+                MenuItem("Add to Home Screen", R.drawable.ic_cc_add, onClick = onAddToHome)
+            }
+        }
+    }
+}
+
+private val IosRed = Color(0xFFFF453A)
+private val IosBlueText = Color(0xFF0A84FF)
+
+/** iOS \u201cRemove \u2018App\u2019?\u201d alert. */
+@Composable
+private fun RemoveAppAlert(
+    app: AppEntry,
+    onDelete: () -> Unit,
+    onRemoveFromHome: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Dialog(onDismissRequest = onCancel) {
+        Column(
+            Modifier
+                .width(270.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xF22C2C2E)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "Remove \u201C${app.label}\u201D?",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+            )
+            Text(
+                "Removing from Home Screen will keep the app in your App Library.",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp),
+            )
+            AlertButton("Delete App", IosRed, bold = false, onClick = onDelete)
+            AlertButton("Remove from Home Screen", IosBlueText, bold = false, onClick = onRemoveFromHome)
+            AlertButton("Cancel", IosBlueText, bold = true, onClick = onCancel)
         }
     }
 }
 
 @Composable
-private fun MenuRow(label: String, onClick: () -> Unit) {
+private fun AlertButton(label: String, color: Color, bold: Boolean, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.18f)))
     Text(
-        text = label,
-        color = Color.White,
-        fontSize = 13.5.sp,
+        label,
+        color = color,
+        fontSize = 17.sp,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 11.dp),
+            .padding(vertical = 12.dp),
     )
 }
 

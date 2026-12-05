@@ -99,6 +99,8 @@ fun NoticeStacks(
     style: CardStyle,
     group: Boolean,
     messengersFirst: Boolean,
+    /** How many stacks show before the rest fold into "N more". */
+    limit: Int = 3,
     onOpen: (ActiveNotice) -> Unit,
 ) {
     val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
@@ -134,12 +136,12 @@ fun NoticeStacks(
             }
             open.take(5).forEach { notice -> NoticeCard(notice, style, count = 1) { onOpen(notice) } }
         } else {
-            stacks.take(3).forEach { stack ->
+            stacks.take(limit).forEach { stack ->
                 NoticeStack(stack, style) {
                     if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
                 }
             }
-            val hidden = stacks.drop(3).sumOf { it.size }
+            val hidden = stacks.drop(limit).sumOf { it.size }
             if (hidden > 0) {
                 Text(
                     "$hidden more",

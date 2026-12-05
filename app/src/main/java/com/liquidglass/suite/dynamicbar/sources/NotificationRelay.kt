@@ -35,6 +35,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,6 +113,17 @@ class NotificationRelay : NotificationListenerService() {
         // Apply the Music switch immediately instead of waiting for the next track change.
         coroutineScope.launch {
             IslandPrefs.music.drop(1).collect { publish() }
+        }
+        // Filter & Summary changes re-sort what is already posted, right away,
+        // instead of waiting for the next notification to arrive.
+        coroutineScope.launch {
+            combine(
+                listOf<Flow<Any?>>(
+                    NotifyPrefs.filterAds, NotifyPrefs.filterScreenshots, NotifyPrefs.filterSystem,
+                    NotifyPrefs.filterCounters, NotifyPrefs.quietCenterOnly, NotifyPrefs.keywords,
+                    NotifyPrefs.rulesJson, NotifyPrefs.summary, NotifyPrefs.summaryApps,
+                )
+            ) { it.toList() }.drop(1).collect { scheduleRefresh() }
         }
         scheduleRefresh()
     }
@@ -264,7 +277,8 @@ class NotificationRelay : NotificationListenerService() {
             ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         val publicBody = publicExtras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
 
-        val icon = runCatching {
+        // The app's own colour icon, like iOS; the small status-bar glyph only as a fallback.
+        val icon = appIcon(sbn.packageName, iconSize) ?: runCatching {
             notification.smallIcon?.loadDrawable(this)
                 ?.toBitmap(width = iconSize, height = iconSize)
                 ?.asImageBitmap()
@@ -431,6 +445,19 @@ class NotificationRelay : NotificationListenerService() {
 
     private fun isLocked(): Boolean =
         (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+
+    private val appIcons = ConcurrentHashMap<String, ImageBitmap>()
+
+    private fun appIcon(target: String, size: Int): ImageBitmap? {
+        if (target == "android" || target == "com.android.systemui") return null
+        val key = "$target@$size"
+        appIcons[key]?.let { return it }
+        val bitmap = runCatching {
+            packageManager.getApplicationIcon(target).toBitmap(width = size, height = size).asImageBitmap()
+        }.getOrNull() ?: return null
+        appIcons[key] = bitmap
+        return bitmap
+    }
 
     private fun appLabel(target: String): String = labels.getOrPut(target) {
         runCatching {

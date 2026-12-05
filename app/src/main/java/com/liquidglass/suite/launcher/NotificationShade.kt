@@ -1,9 +1,7 @@
 package com.liquidglass.suite.launcher
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +35,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -48,6 +43,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
+import com.liquidglass.suite.lockscreen.CardStyle
+import com.liquidglass.suite.lockscreen.NoticeStacks
+import com.liquidglass.suite.lockscreen.cardTextColor
+import com.liquidglass.suite.lockscreen.rememberCardColor
+import com.liquidglass.suite.notify.NotifyPrefs
+import com.liquidglass.suite.notify.Verdict
+import com.liquidglass.suite.ui.WindowBlur
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,8 +64,26 @@ import java.util.Locale
  */
 @Composable
 fun NotificationCentre(onDismiss: () -> Unit) {
-    val notices by NoticeStore.items.collectAsState()
+    val all by NoticeStore.items.collectAsState()
+    val ios by NotifyPrefs.iosNotifications.collectAsState()
+    val groupByApp by NotifyPrefs.groupByApp.collectAsState()
+    val messengersFirst by NotifyPrefs.messengersFirst.collectAsState()
+    val hideText by NotifyPrefs.hideText.collectAsState()
+    val cardBrightness by NotifyPrefs.cardBrightness.collectAsState()
+    val cardSaturation by NotifyPrefs.cardSaturation.collectAsState()
+    val cardFill = rememberCardColor()
+    val cardStyle = CardStyle(
+        fill = cardFill,
+        text = cardTextColor(cardBrightness, cardSaturation),
+        glass = true,
+        hideText = hideText,
+    )
+    // Filter & Summary: hidden and held-back notifications stay out; the player
+    // is in Control Centre, so media notifications do not repeat here.
+    val shown = remember(all) { all.filter { it.verdict.inCenter && it.verdict != Verdict.Summary && !it.isMedia } }
+    val notices = shown
     val context = LocalContext.current
+    val blurs = remember { WindowBlur.supported(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var now by remember { mutableStateOf(Date()) }
@@ -85,7 +107,7 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f))
+            .background(Color.Black.copy(alpha = if (blurs) 0.30f else 0.62f))
             .pointerInput(Unit) {
                 var pulled = 0f
                 detectVerticalDragGestures(
@@ -176,18 +198,26 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Same cards as the lock screen: the Cards colours, Hide text,
+                // grouping and Filter & Summary all apply here too.
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    items(notices, key = { it.key }) { notice ->
-                        NoticeCard(notice) {
-                            runCatching { notice.contentIntent?.send() }.onFailure {
-                                AppRepository.launchPackage(context, notice.packageName)
-                            }
-                            onDismiss()
+                    NoticeStacks(
+                        notices = shown,
+                        style = cardStyle,
+                        group = ios && groupByApp,
+                        messengersFirst = ios && messengersFirst,
+                        limit = Int.MAX_VALUE,
+                    ) { notice ->
+                        runCatching { notice.contentIntent?.send() }.onFailure {
+                            AppRepository.launchPackage(context, notice.packageName)
                         }
+                        onDismiss()
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
 
@@ -199,73 +229,6 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun NoticeCard(notice: ActiveNotice, onClick: () -> Unit) {
-    val time = remember(notice.postedAt) {
-        SimpleDateFormat("h:mm", Locale.getDefault()).format(Date(notice.postedAt))
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color.White.copy(alpha = 0.12f))
-        ) {
-            notice.icon?.let { icon ->
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = notice.app,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = time,
-                    color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 10.sp,
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = notice.title,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (notice.body.isNotEmpty()) {
-                Text(
-                    text = notice.body,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 11.5.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }

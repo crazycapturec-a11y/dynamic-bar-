@@ -306,3 +306,117 @@ fun WidgetSizeSheet(
         Spacer(Modifier.height(6.dp))
     }
 }
+
+/**
+ * iOS 18 \u201cCustomise\u201d: icon size (Small with names, Large without) and the
+ * icon look (Default, Glass, Clear, Tinted), applied live.
+ */
+@Composable
+fun HomeCustomiseSheet(
+    style: IconStyle,
+    large: Boolean,
+    onStyle: (IconStyle) -> Unit,
+    onLarge: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Sheet(onDismiss) {
+        SheetHeader("Customise", onBack = null, onClose = onDismiss)
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .padding(3.dp),
+        ) {
+            listOf(false to "Small", true to "Large").forEach { (value, label) ->
+                val selected = value == large
+                Text(
+                    label,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                        .clickable { onLarge(value) }
+                        .padding(vertical = 9.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf(
+                IconStyle.Original to "Default",
+                IconStyle.Glass to "Glass",
+                IconStyle.Clear to "Clear",
+                IconStyle.Tinted to "Tinted",
+            ).forEach { (option, label) ->
+                val selected = option == style
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onStyle(option) }
+                        .padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    StyleSample(option, selected)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        label,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Large icons hide the app names, like iOS.",
+            color = Color.White.copy(alpha = 0.5f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun StyleSample(style: IconStyle, selected: Boolean) {
+    val shape = RoundedCornerShape(14.dp)
+    val fill = when (style) {
+        IconStyle.Original -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF34C759), Color(0xFF0A84FF)))
+        IconStyle.Glass -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFF5AC8FA).copy(alpha = 0.85f), Color(0xFF5E5CE6).copy(alpha = 0.85f))
+        )
+        IconStyle.Clear -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))
+        )
+        IconStyle.Tinted -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3A3A3C), Color(0xFF1C1C1E)))
+    }
+    Box(
+        Modifier
+            .size(58.dp)
+            .border(
+                if (selected) 2.dp else 0.dp,
+                if (selected) Color.White else Color.Transparent,
+                RoundedCornerShape(17.dp),
+            )
+            .padding(4.dp)
+            .clip(shape)
+            .background(fill)
+            .border(0.6.dp, Color.White.copy(alpha = if (style == IconStyle.Original) 0f else 0.35f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (style == IconStyle.Tinted) Color(0xFFB0B0B5) else Color.White)
+        )
+    }
+}
