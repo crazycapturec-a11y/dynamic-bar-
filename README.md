@@ -11,8 +11,7 @@ Android 8.0 (API 26) or newer. No root. Nothing leaves the device.
 
 Releases → [`latest`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest)
 → `LiquidGlass.apk`. Every push to `main` rebuilds it; each `versionName` gets
-its own release, with notes from [`CHANGELOG.md`](CHANGELOG.md). Releases are
-only published from builds signed with the release key (see [Signing](#signing)).
+its own release, with notes from [`CHANGELOG.md`](CHANGELOG.md).
 
 > Coming from 1.5 or earlier? Uninstall once before installing 1.6: older
 > builds were signed with a throwaway key, so Android refuses to update them.
@@ -130,7 +129,19 @@ named after `versionName` in `app/build.gradle.kts`. To cut a new release, bump
 ## Signing
 
 Android only installs an update when it is signed with the same key as the
-installed app. CI signs release builds with a key stored in repository secrets:
+installed app. Every build, local or CI, is signed with the release key
+committed at [`signing/release.p12`](signing/release.p12) (alias `island`; the
+password is in `app/build.gradle.kts`). That means no setup at all: each APK
+installs over the previous one.
+
+> ⚠️ **The key is public.** This repository is public, so anyone can sign an
+> APK that Android accepts as an update of this app. Only install builds from
+> this repository's Releases page.
+
+### Switching to a private key (optional)
+
+Set these four repository secrets (Settings → Secrets and variables → Actions)
+and CI uses them instead of the committed key:
 
 | Secret | Value |
 | --- | --- |
@@ -139,19 +150,12 @@ installed app. CI signs release builds with a key stored in repository secrets:
 | `SIGNING_KEY_ALIAS` | Key alias |
 | `SIGNING_KEY_PASSWORD` | Key password |
 
-Create the key and set all four secrets in one go (needs a JDK and the GitHub
-CLI logged in as a repo admin):
-
-```bash
-scripts/create-signing-key.sh
-```
-
-Back up the generated `.jks` and its password: if the key is lost, users have
-to uninstall to update. Until the secrets exist, CI signs with the runner's
-throwaway debug key, shows an "Unsigned release" warning, keeps the APK only as
-a build artifact for testing and **publishes no release**. Re-run the workflow
-on `main` (Actions → Build APK → Run workflow) after adding the secrets to
-publish.
+`scripts/create-signing-key.sh` creates a new key and sets all four (needs a
+JDK and the GitHub CLI logged in as a repo admin). A **new** key means users
+must uninstall once to update. To keep updates working instead, put the
+committed key in the secrets (`base64 -w0 signing/release.p12`) and then
+delete it from the repository. Its old copies stay in Git history, so this
+hides the key but does not make it private again.
 
 Locally, the same values can go in `~/.gradle/gradle.properties`
-(`SIGNING_KEYSTORE_PATH=/path/to/island-release.jks` plus the three others).
+(`SIGNING_KEYSTORE_PATH=/path/to/key.p12` plus the three others).

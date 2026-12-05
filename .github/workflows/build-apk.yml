@@ -18,8 +18,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      signed: ${{ steps.signing.outputs.signed }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -50,6 +48,8 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain lintDebug 2>&1 | tee -a gradle-output.log
 
+      # Uses the private key from secrets when they are set; otherwise
+      # app/build.gradle.kts falls back to the key committed in signing/.
       - name: Decode signing key
         id: signing
         env:
@@ -58,9 +58,6 @@ jobs:
           if [ -n "${SIGNING_KEYSTORE_BASE64}" ]; then
             echo "${SIGNING_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
             echo "path=${RUNNER_TEMP}/release.jks" >> "$GITHUB_OUTPUT"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning title=Unsigned release::SIGNING_KEYSTORE_BASE64 is not set, so this APK is signed with the runner's throwaway debug key. It is uploaded as a build artifact for testing, but no GitHub release is published until the signing secrets exist. See README → Signing."
           fi
 
       - name: Build release APK
@@ -99,9 +96,7 @@ jobs:
 
   publish:
     needs: build
-    # Only properly signed builds are released: an APK signed with a throwaway
-    # key would block every later update for anyone who installed it.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
