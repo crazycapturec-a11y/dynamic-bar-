@@ -7,6 +7,19 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.BatteryManager
+import com.liquidglass.suite.ui.AppFont
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import android.graphics.Typeface
+import android.graphics.Shader
+import android.graphics.Rect
+import android.graphics.Path
+import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.LinearGradient
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -59,8 +72,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -68,9 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -82,7 +91,6 @@ import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.launcher.AppRepository
-import com.liquidglass.suite.ui.ClockFont
 import com.liquidglass.suite.ui.StatusSnapshot
 import com.liquidglass.suite.ui.TabularDigits
 import com.liquidglass.suite.ui.liquidGlass
@@ -100,6 +108,9 @@ private const val AUTO_DISMISS_MS = 45_000L
 private const val CAPTURE_SETTLE_MS = 700L
 
 private val TextShadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), 10f)
+
+/** Passing a TextStyle replaces the theme style, so it must carry the app font itself. */
+private val ShadowedText = TextStyle(fontFamily = AppFont, shadow = TextShadow)
 
 @Composable
 fun LockScreenHost(onClose: () -> Unit) {
@@ -172,6 +183,7 @@ private fun LockScreen(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val snapshot = rememberStatusSnapshot()
     var drag by remember { mutableFloatStateOf(0f) }
     val pull by animateFloatAsState(
@@ -179,8 +191,10 @@ private fun LockScreen(
         animationSpec = spring(stiffness = 900f),
         label = "lockPull",
     )
-    val threshold = with(LocalDensity.current) { 110.dp.toPx() }
+    val threshold = with(density) { 110.dp.toPx() }
     var torchOn by remember { mutableStateOf(QuickSettings.read(context).torch) }
+    // Where the clock ends, so the widgets can sit right under it (on top of the person).
+    var clockBottom by remember { mutableStateOf(0.dp) }
 
     BoxWithConstraints(
         Modifier
@@ -198,6 +212,8 @@ private fun LockScreen(
             },
     ) {
         val screenHeight = maxHeight
+        // Leave room for notifications when there are some.
+        val clockHeight = screenHeight * (if (notices.isEmpty()) 0.40f else 0.33f)
 
         // Wallpaper read from storage (older Android). Otherwise the window is
         // transparent and the system draws the real wallpaper behind it.
@@ -217,9 +233,9 @@ private fun LockScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.12f),
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.45f),
+                        0f to Color.Black.copy(alpha = 0.10f),
+                        0.6f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.40f),
                     )
                 )
         )
@@ -231,23 +247,27 @@ private fun LockScreen(
                 .fillMaxWidth()
                 .graphicsLayer { translationY = pull * 0.45f }
                 .statusBarsPadding()
-                .padding(top = 10.dp),
+                .padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_cc_lock),
                 contentDescription = "Locked",
                 tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             DateLine()
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             GlassClock(
                 time = snapshot.time,
                 modifier = Modifier
-                    .fillMaxWidth(0.66f)
-                    .height(screenHeight * 0.38f),
+                    .fillMaxWidth(0.64f)
+                    .height(clockHeight)
+                    .onGloballyPositioned { coordinates ->
+                        val bottom = coordinates.positionInRoot().y - pull * 0.45f + coordinates.size.height
+                        clockBottom = with(density) { bottom.toDp() }
+                    },
             )
         }
 
@@ -263,6 +283,19 @@ private fun LockScreen(
             )
         }
 
+        // Widgets just under the clock, over the person, like the Samsung / iOS lock screen.
+        if (clockBottom > 0.dp) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = pull * 0.45f }
+                    .padding(top = clockBottom + 22.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                WidgetRow(snapshot)
+            }
+        }
+
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -273,15 +306,13 @@ private fun LockScreen(
                 .padding(bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            WidgetRow(snapshot)
-            Spacer(Modifier.height(28.dp))
             if (notices.isNotEmpty()) {
                 NoticeStack(notices) { notice -> openNotice(context, notice, onClose) }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(22.dp))
             }
             if (snapshot.charging) {
                 ChargingLine(snapshot)
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
             }
             Row(
                 Modifier
@@ -313,75 +344,109 @@ private fun DateLine() {
         color = Color.White.copy(alpha = 0.95f),
         fontSize = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        style = TextStyle(shadow = TextShadow),
+        style = ShadowedText,
     )
 }
 
 /**
- * The tall iOS 26 style "glass" clock: narrow digits stretched to fill the
- * space, drawn as a translucent fill with a bright bevelled rim and a soft
- * shadow, so the wallpaper shows through the numbers.
+ * The tall glass clock (like the iOS 26 / One UI 8 lock screen): narrow digits
+ * stretched so their actual outlines fill the box, drawn as a translucent body
+ * with a bevelled rim and a soft shadow so the wallpaper shows through.
  */
 @Composable
 private fun GlassClock(time: String, modifier: Modifier = Modifier) {
-    val measurer = rememberTextMeasurer()
+    val context = LocalContext.current
+    val painter = remember {
+        val typeface = runCatching { ResourcesCompat.getFont(context, R.font.oswald_medium) }.getOrNull()
+        GlassClockPainter(typeface ?: Typeface.DEFAULT_BOLD)
+    }
     Canvas(modifier) {
-        val probeStyle = TextStyle(fontFamily = ClockFont, fontWeight = FontWeight.Medium, fontSize = 100.sp)
-        val probe = measurer.measure(time, probeStyle)
-        if (probe.size.width == 0 || probe.size.height == 0) return@Canvas
-
-        // Fit the width, then stretch vertically to fill the height.
-        val fit = size.width / probe.size.width
-        val layout = measurer.measure(time, probeStyle.copy(fontSize = 100.sp * fit))
-        val stretch = (size.height / layout.size.height).coerceIn(1f, 2.8f)
-        val left = (size.width - layout.size.width) / 2f
-        val w = layout.size.width.toFloat()
-        val h = layout.size.height.toFloat()
-        val rim = 1.6.dp.toPx()
-
-        withTransform({
-            translate(left, 0f)
-            scale(1f, stretch, pivot = Offset.Zero)
-        }) {
-            // Soft drop shadow.
-            drawText(
-                textLayoutResult = layout,
-                color = Color.Black.copy(alpha = 0.16f),
-                topLeft = Offset(0f, 2f),
-                shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 22f),
-            )
-            // Translucent glass body.
-            drawText(
-                textLayoutResult = layout,
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.22f),
-                    0.5f to Color.White.copy(alpha = 0.08f),
-                    1f to Color.White.copy(alpha = 0.16f),
-                    startY = 0f,
-                    endY = h,
-                ),
-            )
-            // Inner shade on the lower-right edge for depth.
-            translate(rim * 0.9f, rim * 0.7f) {
-                drawText(
-                    textLayoutResult = layout,
-                    color = Color.Black.copy(alpha = 0.30f),
-                    drawStyle = Stroke(width = rim),
-                )
-            }
-            // Bright rim, strongest at the top-left like light on glass.
-            drawText(
-                textLayoutResult = layout,
-                brush = Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.90f),
-                    0.45f to Color.White.copy(alpha = 0.28f),
-                    1f to Color.White.copy(alpha = 0.60f),
-                    start = Offset.Zero,
-                    end = Offset(w, h),
-                ),
-                drawStyle = Stroke(width = rim),
-            )
+        drawIntoCanvas { canvas ->
+            painter.draw(canvas.nativeCanvas, time, size.width, size.height, density)
         }
+    }
+}
+
+/** Builds the stretched outline of the time once per change and paints the glass layers. */
+private class GlassClockPainter(typeface: Typeface) {
+    private val measure = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.typeface = typeface
+        textSize = 200f
+    }
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bevel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bounds = Rect()
+    private val outline = Path()
+    private val matrix = Matrix()
+    private var key = ""
+
+    fun draw(canvas: android.graphics.Canvas, time: String, width: Float, height: Float, density: Float) {
+        if (width <= 0f || height <= 0f || time.isEmpty()) return
+        val newKey = "$time-$width-$height"
+        if (newKey != key) {
+            key = newKey
+            rebuild(time, width, height, density)
+        }
+        if (outline.isEmpty) return
+
+        // 1. Soft shadow under the digits.
+        canvas.drawPath(outline, shadow)
+        // 2. Translucent glass body.
+        canvas.drawPath(outline, body)
+        // 3. Bevel inside the edges: dark lower-right, light upper-left.
+        canvas.save()
+        canvas.clipPath(outline)
+        canvas.translate(1.6f * density, 2.2f * density)
+        bevel.color = android.graphics.Color.argb(110, 0, 0, 0)
+        canvas.drawPath(outline, bevel)
+        canvas.translate(-3.0f * density, -4.0f * density)
+        bevel.color = android.graphics.Color.argb(90, 255, 255, 255)
+        canvas.drawPath(outline, bevel)
+        canvas.restore()
+        // 4. Bright rim.
+        canvas.drawPath(outline, rim)
+    }
+
+    private fun rebuild(time: String, width: Float, height: Float, density: Float) {
+        outline.reset()
+        measure.getTextBounds(time, 0, time.length, bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return
+
+        val scaleY = height / bounds.height()
+        // Stretch, but not so far that the curves turn into slabs.
+        val scaleX = minOf(width / bounds.width(), scaleY / 1.2f).coerceAtLeast(scaleY / 3.6f)
+        val drawnWidth = bounds.width() * scaleX
+        measure.getTextPath(time, 0, time.length, -bounds.left.toFloat(), -bounds.top.toFloat(), outline)
+        matrix.setScale(scaleX, scaleY)
+        matrix.postTranslate((width - drawnWidth) / 2f, 0f)
+        outline.transform(matrix)
+
+        shadow.color = android.graphics.Color.argb(60, 0, 0, 0)
+        shadow.setShadowLayer(18f * density, 0f, 5f * density, android.graphics.Color.argb(150, 0, 0, 0))
+        body.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(
+                android.graphics.Color.argb(62, 255, 255, 255),
+                android.graphics.Color.argb(26, 255, 255, 255),
+                android.graphics.Color.argb(46, 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        bevel.strokeWidth = 3.2f * density
+        rim.strokeWidth = 1.5f * density
+        rim.shader = LinearGradient(
+            0f, 0f, width, height,
+            intArrayOf(
+                android.graphics.Color.argb(245, 255, 255, 255),
+                android.graphics.Color.argb(110, 255, 255, 255),
+                android.graphics.Color.argb(190, 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
     }
 }
 
@@ -418,7 +483,7 @@ private fun RingWidget(progress: Float?, @DrawableRes icon: Int?, label: String)
     Column(
         Modifier
             .width(128.dp)
-            .liquidGlass(RoundedCornerShape(22.dp), fill = 0.13f, border = 0.55f, elevation = 10.dp)
+            .liquidGlass(RoundedCornerShape(22.dp), fill = 0.20f, border = 0.62f, elevation = 10.dp)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -492,7 +557,7 @@ private fun ChargingLine(snapshot: StatusSnapshot) {
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                style = TextStyle(shadow = TextShadow),
+                style = ShadowedText,
             )
         }
         Text(
@@ -500,7 +565,7 @@ private fun ChargingLine(snapshot: StatusSnapshot) {
             color = Color.White,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
-            style = TextStyle(shadow = TextShadow),
+            style = ShadowedText,
         )
     }
 }

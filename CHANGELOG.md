@@ -3,6 +3,22 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.8
+
+Installs over 1.7.
+
+- **Lock screen clock looks like the Samsung / iOS one:** taller, narrow glass
+  digits that start right under the date, with a bright bevelled rim and a
+  see-through body (the old one was short and almost invisible).
+- **Widgets moved under the clock**, on top of the person in the wallpaper,
+  with a brighter frosted glass.
+- **Date and charging text use the app's iPhone-style font** (they were showing
+  the phone's handwriting font).
+- **Island on the lock screen:** a lock icon next to the camera while locked,
+  turning into an open lock for a moment when you unlock.
+- Clearer help for Android's "App was denied access" / "Restricted setting"
+  message when turning on the accessibility helper.
+
 ## 1.7
 
 Installs over 1.6, no uninstall needed.

@@ -544,7 +544,7 @@ fun LiquidGlassApp() {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "In Accessibility, open Installed apps \u2192 Liquid Glass lock screen depth and switch it on. If the switch is greyed out (\u201cRestricted setting\u201d), tap below, then \u22EE \u2192 Allow restricted settings, and try again.",
+                        text = "In Accessibility, open Installed apps \u2192 Liquid Glass lock screen depth and switch it on.\n\nIf it says \u201cApp was denied access\u201d or \u201cRestricted setting\u201d (normal for apps installed from an APK): close it, open the phone\u2019s Settings \u2192 Apps \u2192 Liquid Glass, tap \u22EE / More (top right) \u2192 Allow restricted settings, confirm with your PIN or fingerprint, then switch the helper on again. Open App info from Settings \u2192 Apps: on some phones the \u22EE menu is missing when it is opened from another app.",
                         color = Glass.TextDim,
                         fontSize = 10.5.sp,
                         lineHeight = 14.sp,

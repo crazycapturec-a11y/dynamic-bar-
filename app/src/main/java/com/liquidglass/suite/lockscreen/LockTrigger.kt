@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.standby.StandByActivity
 
 /**
@@ -27,14 +28,23 @@ object LockTrigger {
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_ON -> show(app, preview = false)
-                    Intent.ACTION_SCREEN_OFF -> showing = false
+                    Intent.ACTION_SCREEN_ON -> {
+                        if (isLocked(app)) IslandController.showLocked() else IslandController.clearLock()
+                        show(app, preview = false)
+                    }
+                    Intent.ACTION_SCREEN_OFF -> {
+                        showing = false
+                        IslandController.showLocked()
+                    }
+                    // Unlocked (PIN, fingerprint, face): open lock in the island.
+                    Intent.ACTION_USER_PRESENT -> IslandController.showUnlocked()
                 }
             }
         }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         runCatching {
             ContextCompat.registerReceiver(app, watcher, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -45,6 +55,9 @@ object LockTrigger {
         receiver?.let { runCatching { context.applicationContext.unregisterReceiver(it) } }
         receiver = null
     }
+
+    private fun isLocked(context: Context): Boolean =
+        (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
 
     fun show(context: Context, preview: Boolean) {
         LockPrefs.init(context)

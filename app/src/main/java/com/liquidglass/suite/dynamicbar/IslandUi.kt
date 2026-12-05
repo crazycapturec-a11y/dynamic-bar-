@@ -64,6 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.liquidglass.suite.ui.TabularDigits
+import com.liquidglass.suite.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.PulsingDot
 import kotlinx.coroutines.delay
@@ -92,8 +95,11 @@ fun DynamicIsland(
     onSeek: (Long) -> Unit = {},
     /** Changing this folds the island back to its resting pill (e.g. a tap outside it). */
     collapseKey: Int = 0,
+    /** Lock / open-lock icon beside the camera while the island is idle on the lock screen. */
+    lockBadge: LockBadge = LockBadge.None,
 ) {
     val expandable = content != IslandContent.Idle
+    val badge = if (content == IslandContent.Idle) lockBadge else LockBadge.None
     var expanded by remember { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(0f) }
 
@@ -102,7 +108,12 @@ fun DynamicIsland(
     // Timer expiry lives in IslandController, so it also fires while hidden.
 
     val open = expanded && expandable
-    val baseWidth = if (open) 348.dp else restingWidth(content)
+    val baseWidth = when {
+        open -> 348.dp
+        badge == LockBadge.Unlocked -> 150.dp
+        badge == LockBadge.Locked -> 128.dp
+        else -> restingWidth(content)
+    }
     val targetWidth = baseWidth * widthScale
     val targetHeight = if (open) expandedHeight(content) else RestingHeight
 
@@ -170,7 +181,7 @@ fun DynamicIsland(
             if (isOpen) {
                 Expanded(content, onAction, onSeek)
             } else {
-                Collapsed(content, onAction)
+                if (badge != LockBadge.None) LockPill(badge) else Collapsed(content, onAction)
             }
         }
     }
@@ -203,6 +214,28 @@ private fun expandedHeight(content: IslandContent): Dp = when (content) {
 /* ------------------------------------------------------------------ */
 /* Collapsed pill                                                      */
 /* ------------------------------------------------------------------ */
+
+/** Resting pill on the lock screen: a lock left of the camera, an open lock when unlocked. */
+@Composable
+private fun LockPill(badge: LockBadge) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Crossfade(targetState = badge, animationSpec = tween(220), label = "lockBadge") { state ->
+            Icon(
+                painter = painterResource(
+                    if (state == LockBadge.Unlocked) R.drawable.ic_cc_lock_open else R.drawable.ic_cc_lock
+                ),
+                contentDescription = if (state == LockBadge.Unlocked) "Unlocked" else "Locked",
+                tint = Color.White,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun Collapsed(content: IslandContent, onAction: (IslandAction) -> Unit) {

@@ -150,6 +150,34 @@ object IslandController {
             pickContent(m, c, ch, t, n, s)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
 
+    private val _lockBadge = MutableStateFlow(LockBadge.None)
+
+    /** Lock icon beside the camera while the phone is locked (see [LockBadge]). */
+    val lockBadge: StateFlow<LockBadge> = _lockBadge.asStateFlow()
+
+    private var badgeJob: Job? = null
+
+    fun showLocked() {
+        badgeJob?.cancel()
+        _lockBadge.value = LockBadge.Locked
+    }
+
+    fun clearLock() {
+        badgeJob?.cancel()
+        _lockBadge.value = LockBadge.None
+    }
+
+    /** Briefly shows the open lock, then goes back to the plain pill. */
+    fun showUnlocked() {
+        badgeJob?.cancel()
+        if (_lockBadge.value == LockBadge.None) return
+        _lockBadge.value = LockBadge.Unlocked
+        badgeJob = scope.launch {
+            delay(UNLOCKED_BADGE_MS)
+            _lockBadge.value = LockBadge.None
+        }
+    }
+
     /** The current player, whatever the island is showing (Control Centre, lock screen). */
     val nowPlaying: StateFlow<IslandContent.Music?> = media.asStateFlow()
 
@@ -225,3 +253,11 @@ object IslandController {
 
     private const val TIMER_DONE_SHOW_MS = 60_000L
 }
+
+/**
+ * What the resting island shows next to the camera on the lock screen, like
+ * the face / lock icon phones draw around the camera while locked.
+ */
+enum class LockBadge { None, Locked, Unlocked }
+
+private const val UNLOCKED_BADGE_MS = 1_300L
