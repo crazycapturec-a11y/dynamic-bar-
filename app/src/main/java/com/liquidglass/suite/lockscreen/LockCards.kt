@@ -89,8 +89,8 @@ object NoticeGrouping {
     }
 }
 
-private val CardShape = RoundedCornerShape(CardCorner)
 private val CardCorner = 20.dp
+private val CardShape = RoundedCornerShape(CardCorner)
 
 /**
  * The notification area of the lock screen. Each app's notifications form a
