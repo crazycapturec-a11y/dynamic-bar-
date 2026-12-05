@@ -68,10 +68,30 @@ object CutoutAnchor {
             }
         }.getOrNull() ?: return null
 
-        // A notch reports a rect for every side; the camera hole itself is the
-        // narrowest one. Picking it keeps the island on the lens, not the notch.
-        return rects
-            .filter { it.width() > 0 && it.height() > 0 && it.top <= it.height() * 2 }
-            .minByOrNull { it.width() }
+        val index = CutoutMath.pickCameraIndex(
+            rects.map { CutoutMath.Box(it.left, it.top, it.right, it.bottom) }
+        ) ?: return null
+        return rects[index]
     }
+}
+
+/** Pure geometry behind [CutoutAnchor], free of Android types so it is unit tested. */
+internal object CutoutMath {
+
+    data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
+    }
+
+    /**
+     * Index of the camera cutout among the reported rectangles. Only rects that
+     * touch the top band count (side or bottom cutouts in landscape do not), and
+     * of those the narrowest wins: a notch reports a rect per side, and the
+     * camera hole itself is the narrowest one.
+     */
+    fun pickCameraIndex(boxes: List<Box>): Int? =
+        boxes.withIndex()
+            .filter { (_, b) -> b.width > 0 && b.height > 0 && b.top <= b.height * 2 }
+            .minByOrNull { (_, b) -> b.width }
+            ?.index
 }

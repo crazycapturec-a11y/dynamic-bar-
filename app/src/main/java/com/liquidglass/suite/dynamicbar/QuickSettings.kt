@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 
 /**
@@ -33,6 +35,7 @@ object QuickSettings {
     private var torchOn = false
 
     fun read(context: Context): State {
+        watchTorch(context)
         val wifi = runCatching {
             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return@runCatching false
@@ -69,20 +72,56 @@ object QuickSettings {
         )
     }
 
-    fun toggleTorch(context: Context): Boolean {
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return torchOn
-        val camera = runCatching {
-            manager.cameraIdList.firstOrNull { id ->
-                manager.getCameraCharacteristics(id)
-                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    @Volatile
+    private var torchWatcher: CameraManager.TorchCallback? = null
+
+    /**
+     * Keeps [torchOn] in step with the real flash, whoever switches it, for the
+     * life of the process. Independent of the Torch pill switch, so the Control
+     * Centre tile and the lock screen button never toggle the wrong way.
+     */
+    @Synchronized
+    fun watchTorch(context: Context) {
+        if (torchWatcher != null) return
+        val manager = context.applicationContext
+            .getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                if (cameraId == flashCamera(manager)) torchOn = enabled
             }
-        }.getOrNull() ?: return torchOn
+        }
+        runCatching { manager.registerTorchCallback(callback, Handler(Looper.getMainLooper())) }
+            .onSuccess { torchWatcher = callback }
+    }
+
+    /** True when the phone has a flash we can drive. */
+    fun hasTorch(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
+        return flashCamera(manager) != null
+    }
+
+    /** Flips the torch and returns its new state (unchanged when there is no flash). */
+    fun toggleTorch(context: Context): Boolean {
+        watchTorch(context)
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return torchOn
+        val camera = flashCamera(manager) ?: return torchOn
 
         val next = !torchOn
         runCatching { manager.setTorchMode(camera, next) }
             .onSuccess { torchOn = next }
         return torchOn
     }
+
+    /** The back camera with a flash, or any camera with one. */
+    private fun flashCamera(manager: CameraManager): String? = runCatching {
+        val withFlash = manager.cameraIdList.filter { id ->
+            manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+        withFlash.firstOrNull { id ->
+            manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                CameraCharacteristics.LENS_FACING_BACK
+        } ?: withFlash.firstOrNull()
+    }.getOrNull()
 
     /** The torch's real state, pushed here by the camera torch callback. */
     fun syncTorch(on: Boolean) {

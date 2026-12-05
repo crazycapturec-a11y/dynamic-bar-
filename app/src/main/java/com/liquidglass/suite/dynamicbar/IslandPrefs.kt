@@ -1,6 +1,8 @@
 package com.liquidglass.suite.dynamicbar
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.liquidglass.suite.prefs.BooleanPref
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,43 +18,42 @@ object IslandPrefs {
 
     private const val FILE = "island_prefs"
 
-    private var prefs: android.content.SharedPreferences? = null
+    private var prefs: SharedPreferences? = null
 
     private val _geometry = MutableStateFlow(IslandGeometry())
     val geometry: StateFlow<IslandGeometry> = _geometry.asStateFlow()
 
-    private val _music = MutableStateFlow(true)
-    val music: StateFlow<Boolean> = _music.asStateFlow()
+    /** Whether the user switched the island on; used to bring it back after a reboot or update. */
+    private val enabledPref = BooleanPref("enabled", false)
+    private val musicPref = BooleanPref("music", true)
+    private val callsPref = BooleanPref("calls", true)
+    private val noticesPref = BooleanPref("notices", true)
+    private val chargingPref = BooleanPref("charging", true)
+    private val batteryAlertsPref = BooleanPref("battery_alerts", true)
+    private val pillsPref = BooleanPref("pills", true)
+    private val ringerPillPref = BooleanPref("ringer_pill", true)
+    private val torchPillPref = BooleanPref("torch_pill", true)
+    private val vpnPillPref = BooleanPref("vpn_pill", true)
+    private val headsetPillPref = BooleanPref("headset_pill", true)
+    private val autoAnchorPref = BooleanPref("auto_anchor", true)
 
-    private val _calls = MutableStateFlow(true)
-    val calls: StateFlow<Boolean> = _calls.asStateFlow()
+    private val all = listOf(
+        enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
+        pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
+    )
 
-    private val _notices = MutableStateFlow(true)
-    val notices: StateFlow<Boolean> = _notices.asStateFlow()
-
-    private val _charging = MutableStateFlow(true)
-    val charging: StateFlow<Boolean> = _charging.asStateFlow()
-
-    private val _batteryAlerts = MutableStateFlow(true)
-    val batteryAlerts: StateFlow<Boolean> = _batteryAlerts.asStateFlow()
-
-    private val _pills = MutableStateFlow(true)
-    val pills: StateFlow<Boolean> = _pills.asStateFlow()
-
-    private val _ringerPill = MutableStateFlow(true)
-    val ringerPill: StateFlow<Boolean> = _ringerPill.asStateFlow()
-
-    private val _torchPill = MutableStateFlow(true)
-    val torchPill: StateFlow<Boolean> = _torchPill.asStateFlow()
-
-    private val _vpnPill = MutableStateFlow(true)
-    val vpnPill: StateFlow<Boolean> = _vpnPill.asStateFlow()
-
-    private val _headsetPill = MutableStateFlow(true)
-    val headsetPill: StateFlow<Boolean> = _headsetPill.asStateFlow()
-
-    private val _autoAnchor = MutableStateFlow(true)
-    val autoAnchor: StateFlow<Boolean> = _autoAnchor.asStateFlow()
+    val enabled: StateFlow<Boolean> = enabledPref.state
+    val music: StateFlow<Boolean> = musicPref.state
+    val calls: StateFlow<Boolean> = callsPref.state
+    val notices: StateFlow<Boolean> = noticesPref.state
+    val charging: StateFlow<Boolean> = chargingPref.state
+    val batteryAlerts: StateFlow<Boolean> = batteryAlertsPref.state
+    val pills: StateFlow<Boolean> = pillsPref.state
+    val ringerPill: StateFlow<Boolean> = ringerPillPref.state
+    val torchPill: StateFlow<Boolean> = torchPillPref.state
+    val vpnPill: StateFlow<Boolean> = vpnPillPref.state
+    val headsetPill: StateFlow<Boolean> = headsetPillPref.state
+    val autoAnchor: StateFlow<Boolean> = autoAnchorPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -62,17 +63,7 @@ object IslandPrefs {
             widthScale = p.getFloat("width_scale", 1f),
             offsetY = p.getInt("offset_y", 0),
         )
-        _music.value = p.getBoolean("music", true)
-        _calls.value = p.getBoolean("calls", true)
-        _notices.value = p.getBoolean("notices", true)
-        _charging.value = p.getBoolean("charging", true)
-        _batteryAlerts.value = p.getBoolean("battery_alerts", true)
-        _pills.value = p.getBoolean("pills", true)
-        _ringerPill.value = p.getBoolean("ringer_pill", true)
-        _torchPill.value = p.getBoolean("torch_pill", true)
-        _vpnPill.value = p.getBoolean("vpn_pill", true)
-        _headsetPill.value = p.getBoolean("headset_pill", true)
-        _autoAnchor.value = p.getBoolean("auto_anchor", true)
+        all.forEach { it.load(p) }
     }
 
     fun setGeometry(geometry: IslandGeometry) {
@@ -83,58 +74,16 @@ object IslandPrefs {
             ?.apply()
     }
 
-    fun setMusic(value: Boolean) {
-        _music.value = value
-        prefs?.edit()?.putBoolean("music", value)?.apply()
-    }
-
-    fun setCalls(value: Boolean) {
-        _calls.value = value
-        prefs?.edit()?.putBoolean("calls", value)?.apply()
-    }
-
-    fun setNotices(value: Boolean) {
-        _notices.value = value
-        prefs?.edit()?.putBoolean("notices", value)?.apply()
-    }
-
-    fun setCharging(value: Boolean) {
-        _charging.value = value
-        prefs?.edit()?.putBoolean("charging", value)?.apply()
-    }
-
-    fun setBatteryAlerts(value: Boolean) {
-        _batteryAlerts.value = value
-        prefs?.edit()?.putBoolean("battery_alerts", value)?.apply()
-    }
-
-    fun setPills(value: Boolean) {
-        _pills.value = value
-        prefs?.edit()?.putBoolean("pills", value)?.apply()
-    }
-
-    fun setRingerPill(value: Boolean) {
-        _ringerPill.value = value
-        prefs?.edit()?.putBoolean("ringer_pill", value)?.apply()
-    }
-
-    fun setTorchPill(value: Boolean) {
-        _torchPill.value = value
-        prefs?.edit()?.putBoolean("torch_pill", value)?.apply()
-    }
-
-    fun setVpnPill(value: Boolean) {
-        _vpnPill.value = value
-        prefs?.edit()?.putBoolean("vpn_pill", value)?.apply()
-    }
-
-    fun setHeadsetPill(value: Boolean) {
-        _headsetPill.value = value
-        prefs?.edit()?.putBoolean("headset_pill", value)?.apply()
-    }
-
-    fun setAutoAnchor(value: Boolean) {
-        _autoAnchor.value = value
-        prefs?.edit()?.putBoolean("auto_anchor", value)?.apply()
-    }
+    fun setEnabled(value: Boolean) = enabledPref.set(prefs, value)
+    fun setMusic(value: Boolean) = musicPref.set(prefs, value)
+    fun setCalls(value: Boolean) = callsPref.set(prefs, value)
+    fun setNotices(value: Boolean) = noticesPref.set(prefs, value)
+    fun setCharging(value: Boolean) = chargingPref.set(prefs, value)
+    fun setBatteryAlerts(value: Boolean) = batteryAlertsPref.set(prefs, value)
+    fun setPills(value: Boolean) = pillsPref.set(prefs, value)
+    fun setRingerPill(value: Boolean) = ringerPillPref.set(prefs, value)
+    fun setTorchPill(value: Boolean) = torchPillPref.set(prefs, value)
+    fun setVpnPill(value: Boolean) = vpnPillPref.set(prefs, value)
+    fun setHeadsetPill(value: Boolean) = headsetPillPref.set(prefs, value)
+    fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
 }

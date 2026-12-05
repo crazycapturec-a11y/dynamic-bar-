@@ -1,11 +1,16 @@
 package com.liquidglass.suite.lockscreen
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -18,6 +23,11 @@ import java.util.concurrent.TimeUnit
  * object) ML Kit finds in it. Drawing the clock between the two is what makes
  * the clock slip behind the subject on the lock screen, like the iOS depth
  * effect. The model runs on-device; nothing is uploaded.
+ *
+ * Reading the wallpaper's pixels needs storage access: READ_EXTERNAL_STORAGE on
+ * Android 8.1–12, and all-files access on 13+ (which this app does not ask for).
+ * When it cannot be read, [load] returns null and the lock screen falls back
+ * to the system wallpaper drawn behind its window, without the depth effect.
  */
 object WallpaperDepth {
 
@@ -30,8 +40,24 @@ object WallpaperDepth {
     private var cacheKey: String? = null
     private var cache: Layers? = null
 
+    /** True when this app is allowed to read the wallpaper bitmap. */
+    fun canRead(context: Context): Boolean = when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 -> true
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 ->
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+    }
+
+    /** True when a runtime prompt can grant [canRead] (Android 8.1–12 only). */
+    fun canRequest(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2
+
     /** Blocking; call from a background dispatcher. */
+    @Synchronized
     fun load(context: Context, depth: Boolean): Layers? {
+        if (!canRead(context)) return null
         val key = cacheKey(context, depth)
         cache?.let { if (cacheKey == key) return it }
 

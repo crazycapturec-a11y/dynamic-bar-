@@ -8,9 +8,11 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- Shows the system wallpaper behind the lock screen, so it still has the
+         user's picture when the app may not read the wallpaper itself (Android 13+). -->
     <style name="Theme.LiquidGlass.Lock" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowShowWallpaper">false</item>
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

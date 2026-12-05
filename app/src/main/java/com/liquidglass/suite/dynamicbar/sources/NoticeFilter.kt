@@ -2,6 +2,7 @@ package com.liquidglass.suite.dynamicbar.sources
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.service.notification.NotificationListenerService.Ranking
 
 /** Which posted notifications deserve an island preview. Pure, so it is unit tested. */
 internal object NoticeFilter {
@@ -47,7 +48,7 @@ internal object NoticeFilter {
     /** Most restrictive of the notification's own visibility and the channel's lock-screen override. */
     fun effectiveVisibility(notificationVisibility: Int, channelLockscreenVisibility: Int?): Int {
         val channel = channelLockscreenVisibility
-            ?.takeIf { it != NotificationManager.VISIBILITY_NO_OVERRIDE }
+            ?.takeIf { it != Ranking.VISIBILITY_NO_OVERRIDE }
             ?: return notificationVisibility
         return minOf(notificationVisibility, channel)
     }

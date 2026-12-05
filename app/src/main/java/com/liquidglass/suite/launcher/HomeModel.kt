@@ -3,12 +3,18 @@ package com.liquidglass.suite.launcher
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +40,10 @@ sealed interface HomeItem {
 
 enum class IconStyle { Glass, Original, Tinted }
 
-/** Every launchable app on the device, loaded off the main thread. */
+/**
+ * Every launchable app on the device, loaded off the main thread and reloaded
+ * whenever a package is installed, removed, updated or (un)suspended.
+ */
 object AppRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -43,37 +52,66 @@ object AppRepository {
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
 
     private var started = false
+    private var reloadJob: Job? = null
 
+    private val packageWatcher = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String?, user: UserHandle?) = reload()
+        override fun onPackageAdded(packageName: String?, user: UserHandle?) = reload()
+        override fun onPackageChanged(packageName: String?, user: UserHandle?) = reload()
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = reload()
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = reload()
+    }
+
+    private var appContext: Context? = null
+
+    @Synchronized
     fun load(context: Context) {
         if (started) return
         started = true
-        val appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        runCatching {
+            app.getSystemService(LauncherApps::class.java)
+                ?.registerCallback(packageWatcher, Handler(Looper.getMainLooper()))
+        }
+        reload()
+    }
 
-        scope.launch {
-            val pm = appContext.packageManager
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
-            val seen = HashSet<String>()
-
-            val entries = resolved.asSequence()
-                .filter { seen.add(it.activityInfo.packageName) }
-                .map { info ->
-                    val icon = runCatching {
-                        info.loadIcon(pm).toBitmap(144, 144).asImageBitmap()
-                    }.getOrNull()
-                    AppEntry(
-                        packageName = info.activityInfo.packageName,
-                        activityName = info.activityInfo.name,
-                        label = info.loadLabel(pm).toString(),
-                        icon = icon,
-                    )
-                }
-                .sortedBy { it.label.lowercase() }
-                .toList()
-
-            _apps.value = entries
+    private fun reload() {
+        val context = appContext ?: return
+        reloadJob?.cancel()
+        reloadJob = scope.launch {
+            // Installs often fire several callbacks in a row; settle first.
+            delay(RELOAD_DEBOUNCE_MS)
+            _apps.value = query(context)
         }
     }
+
+    private fun query(context: Context): List<AppEntry> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+        val seen = HashSet<String>()
+
+        return resolved.asSequence()
+            // One entry per launcher activity: apps with two entries keep both.
+            .filter { seen.add("${it.activityInfo.packageName}/${it.activityInfo.name}") }
+            .map { info ->
+                val icon = runCatching {
+                    info.loadIcon(pm).toBitmap(144, 144).asImageBitmap()
+                }.getOrNull()
+                AppEntry(
+                    packageName = info.activityInfo.packageName,
+                    activityName = info.activityInfo.name,
+                    label = info.loadLabel(pm).toString(),
+                    icon = icon,
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+            .toList()
+    }
+
+    private const val RELOAD_DEBOUNCE_MS = 300L
 
     fun launch(context: Context, entry: AppEntry) {
         val intent = Intent(Intent.ACTION_MAIN)
@@ -89,6 +127,84 @@ object AppRepository {
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent != null) runCatching { context.startActivity(intent) }
     }
+}
+
+/** Pure folder / dock edits, kept separate from storage so they are unit tested. */
+internal object LayoutOps {
+    const val DOCK_SIZE = 4
+
+    fun setDock(keys: List<String>): List<String> = keys.distinct().take(DOCK_SIZE)
+
+    fun pin(dock: List<String>, key: String): List<String> =
+        if (dock.size < DOCK_SIZE && key !in dock) dock + key else dock
+
+    fun unpin(dock: List<String>, key: String): List<String> = dock - key
+
+    /** A new folder holding [key]; the app leaves whatever folder it was in. */
+    fun createFolder(folders: List<Folder>, id: String, name: String, key: String): List<Folder> =
+        folders.map { it.copy(keys = it.keys - key) }.filter { it.keys.isNotEmpty() } +
+            Folder(id, name, listOf(key))
+
+    fun addToFolder(folders: List<Folder>, key: String, folderId: String): List<Folder> =
+        folders.map { folder ->
+            if (folder.id == folderId) {
+                folder.copy(keys = (folder.keys + key).distinct())
+            } else {
+                folder.copy(keys = folder.keys - key)
+            }
+        }.filter { it.keys.isNotEmpty() }
+
+    fun removeFromFolder(folders: List<Folder>, key: String, folderId: String): List<Folder> =
+        folders.mapNotNull { folder ->
+            if (folder.id != folderId) {
+                folder
+            } else {
+                val keys = folder.keys - key
+                if (keys.isEmpty()) null else folder.copy(keys = keys)
+            }
+        }
+
+    fun deleteFolder(folders: List<Folder>, folderId: String): List<Folder> =
+        folders.filterNot { it.id == folderId }
+}
+
+/** JSON format of the saved layout. Corrupt data loads as empty instead of crashing. */
+internal object LayoutCodec {
+
+    fun encodeFolders(folders: List<Folder>): String {
+        val array = JSONArray()
+        folders.forEach { folder ->
+            array.put(
+                JSONObject()
+                    .put("id", folder.id)
+                    .put("name", folder.name)
+                    .put("keys", JSONArray(folder.keys))
+            )
+        }
+        return array.toString()
+    }
+
+    fun decodeFolders(raw: String?): List<Folder> = runCatching {
+        if (raw == null) return emptyList()
+        val array = JSONArray(raw)
+        (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            val keys = item.getJSONArray("keys")
+            Folder(
+                id = item.getString("id"),
+                name = item.getString("name"),
+                keys = (0 until keys.length()).map { keys.getString(it) },
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun encodeDock(dock: List<String>): String = JSONArray(dock).toString()
+
+    fun decodeDock(raw: String?): List<String> = runCatching {
+        if (raw == null) return emptyList()
+        val array = JSONArray(raw)
+        (0 until array.length()).map { array.getString(it) }
+    }.getOrDefault(emptyList())
 }
 
 /** Folders and dock, persisted as JSON. Nothing leaves the device. */
@@ -108,90 +224,45 @@ object LayoutStore {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
-
-        _folders.value = runCatching {
-            val raw = store.getString("folders", null) ?: return@runCatching emptyList<Folder>()
-            val array = JSONArray(raw)
-            (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                val keys = item.getJSONArray("keys")
-                Folder(
-                    id = item.getString("id"),
-                    name = item.getString("name"),
-                    keys = (0 until keys.length()).map { keys.getString(it) },
-                )
-            }
-        }.getOrDefault(emptyList())
-
-        _dock.value = runCatching {
-            val raw = store.getString("dock", null) ?: return@runCatching emptyList<String>()
-            val array = JSONArray(raw)
-            (0 until array.length()).map { array.getString(it) }
-        }.getOrDefault(emptyList())
+        _folders.value = LayoutCodec.decodeFolders(store.getString("folders", null))
+        _dock.value = LayoutCodec.decodeDock(store.getString("dock", null))
     }
 
     private fun save() {
         val store = prefs ?: return
-        val foldersJson = JSONArray()
-        _folders.value.forEach { folder ->
-            foldersJson.put(
-                JSONObject()
-                    .put("id", folder.id)
-                    .put("name", folder.name)
-                    .put("keys", JSONArray(folder.keys))
-            )
-        }
         store.edit()
-            .putString("folders", foldersJson.toString())
-            .putString("dock", JSONArray(_dock.value).toString())
+            .putString("folders", LayoutCodec.encodeFolders(_folders.value))
+            .putString("dock", LayoutCodec.encodeDock(_dock.value))
             .apply()
     }
 
     fun setDock(keys: List<String>) {
-        _dock.value = keys.distinct().take(4)
+        _dock.value = LayoutOps.setDock(keys)
         save()
     }
 
-    fun pin(key: String) {
-        if (_dock.value.size < 4 && key !in _dock.value) setDock(_dock.value + key)
-    }
+    fun pin(key: String) = setDock(LayoutOps.pin(_dock.value, key))
 
-    fun unpin(key: String) {
-        setDock(_dock.value - key)
-    }
+    fun unpin(key: String) = setDock(LayoutOps.unpin(_dock.value, key))
 
     fun createFolder(name: String, key: String) {
         val id = "f" + System.currentTimeMillis()
-        _folders.value = _folders.value.map { it.copy(keys = it.keys - key) } +
-            Folder(id, name, listOf(key))
+        _folders.value = LayoutOps.createFolder(_folders.value, id, name, key)
         save()
     }
 
     fun addToFolder(key: String, folderId: String) {
-        _folders.value = _folders.value.map { folder ->
-            if (folder.id == folderId) {
-                folder.copy(keys = (folder.keys + key).distinct())
-            } else {
-                folder.copy(keys = folder.keys - key)
-            }
-        }
+        _folders.value = LayoutOps.addToFolder(_folders.value, key, folderId)
         save()
     }
 
     fun removeFromFolder(key: String, folderId: String) {
-        _folders.value = _folders.value.mapNotNull { folder ->
-            if (folder.id != folderId) {
-                folder
-            } else {
-                val keys = folder.keys - key
-                if (keys.isEmpty()) null else folder.copy(keys = keys)
-            }
-        }
+        _folders.value = LayoutOps.removeFromFolder(_folders.value, key, folderId)
         save()
     }
 
     fun deleteFolder(folderId: String) {
-        _folders.value = _folders.value.filterNot { it.id == folderId }
+        _folders.value = LayoutOps.deleteFolder(_folders.value, folderId)
         save()
     }
 }

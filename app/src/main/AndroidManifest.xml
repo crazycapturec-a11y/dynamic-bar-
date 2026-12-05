@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -8,9 +9,18 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Reading the wallpaper pixels for the lock screen depth effect (Android 8.1–12).
+         Android 13+ only allows that with all-files access, so there the lock screen
+         shows the system wallpaper without depth instead. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- The launcher has to list every installed app, and notification icons / labels
+         are loaded from the posting package. The APK is distributed through GitHub
+         releases, not Google Play. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission"
-        xmlns:tools="http://schemas.android.com/tools" />
+        tools:ignore="QueryAllPackagesPermission" />
 
     <application
         android:name=".SuiteApplication"
@@ -48,6 +58,7 @@
         <activity
             android:name=".lockscreen.LockActivity"
             android:exported="false"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
@@ -58,6 +69,7 @@
         <activity
             android:name=".standby.StandByActivity"
             android:exported="false"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
@@ -65,12 +77,15 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:theme="@style/Theme.LiquidGlass.StandBy" />
 
+        <!-- StandByTrigger is registered at runtime by IslandService: manifest receivers
+             do not get POWER_CONNECTED on Android 8+. -->
+
         <receiver
-            android:name=".standby.StandByTrigger"
+            android:name=".BootReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.POWER_CONNECTED" />
-                <action android:name="android.intent.action.POWER_DISCONNECTED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

@@ -2,9 +2,8 @@ package com.liquidglass.suite.lockscreen
 
 import android.content.Context
 import android.content.SharedPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.liquidglass.suite.prefs.BooleanPref
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Lock screen switches. Both are on by default; turning the first one off stops
@@ -16,27 +15,20 @@ object LockPrefs {
 
     private var prefs: SharedPreferences? = null
 
-    private val _enabled = MutableStateFlow(true)
-    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    private val enabledPref = BooleanPref("enabled", true)
+    private val depthPref = BooleanPref("depth", true)
 
-    private val _depth = MutableStateFlow(true)
-    val depth: StateFlow<Boolean> = _depth.asStateFlow()
+    val enabled: StateFlow<Boolean> = enabledPref.state
+    val depth: StateFlow<Boolean> = depthPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
-        _enabled.value = store.getBoolean("enabled", true)
-        _depth.value = store.getBoolean("depth", true)
+        enabledPref.load(store)
+        depthPref.load(store)
     }
 
-    fun setEnabled(value: Boolean) {
-        _enabled.value = value
-        prefs?.edit()?.putBoolean("enabled", value)?.apply()
-    }
-
-    fun setDepth(value: Boolean) {
-        _depth.value = value
-        prefs?.edit()?.putBoolean("depth", value)?.apply()
-    }
+    fun setEnabled(value: Boolean) = enabledPref.set(prefs, value)
+    fun setDepth(value: Boolean) = depthPref.set(prefs, value)
 }

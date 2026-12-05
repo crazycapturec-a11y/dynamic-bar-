@@ -1,10 +1,11 @@
 package com.liquidglass.suite.lockscreen
 
+import android.app.Activity
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
@@ -61,8 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
+import com.liquidglass.suite.launcher.AppRepository
 import com.liquidglass.suite.ui.IosStatusBar
 import com.liquidglass.suite.ui.StatusSnapshot
 import com.liquidglass.suite.ui.rememberStatusSnapshot
@@ -83,6 +86,10 @@ fun LockScreenHost(onClose: () -> Unit) {
     val depth by LockPrefs.depth.collectAsState()
     val notices by NoticeStore.items.collectAsState()
     var layers by remember { mutableStateOf<WallpaperDepth.Layers?>(null) }
+    // Honour "Notifications on lock screen" / "Sensitive content" and each
+    // notification's visibility before anything is drawn over the keyguard.
+    val policy = remember { LockPrivacy.policy(context) }
+    val lockSafe = remember(notices, policy) { LockPrivacy.filter(notices, policy) }
 
     LaunchedEffect(depth) {
         layers = withContext(Dispatchers.IO) { WallpaperDepth.load(context, depth) }
@@ -96,7 +103,7 @@ fun LockScreenHost(onClose: () -> Unit) {
 
     LockScreen(
         layers = layers,
-        notices = notices.take(4),
+        notices = lockSafe.take(4),
         onClose = onClose,
     )
 }
@@ -120,7 +127,6 @@ private fun LockScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .graphicsLayer { translationY = pull * 0.45f }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
@@ -142,17 +148,9 @@ private fun LockScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF16203A), Color(0xFF07080E))
-                        )
-                    )
-            )
         }
+        // No bitmap (still loading, or the wallpaper is unreadable on Android
+        // 13+): the window is transparent, so the system wallpaper shows through.
 
         Box(
             Modifier
@@ -189,7 +187,7 @@ private fun LockScreen(
             if (notices.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 notices.forEach { notice ->
-                    LockNoticeCard(notice) { onClose() }
+                    LockNoticeCard(notice) { openNotice(context, notice, onClose) }
                     Spacer(Modifier.height(8.dp))
                 }
             }
@@ -199,7 +197,7 @@ private fun LockScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LockCircleButton(Glyph.Flashlight) { Torch.toggle(context) }
+                LockCircleButton(Glyph.Flashlight) { toggleTorch(context) }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         Modifier
@@ -387,10 +385,7 @@ private fun LockNoticeCard(notice: ActiveNotice, onOpen: () -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(Color.White.copy(alpha = 0.16f))
             .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
-            .clickable {
-                runCatching { notice.contentIntent?.send() }
-                onOpen()
-            }
+            .clickable { onOpen() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -500,34 +495,64 @@ private fun LockCircleButton(glyph: Glyph, onClick: () -> Unit) {
     }
 }
 
-private object Torch {
+private fun toggleTorch(context: Context) {
+    if (!QuickSettings.hasTorch(context)) {
+        Toast.makeText(context, "Flashlight is not available", Toast.LENGTH_SHORT).show()
+        return
+    }
+    QuickSettings.toggleTorch(context)
+}
 
-    private var on = false
-
-    fun toggle(context: Context) {
-        val changed = runCatching {
-            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val camera = manager.cameraIdList.firstOrNull { id ->
-                val chars = manager.getCameraCharacteristics(id)
-                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
-                    chars.get(CameraCharacteristics.LENS_FACING) ==
-                    CameraCharacteristics.LENS_FACING_BACK
-            } ?: return@runCatching false
-            manager.setTorchMode(camera, !on)
-            on = !on
-            true
-        }.getOrDefault(false)
-        if (!changed) {
-            Toast.makeText(context, "Flashlight is not available", Toast.LENGTH_SHORT).show()
+/** Opens the camera that is allowed over the keyguard while locked, the normal one otherwise. */
+private fun openCamera(context: Context) {
+    val locked = isKeyguardLocked(context)
+    val action = if (locked) {
+        MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
+    } else {
+        MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+    }
+    val opened = runCatching {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+    if (!opened && locked) {
+        runCatching {
+            context.startActivity(
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 }
 
-private fun openCamera(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+/**
+ * Opening a notification needs the phone unlocked first, so ask the system to
+ * dismiss the keyguard (PIN / fingerprint) and only then fire its action. If
+ * the user backs out, the lock screen stays.
+ */
+private fun openNotice(context: Context, notice: ActiveNotice, onDone: () -> Unit) {
+    val open = {
+        val sent = runCatching { notice.contentIntent!!.send() }.isSuccess
+        if (!sent) AppRepository.launchPackage(context, notice.packageName)
+        onDone()
     }
+    val activity = context.findActivity()
+    val keyguard = context.getSystemService(KeyguardManager::class.java)
+    if (activity == null || keyguard == null || !keyguard.isKeyguardLocked) {
+        open()
+        return
+    }
+    keyguard.requestDismissKeyguard(
+        activity,
+        object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = open()
+        },
+    )
+}
+
+private fun isKeyguardLocked(context: Context): Boolean =
+    context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

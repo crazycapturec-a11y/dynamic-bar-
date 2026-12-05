@@ -2,9 +2,8 @@ package com.liquidglass.suite.standby
 
 import android.content.Context
 import android.content.SharedPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.liquidglass.suite.prefs.BooleanPref
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /** StandBy switch, on by default. */
 object StandByPrefs {
@@ -13,18 +12,15 @@ object StandByPrefs {
 
     private var prefs: SharedPreferences? = null
 
-    private val _enabled = MutableStateFlow(true)
-    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    private val enabledPref = BooleanPref("enabled", true)
+    val enabled: StateFlow<Boolean> = enabledPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
-        _enabled.value = store.getBoolean("enabled", true)
+        enabledPref.load(store)
     }
 
-    fun setEnabled(value: Boolean) {
-        _enabled.value = value
-        prefs?.edit()?.putBoolean("enabled", value)?.apply()
-    }
+    fun setEnabled(value: Boolean) = enabledPref.set(prefs, value)
 }

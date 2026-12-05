@@ -9,7 +9,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.liquidglass.suite.launcher.HomeScreen
-import com.liquidglass.suite.standby.StandByPrefs
 import com.liquidglass.suite.ui.LiquidGlassTheme
 
 /**
@@ -21,7 +20,6 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        StandByPrefs.init(this)
         // There is no way to repaint the real system bar from a third-party
         // app, so on the home screen we hide it and draw the iOS-style bar
         // ourselves in the same band.

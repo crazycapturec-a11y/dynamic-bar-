@@ -48,12 +48,6 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain lintDebug 2>&1 | tee -a gradle-output.log
 
-      # Turns compiler errors, failed tests and lint errors into one check
-      # annotation, so failures are readable from the PR without the raw log.
-      - name: Summarise failures
-        if: failure()
-        run: python3 .github/scripts/summarise_failures.py
-
       - name: Decode signing key
         id: signing
         env:
@@ -76,7 +70,9 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain assembleRelease 2>&1 | tee -a gradle-output.log
 
-      - name: Summarise build failure
+      # Turns compiler errors, failed tests and lint errors into one check
+      # annotation, so failures are readable from the PR without the raw log.
+      - name: Summarise failures
         if: failure()
         run: python3 .github/scripts/summarise_failures.py
 
