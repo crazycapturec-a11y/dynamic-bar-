@@ -11,7 +11,8 @@ Android 8.0 (API 26) or newer. No root. Nothing leaves the device.
 
 Releases → [`latest`](https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest)
 → `LiquidGlass.apk`. Every push to `main` rebuilds it; each `versionName` gets
-its own release, with notes from [`CHANGELOG.md`](CHANGELOG.md).
+its own release, with notes from [`CHANGELOG.md`](CHANGELOG.md). Releases are
+only published from builds signed with the release key (see [Signing](#signing)).
 
 > Coming from 1.5 or earlier? Uninstall once before installing 1.6: older
 > builds were signed with a throwaway key, so Android refuses to update them.
@@ -146,8 +147,11 @@ scripts/create-signing-key.sh
 ```
 
 Back up the generated `.jks` and its password: if the key is lost, users have
-to uninstall to update. Until the secrets exist, CI falls back to the runner's
-debug key and shows an "Unsigned release" warning.
+to uninstall to update. Until the secrets exist, CI signs with the runner's
+throwaway debug key, shows an "Unsigned release" warning, keeps the APK only as
+a build artifact for testing and **publishes no release**. Re-run the workflow
+on `main` (Actions → Build APK → Run workflow) after adding the secrets to
+publish.
 
 Locally, the same values can go in `~/.gradle/gradle.properties`
 (`SIGNING_KEYSTORE_PATH=/path/to/island-release.jks` plus the three others).
