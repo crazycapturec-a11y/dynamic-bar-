@@ -346,7 +346,7 @@ object LayoutStore {
     }
 
     /** Replaces dock, pages, widgets and folders with the iPhone's defaults. */
-    fun applyFresh(fresh: HomeDefaults.Fresh) {
+    internal fun applyFresh(fresh: HomeDefaults.Fresh) {
         _dock.value = LayoutOps.setDock(fresh.dock)
         _order.value = fresh.order
         _widgets.value = fresh.widgets

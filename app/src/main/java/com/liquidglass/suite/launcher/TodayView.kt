@@ -72,7 +72,8 @@ internal fun TodayView(
             .padding(horizontal = 18.dp),
     ) {
         val gap = 16.dp
-        val small = (maxWidth - gap) / 2
+        val full = maxWidth
+        val small = (full - gap) / 2
         Column(
             Modifier
                 .fillMaxSize()
@@ -92,7 +93,7 @@ internal fun TodayView(
                 if (rowIndex > 0) Spacer(Modifier.height(gap))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEachIndexed { i, widget ->
-                        val width = if (widget.size == WidgetSize.Small) small else maxWidth
+                        val width = if (widget.size == WidgetSize.Small) small else full
                         val height = when (widget.size) {
                             WidgetSize.Small, WidgetSize.Medium -> small
                             WidgetSize.Large -> small * 2 + gap
