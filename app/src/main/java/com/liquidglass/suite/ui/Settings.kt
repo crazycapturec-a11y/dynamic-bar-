@@ -78,7 +78,10 @@ import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.IconStyle
 import com.liquidglass.suite.lockscreen.DepthCaptureService
+import com.liquidglass.suite.lockscreen.Clutter
+import com.liquidglass.suite.lockscreen.ClutterItem
 import com.liquidglass.suite.lockscreen.LockPrefs
+import com.liquidglass.suite.lockscreen.LockStyle
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.standby.StandByPrefs
@@ -86,16 +89,27 @@ import com.liquidglass.suite.standby.StandByTrigger
 import kotlin.math.roundToInt
 
 /** The pages of the settings app. */
-private enum class Page(val title: String) {
+private enum class Page(val title: String, val parentName: String? = null) {
     Main("Settings"),
     Behavior("Behavior"),
     Notifications("Notifications"),
     Position("Position & Camera"),
     LockScreen("Lock Screen"),
+    ClockWidgets("Clock & Widgets", "LockScreen"),
+    SystemClutter("Hide System Clutter", "LockScreen"),
+    FilterSummary("Filter & Summary", "LockScreen"),
+    BlurGlass("Blur & Liquid Glass", "LockScreen"),
     ControlCenter("Control Center"),
     Launcher("Launcher"),
     Permissions("Permissions"),
     Tips("Tips"),
+    ;
+
+    /** The page the back button returns to. */
+    val parent: Page get() = parentName?.let { Page.valueOf(it) } ?: Main
+
+    /** How many levels below Main: decides which way pages slide. */
+    val depth: Int get() = if (this == Main) 0 else parent.depth + 1
 }
 
 /** Permission state, re-read every time the app comes back to the front. */
@@ -174,16 +188,16 @@ fun LiquidGlassApp() {
     var pageName by rememberSaveable { mutableStateOf(Page.Main.name) }
     val page = Page.valueOf(pageName)
     val mainScroll = rememberScrollState()
-    BackHandler(enabled = page != Page.Main) { pageName = Page.Main.name }
+    BackHandler(enabled = page != Page.Main) { pageName = page.parent.name }
     val open: (Page) -> Unit = { pageName = it.name }
-    val back: () -> Unit = { pageName = Page.Main.name }
+    val back: () -> Unit = { pageName = Page.valueOf(pageName).parent.name }
 
     Box(Modifier.fillMaxSize().background(SetUi.BgBottom)) {
         GraphiteBackground(Modifier.fillMaxSize())
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                if (targetState != Page.Main) {
+                if (targetState.depth > initialState.depth) {
                     (slideInHorizontally { it } + fadeIn()) togetherWith
                         (slideOutHorizontally { -it / 4 } + fadeOut())
                 } else {
@@ -198,7 +212,11 @@ fun LiquidGlassApp() {
                 Page.Behavior -> SettingsPage(shown.title, back) { BehaviorPage(access, actions) }
                 Page.Notifications -> SettingsPage(shown.title, back) { NotificationsPage(access, actions) }
                 Page.Position -> SettingsPage(shown.title, back) { PositionPage() }
-                Page.LockScreen -> SettingsPage(shown.title, back) { LockScreenPage(access, actions) }
+                Page.LockScreen -> SettingsPage(shown.title, back) { LockScreenPage(access, actions, open) }
+                Page.ClockWidgets -> ClockWidgetsScreen(back) { actions.ask(it) }
+                Page.SystemClutter -> SettingsPage(shown.title, back) { ClutterPage() }
+                Page.FilterSummary -> SettingsPage(shown.title, back) { FilterSummaryPage() }
+                Page.BlurGlass -> SettingsPage(shown.title, back) { BlurGlassPage() }
                 Page.ControlCenter -> SettingsPage(shown.title, back) { ControlCenterPage(access, actions) }
                 Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage() }
                 Page.Permissions -> SettingsPage(shown.title, back) { PermissionsPage(access, actions) }
@@ -246,6 +264,9 @@ private class SettingsActions(
     }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    /** Runtime permissions for lock screen widgets (location, Bluetooth, calendar). */
+    fun ask(permissions: List<String>) = requestPermissions(permissions)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -610,11 +631,13 @@ private fun IslandPreviewBox(content: IslandContent) {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun LockScreenPage(access: Access, actions: SettingsActions) {
+private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page) -> Unit) {
     val context = LocalContext.current
     val lockEnabled by LockPrefs.enabled.collectAsState()
     val lockDepth by LockPrefs.depth.collectAsState()
     val standby by StandByPrefs.enabled.collectAsState()
+    val customClock by LockStyle.customClock.collectAsState()
+    val clutter by Clutter.confirmed.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     ToggleRow(
@@ -624,10 +647,29 @@ private fun LockScreenPage(access: Access, actions: SettingsActions) {
         onCheckedChange = { LockPrefs.setEnabled(it) },
     )
     Spacer(Modifier.height(14.dp))
-    Segmented(listOf("General", "Depth"), tab, { tab = it })
+    Segmented(listOf("General", "Notifications", "Cards", "Depth"), tab, { tab = it })
     Spacer(Modifier.height(14.dp))
 
-    if (tab == 0) {
+    if (tab == 1) {
+        LockNotificationsTab(openFilter = { open(Page.FilterSummary) })
+    } else if (tab == 2) {
+        LockCardsTab(openGlass = { open(Page.BlurGlass) })
+    } else if (tab == 0) {
+        NavRow(
+            "Clock & Widgets",
+            R.drawable.ic_set_tune,
+            SetUi.Indigo,
+            value = if (customClock) "iOS" else "Android",
+        ) { open(Page.ClockWidgets) }
+        RowGap()
+        val hiddenCount = ClutterItem.entries.count { Clutter.isHidden(context, it, clutter) }
+        NavRow(
+            "Hide System Clutter",
+            R.drawable.ic_set_shield,
+            SetUi.Gray,
+            value = "$hiddenCount/${ClutterItem.entries.size}",
+        ) { open(Page.SystemClutter) }
+        Spacer(Modifier.height(14.dp))
         SetRow(
             "Preview lock screen",
             subtitle = "See it without locking the phone.",

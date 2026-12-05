@@ -1,0 +1,388 @@
+package com.liquidglass.suite.lockscreen
+
+import android.os.SystemClock
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.liquidglass.suite.dynamicbar.Artwork
+import com.liquidglass.suite.dynamicbar.GlyphKind
+import com.liquidglass.suite.dynamicbar.IslandContent
+import com.liquidglass.suite.dynamicbar.RoundButton
+import com.liquidglass.suite.dynamicbar.ScrubBar
+import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
+import com.liquidglass.suite.dynamicbar.sources.MediaActions
+import com.liquidglass.suite.notify.NoticeRules
+import com.liquidglass.suite.ui.glass
+import kotlinx.coroutines.delay
+
+/** How notification cards are painted, from the Cards page. */
+data class CardStyle(
+    val fill: Color = Color(0xFF1C1C1F).copy(alpha = 0.72f),
+    val text: Color = Color.White,
+    /** Liquid Glass behind the colour instead of a flat fill. */
+    val glass: Boolean = true,
+    /** "Hide text": only the app and the sender are shown. */
+    val hideText: Boolean = false,
+)
+
+/** Groups and orders lock-screen notifications like iOS. Pure, unit tested. */
+object NoticeGrouping {
+
+    /**
+     * One list per stack, newest stack first. With [group] off every
+     * notification is its own stack. [messengersFirst] lifts chats above the rest.
+     */
+    fun arrange(notices: List<ActiveNotice>, group: Boolean, messengersFirst: Boolean): List<List<ActiveNotice>> {
+        val sorted = notices.sortedByDescending { it.postedAt }
+        val stacks = if (group) {
+            sorted.groupBy { it.packageName }.values.map { it.sortedByDescending { n -> n.postedAt } }
+        } else {
+            sorted.map { listOf(it) }
+        }
+        val byTime = stacks.sortedByDescending { it.first().postedAt }
+        if (!messengersFirst) return byTime
+        val (chats, rest) = byTime.partition { NoticeRules.isMessenger(it.first().packageName, it.first().category) }
+        return chats + rest
+    }
+}
+
+private val CardShape = RoundedCornerShape(24.dp)
+
+/**
+ * The notification area of the lock screen. Each app's notifications form a
+ * stack; tap a stack to fan it out, tap a card to open it.
+ */
+@Composable
+fun NoticeStacks(
+    notices: List<ActiveNotice>,
+    style: CardStyle,
+    group: Boolean,
+    messengersFirst: Boolean,
+    onOpen: (ActiveNotice) -> Unit,
+) {
+    val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    val open = stacks.firstOrNull { it.first().packageName == expanded && it.size > 1 }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f)),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (open != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    open.first().app,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Show less",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .clickable { expanded = null }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            open.take(5).forEach { notice -> NoticeCard(notice, style, count = 1) { onOpen(notice) } }
+        } else {
+            stacks.take(3).forEach { stack ->
+                NoticeStack(stack, style) {
+                    if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
+                }
+            }
+            val hidden = stacks.drop(3).sumOf { it.size }
+            if (hidden > 0) {
+                Text(
+                    "$hidden more",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeStack(stack: List<ActiveNotice>, style: CardStyle, onClick: () -> Unit) {
+    val behind = (stack.size - 1).coerceIn(0, 2)
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp * behind)) {
+        for (layer in behind downTo 1) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 8.dp * layer)
+                    .padding(horizontal = 10.dp * layer)
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .cardSurface(style, alphaScale = 0.75f - 0.15f * layer),
+            )
+        }
+        NoticeCard(stack.first(), style, count = stack.size, onClick = onClick)
+    }
+}
+
+private fun Modifier.cardSurface(style: CardStyle, alphaScale: Float = 1f): Modifier {
+    val fill = style.fill.copy(alpha = style.fill.alpha * alphaScale)
+    return if (style.glass) {
+        this.glass(corner = 24.dp, tint = fill)
+    } else {
+        this
+            .clip(CardShape)
+            .background(fill)
+            .border(
+                0.8.dp,
+                Brush.verticalGradient(0f to Color.White.copy(alpha = 0.40f), 1f to Color.White.copy(alpha = 0.10f)),
+                CardShape,
+            )
+    }
+}
+
+@Composable
+fun NoticeCard(notice: ActiveNotice, style: CardStyle, count: Int = 1, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .cardSurface(style)
+            .clip(CardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(style.text.copy(alpha = 0.10f)),
+        ) {
+            notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = notice.title.ifBlank { notice.app },
+                    color = style.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(ago(notice.postedAt), color = style.text.copy(alpha = 0.55f), fontSize = 13.sp)
+            }
+            val body = when {
+                style.hideText -> if (count > 1) "$count notifications" else notice.app
+                count > 1 -> "${notice.body.ifBlank { notice.app }}\n${count - 1} more"
+                else -> notice.body.ifBlank { notice.app }
+            }
+            Text(
+                text = body,
+                color = style.text.copy(alpha = if (style.hideText) 0.6f else 0.86f),
+                fontSize = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+internal fun ago(postedAt: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = ((now - postedAt) / 60_000L).coerceAtLeast(0L)
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m ago"
+        minutes < 24 * 60 -> "${minutes / 60}h ago"
+        else -> "${minutes / (24 * 60)}d ago"
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Live Activities                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Navigation, rides, deliveries, timers: a card that stays at the top of the list. */
+@Composable
+fun LiveActivityCard(notice: ActiveNotice, style: CardStyle, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .cardSurface(style)
+            .clip(CardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(style.text.copy(alpha = 0.10f))) {
+                notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                notice.app,
+                color = style.text.copy(alpha = 0.7f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF34C759)))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            notice.title,
+            color = style.text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (notice.body.isNotBlank() && !style.hideText) {
+            Text(
+                notice.body,
+                color = style.text.copy(alpha = 0.8f),
+                fontSize = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val progress = notice.progress
+        if (progress != null) {
+            Spacer(Modifier.height(10.dp))
+            Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(style.text.copy(alpha = 0.18f), size = size, cornerRadius = radius)
+                if (progress >= 0f) {
+                    drawRoundRect(
+                        Color(0xFF34C759),
+                        size = Size(size.width * progress, size.height),
+                        cornerRadius = radius,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Player                                                              */
+/* ------------------------------------------------------------------ */
+
+/** The lock screen media player, like iOS: artwork, title, scrub bar and controls. */
+@Composable
+fun LockPlayer(music: IslandContent.Music, style: CardStyle) {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(music.playing) {
+        while (music.playing) {
+            now = SystemClock.elapsedRealtime()
+            delay(500L)
+        }
+    }
+    val position = if (music.playing && music.positionUpdatedAt > 0L) {
+        (music.positionMs + ((now - music.positionUpdatedAt) * music.speed).toLong())
+            .coerceAtMost(if (music.durationMs > 0) music.durationMs else Long.MAX_VALUE)
+    } else {
+        music.positionMs
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .cardSurface(style)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Artwork(music.artwork, 52.dp, 10.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    music.title,
+                    color = style.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    music.artist,
+                    color = style.text.copy(alpha = 0.65f),
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (music.durationMs > 0) {
+            Spacer(Modifier.height(10.dp))
+            ScrubBar(position, music.durationMs, style.text) { MediaActions.seekTo(it) }
+            Row(Modifier.fillMaxWidth()) {
+                Text(clock(position), color = style.text.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("-" + clock(music.durationMs - position), color = style.text.copy(alpha = 0.55f), fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundButton(GlyphKind.Prev, 44.dp, Color.Transparent, style.text) { MediaActions.previous() }
+            RoundButton(
+                if (music.playing) GlyphKind.Pause else GlyphKind.Play,
+                52.dp,
+                Color.Transparent,
+                style.text,
+            ) { MediaActions.toggle() }
+            RoundButton(GlyphKind.Next, 44.dp, Color.Transparent, style.text) { MediaActions.next() }
+        }
+    }
+}
+
+private fun clock(ms: Long): String {
+    val seconds = (ms / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}

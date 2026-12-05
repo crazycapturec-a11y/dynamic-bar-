@@ -27,6 +27,19 @@
          releases, not Google Play. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Lock screen widgets. Weather comes from the free Open-Meteo service using a
+         rough (city-level) location; nothing else is sent anywhere. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Devices / Batteries widgets: connected Bluetooth headphones and watches. -->
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Up Next widget: the next calendar event. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Hide heads-up notifications: only works after the user grants it over adb. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".SuiteApplication"
@@ -99,6 +112,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Scheduled Summary alarm. -->
+        <receiver
+            android:name=".notify.SummaryReceiver"
+            android:exported="false" />
 
         <service
             android:name=".dynamicbar.IslandService"
