@@ -323,6 +323,7 @@ private fun IslandOverlay() {
     val content by IslandController.content.collectAsState()
     val geometry by IslandPrefs.geometry.collectAsState()
     val collapse by IslandController.collapseRequests.collectAsState()
+    val lockBadge by IslandController.lockBadge.collectAsState()
 
     LiquidGlassTheme {
         Box(contentAlignment = Alignment.TopCenter) {
@@ -330,6 +331,7 @@ private fun IslandOverlay() {
                 content = content,
                 widthScale = geometry.widthScale,
                 collapseKey = collapse,
+                lockBadge = lockBadge,
                 onAction = { action -> IslandActions.handle(context, action) },
                 onSeek = { position -> MediaActions.seekTo(position) },
             )
