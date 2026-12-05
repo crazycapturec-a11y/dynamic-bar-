@@ -25,4 +25,9 @@ object MediaActions {
     fun previous() {
         controller?.transportControls?.skipToPrevious()
     }
+
+    /** Jump to a position picked by dragging the progress bar. */
+    fun seekTo(positionMs: Long) {
+        controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+    }
 }
