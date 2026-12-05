@@ -101,7 +101,7 @@ jobs:
     needs: build
     # Only properly signed builds are released: an APK signed with a throwaway
     # key would block every later update for anyone who installed it.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
