@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,14 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liquidglass.suite.R
 import com.liquidglass.suite.dynamicbar.Artwork
 import com.liquidglass.suite.dynamicbar.GlyphKind
 import com.liquidglass.suite.dynamicbar.IslandContent
@@ -314,8 +318,9 @@ fun LiveActivityCard(notice: ActiveNotice, style: CardStyle, onClick: () -> Unit
 /* ------------------------------------------------------------------ */
 
 /** The lock screen media player, like iOS: artwork, title, scrub bar and controls. */
+/** Where the track is now, ticking twice a second while it plays. */
 @Composable
-fun LockPlayer(music: IslandContent.Music, style: CardStyle) {
+internal fun rememberLivePosition(music: IslandContent.Music): Long {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(music.playing) {
         while (music.playing) {
@@ -323,21 +328,41 @@ fun LockPlayer(music: IslandContent.Music, style: CardStyle) {
             delay(500L)
         }
     }
-    val position = if (music.playing && music.positionUpdatedAt > 0L) {
+    return if (music.playing && music.positionUpdatedAt > 0L) {
         (music.positionMs + ((now - music.positionUpdatedAt) * music.speed).toLong())
             .coerceAtMost(if (music.durationMs > 0) music.durationMs else Long.MAX_VALUE)
     } else {
         music.positionMs
     }
+}
+
+/**
+ * Lock screen player card. With [showArt] the artwork sits in the card
+ * (compact player); without it the big artwork is drawn above the card, as in
+ * the iOS lock screen. Tapping the artwork switches between the two.
+ */
+@Composable
+fun LockPlayer(
+    music: IslandContent.Music,
+    style: CardStyle,
+    showArt: Boolean = true,
+    onArt: () -> Unit = {},
+    onOutput: () -> Unit = {},
+) {
+    val position = rememberLivePosition(music)
     Column(
         Modifier
             .fillMaxWidth()
             .cardSurface(style)
-            .padding(16.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(music.artwork, 52.dp, 10.dp)
-            Spacer(Modifier.width(12.dp))
+            if (showArt) {
+                Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onArt)) {
+                    Artwork(music.artwork, 52.dp, 10.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     music.title,
@@ -355,9 +380,16 @@ fun LockPlayer(music: IslandContent.Music, style: CardStyle) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_cc_waveform),
+                contentDescription = null,
+                tint = style.text.copy(alpha = if (music.playing) 0.9f else 0.4f),
+                modifier = Modifier.size(22.dp),
+            )
         }
         if (music.durationMs > 0) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             ScrubBar(position, music.durationMs, style.text) { MediaActions.seekTo(it) }
             Row(Modifier.fillMaxWidth()) {
                 Text(clock(position), color = style.text.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -365,20 +397,46 @@ fun LockPlayer(music: IslandContent.Music, style: CardStyle) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RoundButton(GlyphKind.Prev, 44.dp, Color.Transparent, style.text) { MediaActions.previous() }
-            RoundButton(
-                if (music.playing) GlyphKind.Pause else GlyphKind.Play,
-                52.dp,
-                Color.Transparent,
-                style.text,
-            ) { MediaActions.toggle() }
-            RoundButton(GlyphKind.Next, 44.dp, Color.Transparent, style.text) { MediaActions.next() }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(GlyphKind.Prev, 46.dp, Color.Transparent, style.text) { MediaActions.previous() }
+                RoundButton(
+                    if (music.playing) GlyphKind.Pause else GlyphKind.Play,
+                    56.dp,
+                    Color.Transparent,
+                    style.text,
+                ) { MediaActions.toggle() }
+                RoundButton(GlyphKind.Next, 46.dp, Color.Transparent, style.text) { MediaActions.next() }
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_cc_airplay),
+                contentDescription = "Audio output",
+                tint = style.text.copy(alpha = 0.8f),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOutput)
+                    .padding(6.dp),
+            )
         }
+    }
+}
+
+/** The big iOS lock screen artwork; tap it for the compact player. */
+@Composable
+fun LockArtwork(music: IslandContent.Music, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(size)
+            .shadow(24.dp, RoundedCornerShape(26.dp), clip = false)
+            .clip(RoundedCornerShape(26.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Artwork(music.artwork, size, 26.dp)
     }
 }
 

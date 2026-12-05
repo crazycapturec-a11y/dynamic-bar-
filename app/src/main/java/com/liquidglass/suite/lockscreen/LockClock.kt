@@ -302,4 +302,5 @@ internal class ClockPainter {
 }
 
 /** The clock colour as a Compose colour (for previews). */
-fun clockColor(index: Int): Color = LockStyle.Colors.getOrElse(index) { Color.White }
+fun clockColor(index: Int, hue: Float = -1f): Color =
+    if (hue >= 0f) Color.hsv(hue.coerceIn(0f, 360f), 0.42f, 1f) else LockStyle.Colors.getOrElse(index) { Color.White }

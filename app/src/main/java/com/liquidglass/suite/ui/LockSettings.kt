@@ -356,6 +356,7 @@ private fun ColumnScope.ClockTab() {
     val shapeName by LockStyle.shapeName.collectAsState()
     val materialName by LockStyle.materialName.collectAsState()
     val colorIndex by LockStyle.colorIndex.collectAsState()
+    val customHue by LockStyle.hue.collectAsState()
     val depth by LockPrefs.depth.collectAsState()
     val drops = LockStyle.drops.map { it.collectAsState().value }
     val confirmed by Clutter.confirmed.collectAsState()
@@ -417,7 +418,7 @@ private fun ColumnScope.ClockTab() {
     )
 
     SectionHeader("Color")
-    ColorDots(LockStyle.Colors, colorIndex) { LockStyle.setColor(it) }
+    ColorDots(LockStyle.Colors, if (customHue >= 0f) -1 else colorIndex) { LockStyle.setColor(it) }
 
     SectionHeader("System clock")
     val done = ClutterItem.Clock.name in confirmed
@@ -648,6 +649,7 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val messengers by NotifyPrefs.messengersFirst.collectAsState()
     val hideText by NotifyPrefs.hideText.collectAsState()
     val player by NotifyPrefs.lockPlayer.collectAsState()
+    val playerArt by NotifyPrefs.lockPlayerArt.collectAsState()
     val live by NotifyPrefs.liveActivities.collectAsState()
     val summary by NotifyPrefs.summary.collectAsState()
 
@@ -680,6 +682,15 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         checked = player,
         onCheckedChange = { NotifyPrefs.setLockPlayer(it) },
     )
+    if (player) {
+        RowGap()
+        ToggleRow(
+            title = "Big album art",
+            subtitle = "Large artwork in the middle of the lock screen, like iOS. Tap the art to switch to the compact player.",
+            checked = playerArt,
+            onCheckedChange = { NotifyPrefs.setLockPlayerArt(it) },
+        )
+    }
     RowGap()
     ToggleRow(
         title = "Live Activities on lock screen",

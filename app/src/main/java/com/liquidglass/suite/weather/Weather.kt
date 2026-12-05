@@ -48,7 +48,14 @@ data class WeatherSnapshot(
     val latitude: Double,
     val longitude: Double,
     val fetchedAt: Long,
+    /** The next hours, starting with the current one (may be empty for old caches). */
+    val hourly: List<HourForecast> = emptyList(),
 ) {
+    val sky: Sky get() = WeatherCodes.sky(code)
+}
+
+/** One hour of the forecast; [hour] is 0–23 in the place's local time. */
+data class HourForecast(val hour: Int, val temperatureC: Double, val code: Int, val isDay: Boolean) {
     val sky: Sky get() = WeatherCodes.sky(code)
 }
 
@@ -81,6 +88,7 @@ object WeatherParser {
         "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
             "&current=temperature_2m,weather_code,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+            "&hourly=temperature_2m,weather_code,is_day&forecast_hours=12" +
             "&timezone=auto&forecast_days=1",
         latitude,
         longitude,
@@ -104,8 +112,35 @@ object WeatherParser {
                 latitude = latitude,
                 longitude = longitude,
                 fetchedAt = now,
+                hourly = parseHourly(json.optJSONObject("hourly"), current.optString("time")),
             )
         }.getOrNull()
+
+    /** Hourly arrays from Open-Meteo, from the current hour on (local time strings "2026-12-05T14:00"). */
+    private fun parseHourly(hourly: JSONObject?, currentTime: String): List<HourForecast> {
+        hourly ?: return emptyList()
+        val times = hourly.optJSONArray("time") ?: return emptyList()
+        val temps = hourly.optJSONArray("temperature_2m") ?: return emptyList()
+        val codes = hourly.optJSONArray("weather_code")
+        val days = hourly.optJSONArray("is_day")
+        val nowHour = currentTime.take(13)
+        val out = mutableListOf<HourForecast>()
+        for (i in 0 until times.length()) {
+            val time = times.optString(i)
+            if (time.length < 13) continue
+            if (nowHour.length == 13 && time.take(13) < nowHour) continue
+            val temperature = temps.optDouble(i)
+            if (temperature.isNaN()) continue
+            val hour = time.substring(11, 13).toIntOrNull() ?: continue
+            out += HourForecast(
+                hour = hour,
+                temperatureC = temperature,
+                code = codes?.optInt(i, 3) ?: 3,
+                isDay = (days?.optInt(i, 1) ?: 1) == 1,
+            )
+        }
+        return out.take(12)
+    }
 
     fun toJson(s: WeatherSnapshot): String = JSONObject()
         .put("t", s.temperatureC)
@@ -117,6 +152,14 @@ object WeatherParser {
         .put("lat", s.latitude)
         .put("lon", s.longitude)
         .put("at", s.fetchedAt)
+        .put(
+            "hours",
+            org.json.JSONArray().also { array ->
+                s.hourly.forEach { h ->
+                    array.put(JSONObject().put("h", h.hour).put("t", h.temperatureC).put("c", h.code).put("d", h.isDay))
+                }
+            },
+        )
         .toString()
 
     fun fromJson(raw: String?): WeatherSnapshot? {
@@ -133,6 +176,12 @@ object WeatherParser {
                 latitude = o.getDouble("lat"),
                 longitude = o.getDouble("lon"),
                 fetchedAt = o.getLong("at"),
+                hourly = o.optJSONArray("hours")?.let { array ->
+                    (0 until array.length()).map { i ->
+                        val h = array.getJSONObject(i)
+                        HourForecast(h.getInt("h"), h.getDouble("t"), h.optInt("c", 3), h.optBoolean("d", true))
+                    }
+                }.orEmpty(),
             )
         }.getOrNull()
     }

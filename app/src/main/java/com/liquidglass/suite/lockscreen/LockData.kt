@@ -57,6 +57,22 @@ object LockData {
         }.sortedBy { it.kind.ordinal }
     }
 
+    /** Name of the first connected Bluetooth device (for Control Centre), or null. */
+    @SuppressLint("MissingPermission")
+    fun connectedDeviceName(context: Context): String? {
+        if (!hasBluetoothPermission(context)) return null
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) return null
+        val bonded = runCatching { adapter.bondedDevices?.toList() }.getOrNull() ?: return null
+        val device = bonded.firstOrNull { isConnected(it) } ?: return null
+        val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { device.alias }.getOrNull()
+        } else {
+            null
+        }
+        return alias ?: runCatching { device.name }.getOrNull()
+    }
+
     private fun isConnected(device: BluetoothDevice): Boolean = runCatching {
         val method = device.javaClass.methods.firstOrNull { it.name == "isConnected" && it.parameterCount == 0 }
         method?.invoke(device) as? Boolean ?: false

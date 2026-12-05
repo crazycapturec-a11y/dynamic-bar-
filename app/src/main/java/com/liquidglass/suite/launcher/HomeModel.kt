@@ -36,9 +36,10 @@ data class Folder(val id: String, val name: String, val keys: List<String>)
 sealed interface HomeItem {
     data class AppItem(val app: AppEntry) : HomeItem
     data class FolderItem(val folder: Folder) : HomeItem
+    data class WidgetItem(val widget: HomeWidget) : HomeItem
 }
 
-enum class IconStyle { Glass, Original, Tinted }
+enum class IconStyle { Glass, Clear, Original, Tinted }
 
 /**
  * Every launchable app on the device, loaded off the main thread and reloaded
@@ -112,6 +113,47 @@ object AppRepository {
     }
 
     private const val RELOAD_DEBOUNCE_MS = 300L
+
+    /* ---------------- Clear icons ---------------- */
+
+    private val glyphs = HashMap<String, ImageBitmap?>()
+
+    @Synchronized
+    fun hasGlyph(key: String): Boolean = glyphs.containsKey(key)
+
+    @Synchronized
+    fun cachedGlyph(key: String): ImageBitmap? = glyphs[key]
+
+    /** White-able glyph of an app for Clear icons (call off the main thread). */
+    fun glyph(context: Context, entry: AppEntry): ImageBitmap? {
+        if (hasGlyph(entry.key)) return cachedGlyph(entry.key)
+        val drawable = runCatching {
+            context.packageManager.getActivityIcon(ComponentName(entry.packageName, entry.activityName))
+        }.getOrNull()
+        val bitmap = drawable?.let { renderGlyph(it) }
+        synchronized(this) { glyphs[entry.key] = bitmap }
+        return bitmap
+    }
+
+    private fun renderGlyph(drawable: android.graphics.drawable.Drawable): ImageBitmap? = runCatching {
+        if (drawable !is android.graphics.drawable.AdaptiveIconDrawable) return null
+        val themed = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            drawable.monochrome
+        } else {
+            null
+        }
+        val layer = themed ?: drawable.foreground ?: return null
+        val size = GLYPH_PX
+        // Adaptive layers are 108 units with the visible 72 in the middle.
+        val pad = size / 4
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        layer.setBounds(-pad, -pad, size + pad, size + pad)
+        layer.draw(canvas)
+        bitmap.asImageBitmap()
+    }.getOrNull()
+
+    private const val GLYPH_PX = 112
 
     fun launch(context: Context, entry: AppEntry) {
         val intent = Intent(Intent.ACTION_MAIN)
@@ -220,12 +262,26 @@ object LayoutStore {
     private val _dock = MutableStateFlow<List<String>>(emptyList())
     val dock: StateFlow<List<String>> = _dock.asStateFlow()
 
+    /** Home screen order as tokens (see [HomeGrid]); empty until the user rearranges. */
+    private val _order = MutableStateFlow<List<String>>(emptyList())
+    val order: StateFlow<List<String>> = _order.asStateFlow()
+
+    private val _widgets = MutableStateFlow<List<HomeWidget>>(emptyList())
+    val widgets: StateFlow<List<HomeWidget>> = _widgets.asStateFlow()
+
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
         _folders.value = LayoutCodec.decodeFolders(store.getString("folders", null))
         _dock.value = LayoutCodec.decodeDock(store.getString("dock", null))
+        _order.value = LayoutCodec.decodeDock(store.getString("order", null))
+        _widgets.value = if (store.contains("widgets")) {
+            HomeGrid.decodeWidgets(store.getString("widgets", null))
+        } else {
+            HomeGrid.DefaultWidgets
+        }
+        if (!store.contains("widgets")) save()
     }
 
     private fun save() {
@@ -233,7 +289,35 @@ object LayoutStore {
         store.edit()
             .putString("folders", LayoutCodec.encodeFolders(_folders.value))
             .putString("dock", LayoutCodec.encodeDock(_dock.value))
+            .putString("order", LayoutCodec.encodeDock(_order.value))
+            .putString("widgets", HomeGrid.encodeWidgets(_widgets.value))
             .apply()
+    }
+
+    fun setOrder(tokens: List<String>) {
+        _order.value = tokens.distinct()
+        save()
+    }
+
+    /** Adds a widget at [index] of the full home order [current]. */
+    fun addWidget(kind: WidgetKind, size: WidgetSize, current: List<String>, index: Int) {
+        val widget = HomeWidget("w" + System.currentTimeMillis(), kind, size)
+        val token = HomeGrid.widgetToken(widget.id)
+        val at = index.coerceIn(0, current.size)
+        _widgets.value = _widgets.value + widget
+        _order.value = current.subList(0, at) + token + current.subList(at, current.size)
+        save()
+    }
+
+    fun removeWidget(id: String) {
+        _widgets.value = _widgets.value.filterNot { it.id == id }
+        _order.value = _order.value - HomeGrid.widgetToken(id)
+        save()
+    }
+
+    fun resizeWidget(id: String, size: WidgetSize) {
+        _widgets.value = _widgets.value.map { if (it.id == id && size in it.kind.sizes) it.copy(size = size) else it }
+        save()
     }
 
     fun setDock(keys: List<String>) {

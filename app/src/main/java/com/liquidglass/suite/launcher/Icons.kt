@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +44,10 @@ fun AppIcon(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(size * 0.265f)
+    if (style == IconStyle.Clear) {
+        ClearIcon(app, size, shape, modifier)
+        return
+    }
     Box(
         modifier
             .size(size)
@@ -106,7 +116,63 @@ fun AppIcon(
                 )
             }
 
-            IconStyle.Original -> Unit
+            IconStyle.Original, IconStyle.Clear -> Unit
+        }
+    }
+}
+
+/**
+ * iOS 26 “Clear” icon: a frosted, see-through glass tile with the app's glyph
+ * in white. The glyph is the app's themed (monochrome) icon on Android 13+,
+ * else the foreground layer of its adaptive icon; apps with neither show a
+ * faded grey version of their normal icon.
+ */
+@Composable
+private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifier: Modifier) {
+    val context = LocalContext.current
+    val glyph by produceState(AppRepository.cachedGlyph(app.key), app.key) {
+        if (!AppRepository.hasGlyph(app.key)) {
+            value = withContext(Dispatchers.IO) { AppRepository.glyph(context, app) }
+        }
+    }
+    Box(
+        modifier
+            .size(size)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.30f),
+                    0.5f to Color.White.copy(alpha = 0.10f),
+                    1f to Color.White.copy(alpha = 0.18f),
+                )
+            )
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.70f), Color.White.copy(alpha = 0.18f))), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val white: ImageBitmap? = glyph
+        val icon = app.icon
+        when {
+            white != null -> Image(
+                bitmap = white,
+                contentDescription = app.label,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier.fillMaxSize(),
+            )
+            icon != null -> Image(
+                bitmap = icon,
+                contentDescription = app.label,
+                contentScale = ContentScale.Crop,
+                colorFilter = Grayscale,
+                alpha = 0.55f,
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> Text(
+                text = app.label.take(1).uppercase(),
+                color = Color.White,
+                fontSize = (size.value * 0.4f).sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
