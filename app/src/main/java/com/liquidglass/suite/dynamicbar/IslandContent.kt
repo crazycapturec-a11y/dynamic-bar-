@@ -126,6 +126,29 @@ internal fun pickContent(
     }
 }
 
+/**
+ * The activity shown in the small detached bubble right of the island, the way
+ * iOS splits two live activities: only long-running ones (call, playing music,
+ * timer, torch), and never the same kind as the island itself.
+ */
+internal fun pickSecondary(
+    primary: IslandContent,
+    media: IslandContent.Music?,
+    call: IslandContent.Call?,
+    timer: IslandContent.Timer?,
+    statuses: Collection<IslandContent.Status>,
+): IslandContent? {
+    val torch = statuses.firstOrNull { it.kind == StatusKind.Torch }
+    val candidates = listOfNotNull(call, media?.takeIf { it.playing }, timer, torch)
+    return candidates.firstOrNull { !sameActivity(it, primary) }
+}
+
+/** Same live activity for split purposes: same type, and for status pills the same kind. */
+internal fun sameActivity(a: IslandContent, b: IslandContent): Boolean = when {
+    a is IslandContent.Status && b is IslandContent.Status -> a.kind == b.kind
+    else -> a::class == b::class
+}
+
 object IslandController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -149,6 +172,12 @@ object IslandController {
         combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s) ->
             pickContent(m, c, ch, t, n, s)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
+
+    /** Second live activity for the detached bubble, or null (see [pickSecondary]). */
+    val secondary: StateFlow<IslandContent?> =
+        combine(content, media, call, timer, statuses) { primary, m, c, t, s ->
+            pickSecondary(primary, m, c, t, s.values)
+        }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _lockBadge = MutableStateFlow(LockBadge.None)
 
@@ -235,7 +264,7 @@ object IslandController {
                     kind = StatusKind.TimerDone,
                     title = "Timer done",
                     detail = "Your $minutes-minute timer has finished",
-                    accent = Color(0xFF64D2FF),
+                    accent = Color(0xFFFF9F0A),
                     action = StatusAction.Dismiss,
                 )
             )

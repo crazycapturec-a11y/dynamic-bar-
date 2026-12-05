@@ -811,6 +811,8 @@ private fun PermissionsPage(access: Access, actions: SettingsActions) {
 private fun TipsPage() {
     val tips = listOf(
         "Tap the island" to "Opens the card for whatever is live: player, call, timer or charging.",
+        "Pull the island down" to "Opens it too, and it stretches under your finger. Push up to close it.",
+        "Two things at once" to "Music plus a timer or a call: the second one splits off into a small bubble beside the island.",
         "Control Center" to "On the Liquid Glass home screen, swipe down from the top right.",
         "Notification Center" to "Swipe down from the left or middle of the top edge.",
         "Depth effect" to "Pick a wallpaper with one clear person or pet. After changing it, use Lock Screen \u2192 Depth \u2192 Redo depth.",
