@@ -1,5 +1,18 @@
 # Island for Mac
 
+## 1.1
+
+**Fixed: the island's buttons now work.** Play/pause, next, previous, the Home and Shelf tabs and the shelf buttons didn't respond to clicks (most visible on macOS 12). The island now catches every click itself.
+
+- Click the island to open it (moving the pointer over it still opens it too).
+- New ⚙︎ button in the open island opens Settings.
+- Right-click a file on the shelf to open it, show it in Finder, AirDrop it or remove it.
+- Watching for notifications no longer runs on the main thread, so the island can't lag because of it.
+
+**Update:** quit Island (capsule icon in the menu bar → Quit Island), then install the new version the same way as before. The Terminal line is easiest:
+
+`curl -L -o /tmp/Island.zip https://github.com/crazycapturec-a11y/dynamic-bar-/releases/download/mac-v1.1/Island-mac.zip && rm -rf /Applications/Island.app && ditto -x -k /tmp/Island.zip /Applications && open /Applications/Island.app`
+
 ## 1.0
 
 The Dynamic Island, now on your Mac.

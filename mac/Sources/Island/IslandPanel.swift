@@ -49,6 +49,71 @@ final class IslandPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /**
+     * Clicks are handled here rather than by SwiftUI: buttons in a window that
+     * never becomes active don't reliably get them (macOS 12 in particular).
+     */
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            if handleClick(event) { return }
+        case .rightMouseDown:
+            if handleRightClick(event) { return }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    /** The click in SwiftUI's coordinates: points from the panel's top-left corner. */
+    private func islandPoint(_ event: NSEvent) -> CGPoint {
+        let p = event.locationInWindow
+        return CGPoint(x: p.x, y: frame.height - p.y)
+    }
+
+    private func handleClick(_ event: NSEvent) -> Bool {
+        let model = IslandModel.shared
+        let point = islandPoint(event)
+        let hits = model.hitTargets.filter { $0.rect.insetBy(dx: -5, dy: -5).contains(point) }
+        if hits.contains(where: { $0.id.hasPrefix(ShelfItem.prefix) }) {
+            return false // let SwiftUI start dragging the file out
+        }
+        if let target = hits.min(by: { distance($0.rect, point) < distance($1.rect, point) }) {
+            model.press(target)
+            return true
+        }
+        switch model.presentation {
+        case .notice:
+            model.openNotice()
+            return true
+        case .expanded:
+            return true
+        default:
+            model.expand()
+            return true
+        }
+    }
+
+    private func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
+        hypot(rect.midX - point.x, rect.midY - point.y)
+    }
+
+    private func handleRightClick(_ event: NSEvent) -> Bool {
+        let point = islandPoint(event)
+        guard let target = IslandModel.shared.hitTargets.first(where: {
+            $0.id.hasPrefix(ShelfItem.prefix) && $0.rect.contains(point)
+        }), let view = contentView else { return false }
+        let url = URL(fileURLWithPath: String(target.id.dropFirst(ShelfItem.prefix.count)))
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: "Open") { NSWorkspace.shared.open(url) })
+        menu.addItem(ClosureMenuItem(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) })
+        menu.addItem(ClosureMenuItem(title: "AirDrop") { Shelf.airDrop([url]) })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Remove from Shelf") { Shelf.remove(url) })
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        return true
+    }
+
     @objc func reposition() {
         guard let screen = NotchGeometry.screen() else { return }
         IslandModel.shared.geometry = NotchGeometry(screen: screen)
@@ -91,4 +156,21 @@ final class IslandPanel: NSPanel {
         if ignoresMouseEvents == inside { ignoresMouseEvents = !inside }
         model.setHovering(inside)
     }
+}
+
+/** A menu item that runs a closure. */
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    @objc private func run() { handler() }
 }

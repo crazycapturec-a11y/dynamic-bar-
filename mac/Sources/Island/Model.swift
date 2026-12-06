@@ -114,6 +114,12 @@ final class IslandModel: ObservableObject {
         didSet { UserDefaults.standard.set(shelf.map { $0.path }, forKey: "shelfPaths") }
     }
 
+    /** Where each control is (see Pressable); not @Published, it changes every layout. */
+    var hitTargets: [HitTarget] = []
+    /** The control being clicked, for its press animation. */
+    @Published var pressed: String?
+    private var pressWork: DispatchWorkItem?
+
     private var hudWork: DispatchWorkItem?
     private var noticeWork: DispatchWorkItem?
     private var chargeWork: DispatchWorkItem?
@@ -183,6 +189,15 @@ final class IslandModel: ObservableObject {
             AXUIElementPerformAction(element, kAXPressAction as CFString)
         }
         notice = nil
+    }
+
+    func press(_ target: HitTarget) {
+        pressed = target.id
+        target.action()
+        pressWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.pressed = nil }
+        pressWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
     }
 
     func flashCharging() {

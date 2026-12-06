@@ -12,6 +12,10 @@ final class NotificationWatcher {
     static let shared = NotificationWatcher()
     private var timer: Timer?
     private var previous = Set<String>()
+    /** Reading another app's windows can be slow, so it never runs on the main thread. */
+    private let queue = DispatchQueue(label: "island.notifications", qos: .utility)
+    private var scanning = false
+    private var visited = 0
 
     static var trusted: Bool { AXIsProcessTrusted() }
 
@@ -27,14 +31,23 @@ final class NotificationWatcher {
     }
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in self?.scan() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
+            guard let self, !self.scanning, Prefs.shared.notifications else { return }
+            self.scanning = true
+            self.queue.async {
+                self.scan()
+                DispatchQueue.main.async { self.scanning = false }
+            }
+        }
     }
 
     private func scan() {
-        guard Prefs.shared.notifications, AXIsProcessTrusted(),
+        guard AXIsProcessTrusted(),
               let center = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first
         else { return }
         let app = AXUIElementCreateApplication(center.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        visited = 0
         var banners: [(key: String, element: AXUIElement, texts: [String])] = []
         for window in elements(app, kAXWindowsAttribute) {
             var found: [AXUIElement] = []
@@ -66,10 +79,11 @@ final class NotificationWatcher {
         let icon = Self.icon(forApp: appName)
         let title = texts.first ?? ""
         let body = texts.dropFirst().joined(separator: " ")
-        IslandModel.shared.showNotice(NoticeInfo(
+        let notice = NoticeInfo(
             app: appName, title: title, body: body, icon: icon,
             accent: icon?.accentColor ?? defaultAccent, element: element
-        ))
+        )
+        DispatchQueue.main.async { IslandModel.shared.showNotice(notice) }
     }
 
     static func icon(forApp name: String) -> NSImage? {
@@ -87,7 +101,8 @@ final class NotificationWatcher {
     // MARK: Accessibility tree
 
     private func findBanners(_ element: AXUIElement, depth: Int, into out: inout [AXUIElement]) {
-        guard depth < 12 else { return }
+        visited += 1
+        guard depth < 12, visited < 600 else { return }
         let subrole = string(element, kAXSubroleAttribute) ?? ""
         if subrole.hasPrefix("AXNotificationCenter"), subrole.contains("Banner") || subrole.contains("Alert") {
             out.append(element)

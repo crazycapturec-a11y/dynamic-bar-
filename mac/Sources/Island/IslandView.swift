@@ -55,6 +55,7 @@ extension AnyTransition {
 }
 
 struct IslandRoot: View {
+    static let space = "island"
     @ObservedObject private var model = IslandModel.shared
     @ObservedObject private var prefs = Prefs.shared
 
@@ -67,6 +68,10 @@ struct IslandRoot: View {
             Spacer(minLength: 0)
         }
         .frame(width: IslandPanel.size.width, height: IslandPanel.size.height, alignment: .top)
+        .coordinateSpace(name: Self.space)
+        .onPreferenceChange(HitTargetsKey.self) { targets in
+            IslandModel.shared.hitTargets = targets
+        }
         .animation(prefs.spring, value: presentation)
         .animation(prefs.spring, value: model.tab)
     }
@@ -92,7 +97,6 @@ struct IslandBody: View {
         .overlay(outline(shape))
         .shadow(color: Color.black.opacity(large ? 0.45 : 0), radius: 16, x: 0, y: 6)
         .contentShape(shape)
-        .onTapGesture { tapped() }
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
             Shelf.accept(providers)
         }
@@ -138,13 +142,6 @@ struct IslandBody: View {
         }
     }
 
-    private func tapped() {
-        switch presentation {
-        case .notice: model.openNotice()
-        case .expanded: break
-        default: model.expand()
-        }
-    }
 }
 
 /** Left and right of the camera: the parts of a compact island you can see. */
@@ -393,13 +390,23 @@ struct ExpandedView: View {
                     }
                 }
             } right: {
-                if let battery = model.battery {
-                    HStack(spacing: 5) {
+                HStack(spacing: 8) {
+                    if let battery = model.battery {
+                        HStack(spacing: 5) {
                         Text("\(battery.level)%")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(battery.pluggedIn ? .green : .white.opacity(0.8))
-                        BatteryGlyph(level: battery.level, color: battery.pluggedIn ? .green : (battery.level <= 20 ? .red : .white))
+                            BatteryGlyph(level: battery.level, color: battery.pluggedIn ? .green : (battery.level <= 20 ? .red : .white))
+                        }
                     }
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.6))
+                        .frame(width: 22, height: 20)
+                        .contentShape(Rectangle())
+                        .pressable("settings") {
+                            (NSApp.delegate as? AppDelegate)?.openSettings()
+                        }
                 }
             }
             Group {
@@ -423,14 +430,12 @@ struct TabButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(selected ? .white : .white.opacity(0.45))
-                .frame(width: 26, height: 20)
-                .background(Capsule().fill(Color.white.opacity(selected ? 0.16 : 0)))
-        }
-        .buttonStyle(.plain)
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(selected ? .white : .white.opacity(0.45))
+            .frame(width: 26, height: 20)
+            .background(Capsule().fill(Color.white.opacity(selected ? 0.16 : 0)))
+            .pressable("tab." + symbol, action: action)
     }
 }
 
@@ -477,7 +482,7 @@ struct MusicPanel: View {
                     TrackProgress(track: track)
                     HStack(spacing: 26) {
                         ControlButton(symbol: "backward.fill", size: 15) { NowPlaying.shared.command(.previous) }
-                        ControlButton(symbol: track.playing ? "pause.fill" : "play.fill", size: 21) { NowPlaying.shared.command(.playPause) }
+                        ControlButton(symbol: track.playing ? "pause.fill" : "play.fill", size: 21, id: "playPause") { NowPlaying.shared.command(.playPause) }
                         ControlButton(symbol: "forward.fill", size: 15) { NowPlaying.shared.command(.next) }
                     }
                     .frame(maxWidth: .infinity)
@@ -536,26 +541,66 @@ struct TrackProgress: View {
 struct ControlButton: View {
     var symbol: String
     var size: CGFloat
+    /** Stays the same when the symbol changes (play ↔ pause). */
+    var id: String? = nil
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 30, height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundColor(.white)
+            .frame(width: 30, height: 26)
+            .contentShape(Rectangle())
+            .pressable(id ?? symbol, action: action)
     }
 }
 
-struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.82 : 1)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+/**
+ * The island is a floating window that never becomes the active app, and on
+ * some macOS versions (12 especially) SwiftUI buttons there ignore clicks. So
+ * every control reports where it is, and IslandPanel runs the one you click.
+ */
+struct HitTarget: Equatable {
+    let id: String
+    let rect: CGRect
+    let action: () -> Void
+
+    static func == (a: HitTarget, b: HitTarget) -> Bool { a.id == b.id && a.rect == b.rect }
+}
+
+struct HitTargetsKey: PreferenceKey {
+    static var defaultValue: [HitTarget] = []
+    static func reduce(value: inout [HitTarget], nextValue: () -> [HitTarget]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/** Shrinks briefly when its HitTarget is clicked. */
+struct Pressable: ViewModifier {
+    let id: String
+    let action: () -> Void
+    @ObservedObject private var model = IslandModel.shared
+
+    func body(content: Content) -> some View {
+        let down = model.pressed == id
+        content
+            .scaleEffect(down ? 0.8 : 1)
+            .opacity(down ? 0.65 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: down)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: HitTargetsKey.self,
+                        value: [HitTarget(id: id, rect: geo.frame(in: .named(IslandRoot.space)), action: action)]
+                    )
+                }
+            )
+    }
+}
+
+extension View {
+    func pressable(_ id: String, action: @escaping () -> Void) -> some View {
+        modifier(Pressable(id: id, action: action))
     }
 }
 
@@ -638,6 +683,8 @@ struct ShelfView: View {
 }
 
 struct ShelfItem: View {
+    /** Shelf items keep normal clicks (so you can drag them out); IslandPanel gives them a right-click menu. */
+    static let prefix = "shelf:"
     var url: URL
 
     var body: some View {
@@ -655,12 +702,13 @@ struct ShelfItem: View {
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-        .contextMenu {
-            Button("Open") { NSWorkspace.shared.open(url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            Button("AirDrop") { Shelf.airDrop([url]) }
-            Divider()
-            Button("Remove from Shelf") { Shelf.remove(url) }
-        }
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: HitTargetsKey.self,
+                    value: [HitTarget(id: ShelfItem.prefix + url.path, rect: geo.frame(in: .named(IslandRoot.space)), action: {})]
+                )
+            }
+        )
     }
 }
