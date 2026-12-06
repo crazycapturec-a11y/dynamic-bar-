@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import com.liquidglass.suite.ui.motionBlur
 
 // Motion and animated glyphs for the island, tuned to feel like the iOS
 // Dynamic Island: soft, slightly bouncy springs, content that blooms out of the
@@ -62,7 +63,9 @@ internal fun PopIn(
         modifier.graphicsLayer {
             scaleX = scale.value
             scaleY = scale.value
-            alpha = ((scale.value - from) / (1f - from)).coerceIn(0f, 1f)
+            val shown = ((scale.value - from) / (1f - from)).coerceIn(0f, 1f)
+            alpha = shown
+            motionBlur(1f - shown, 8.dp)
         },
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -87,6 +90,7 @@ internal fun StaggerIn(
         modifier.graphicsLayer {
             val p = progress.value
             alpha = p.coerceIn(0f, 1f)
+            motionBlur(1f - p, 7.dp)
             translationY = (1f - p) * 9.dp.toPx()
             val s = 0.95f + 0.05f * p
             scaleX = s

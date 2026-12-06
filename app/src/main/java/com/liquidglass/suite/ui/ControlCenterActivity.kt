@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ class ControlCenterActivity : ComponentActivity() {
                                 transformOrigin = TransformOrigin(0.85f, 0f)
                                 translationY = -size.height * 0.06f * (1f - f)
                                 alpha = (f * 1.6f).coerceIn(0f, 1f)
+                                motionBlur(1f - f, 16.dp)
                             },
                     ) {
                         ControlCenter(onDismiss = { scope.launch { closing = true } })

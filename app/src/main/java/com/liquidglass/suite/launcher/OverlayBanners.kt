@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.liquidglass.suite.ui.motionBlur
 
 /**
  * Banners waiting to slide down over whatever app is open (iOS banners), fed by
@@ -124,6 +125,7 @@ fun OverlayBanners() {
                     translationY = offset.value
                     val pull = (offset.value / hidden).coerceIn(0f, 1f)
                     alpha = 1f - pull * 0.6f
+                    motionBlur(pull, 12.dp)
                     val s = 1f - pull * 0.06f
                     scaleX = s
                     scaleY = s

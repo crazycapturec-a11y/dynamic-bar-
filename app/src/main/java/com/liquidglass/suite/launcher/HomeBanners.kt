@@ -36,6 +36,7 @@ import com.liquidglass.suite.lockscreen.cardTextColor
 import com.liquidglass.suite.lockscreen.rememberCardColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.liquidglass.suite.ui.motionBlur
 
 /**
  * Lets the notification listener know a home-screen banner will show the
@@ -147,6 +148,7 @@ fun HomeBanners(modifier: Modifier = Modifier) {
                     translationY = offset.value
                     val pull = (offset.value / hidden).coerceIn(0f, 1f)
                     alpha = 1f - pull * 0.6f
+                    motionBlur(pull, 12.dp)
                     val s = 1f - pull * 0.06f
                     scaleX = s
                     scaleY = s

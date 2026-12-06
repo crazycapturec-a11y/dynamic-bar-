@@ -3,6 +3,27 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.23
+
+Installs over 1.22.3. iOS motion blur everywhere: things are soft while they move and come into focus as they land, like on iPhone.
+
+**Dynamic Island**
+
+- Everything inside the island (the notification, music, call, timer, Face ID ring, the pills either side of the camera) melts in from a blur as it slides out of the camera, and blurs away as it goes back in.
+- Each line of an opened card (the notification text, buttons, artwork) sharpens one after another.
+
+**Notification cards and banners**
+
+- Lock-screen cards rise in out of focus and sharpen as they settle; swiping one away softens it as it slides off.
+- Banners over apps and on the home screen drop in from a blur and blur away when flicked up or when they leave.
+
+**Home screen**
+
+- Opening an app: the home screen zooms in and blurs as the app grows out of its icon. Coming back, it settles in from a blurred zoom.
+- Folders open out of a blur. Control Centre and Notification Centre come into focus as they're pulled down (on the home screen and over apps).
+
+Needs Android 12 or newer for the blur; older phones get the same motion without it.
+
 ## 1.22.3
 
 Installs over 1.22.2. Fix: app notifications didn't show in the island.

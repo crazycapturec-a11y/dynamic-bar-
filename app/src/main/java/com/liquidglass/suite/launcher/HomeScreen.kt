@@ -126,6 +126,7 @@ import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.FrostedLayer
 import com.liquidglass.suite.ui.GlassPrefs
 import com.liquidglass.suite.ui.WallpaperBlurEffect
+import com.liquidglass.suite.ui.motionBlur
 
 private val DockCorner = 38.dp
 private val Dim = Color(0xFFC7CCD6)
@@ -240,12 +241,25 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
 
     // iOS: coming back from an app, the home screen settles in from a zoom.
     val returnZoom = remember { Animatable(1f) }
+    // …and opening one, it zooms in and blurs as the app grows out of its icon.
+    val launchZoom = remember { Animatable(0f) }
     val homeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val launches by HomeSignals.launches.collectAsState()
+    LaunchedEffect(launches) {
+        if (launches == 0) return@LaunchedEffect
+        launchZoom.animateTo(1f, tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        // The app did not open (or was very quick to close): settle back.
+        kotlinx.coroutines.delay(1_200)
+        if (homeLifecycle.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            launchZoom.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 300f))
+        }
+    }
     DisposableEffect(homeLifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && HomeReturn.launched) {
                 HomeReturn.launched = false
                 scope.launch {
+                    launchZoom.snapTo(0f)
                     returnZoom.snapTo(0f)
                     returnZoom.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 260f))
                 }
@@ -402,10 +416,13 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 .graphicsLayer {
                     // Back from an app: settle in from a slight zoom (iOS).
                     val z = returnZoom.value
-                    val sc = 1.08f - 0.08f * z
+                    // Opening an app: the icons zoom past you and blur (iOS).
+                    val l = launchZoom.value
+                    val sc = (1.08f - 0.08f * z) * (1f + 0.14f * l)
                     scaleX = sc
                     scaleY = sc
-                    alpha = 0.35f + 0.65f * z
+                    alpha = (0.35f + 0.65f * z) * (1f - 0.45f * l)
+                    motionBlur(maxOf(1f - z, l), 18.dp)
                     // A pulled panel pushes the icons back a touch.
                     val back = 1f - 0.04f * frostLevel
                     scaleX *= back
@@ -699,6 +716,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                             translationY = -size.height * (1f - f)
                         }
                         alpha = (f * 1.6f).coerceIn(0f, 1f)
+                        motionBlur(1f - f, 16.dp)
                     }
             ) {
                 if (shownPanel == HomePanel.Notification) {
@@ -1480,6 +1498,7 @@ private fun FolderDialog(
                     val s = 0.35f + 0.65f * progress
                     scaleX = s
                     scaleY = s
+                    motionBlur(1f - progress, 12.dp)
                 }
                 .glass(corner = 34.dp, tint = Color.White.copy(alpha = 0.10f))
                 .pointerInput(Unit) { detectTapGestures { } }
