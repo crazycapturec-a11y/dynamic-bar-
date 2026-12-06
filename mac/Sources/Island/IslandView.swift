@@ -85,10 +85,24 @@ struct IslandBody: View {
 
     private var large: Bool { presentation == .expanded || presentation == .notice }
 
+    /** Settings → Background: behind the open island, or behind every pill. */
+    private var showsBackdrop: Bool {
+        switch presentation {
+        case .hidden: return false
+        case .idle: return prefs.backgroundWhen == .always && !model.geometry.hasNotch
+        case .expanded: return true
+        default: return prefs.backgroundWhen == .always
+        }
+    }
+
     var body: some View {
         let shape = NotchShape(topRadius: large ? 10 : 6, bottomRadius: large ? 28 : 12)
         ZStack(alignment: .top) {
             shape.fill(Color.black)
+            if showsBackdrop {
+                IslandBackdrop()
+                    .transition(.opacity)
+            }
             content
                 .id(presentation)
                 .transition(.islandBlur(prefs.motionBlur))

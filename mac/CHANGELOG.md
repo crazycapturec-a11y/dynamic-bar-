@@ -1,5 +1,23 @@
 # Island for Mac
 
+## 1.3
+
+**Island backgrounds:** put a picture, GIF or video inside the island, behind the song and buttons.
+
+Settings → **Background**:
+- **None**: plain black, like before.
+- **Song artwork**: a blurred, colourful copy of the playing song's cover.
+- **Image or video**: choose any picture, GIF or video (MP4, MOV). Videos play muted on a loop, and only while the island shows them, so they don't waste battery.
+- **Show**: "When open" (only the big island) or "Always" (the small pills too).
+- **Dim**: darkens the background so the text stays easy to read.
+- A live preview shows how it looks.
+
+The file is copied into Island's own folder, so moving or deleting the original won't break it.
+
+**Update:** capsule icon in the menu bar → Quit Island, then in Terminal:
+
+`curl -L -o /tmp/Island.zip https://github.com/crazycapturec-a11y/dynamic-bar-/releases/download/mac-v1.3/Island-mac.zip && rm -rf /Applications/Island.app && ditto -x -k /tmp/Island.zip /Applications && open /Applications/Island.app`
+
 ## 1.2
 
 - **Opens only when you click it.** Moving the pointer over the island no longer opens it; it stays small until you click. (Want the old way? Settings → General → "Also open when the pointer is over it".) It closes when the pointer leaves.
