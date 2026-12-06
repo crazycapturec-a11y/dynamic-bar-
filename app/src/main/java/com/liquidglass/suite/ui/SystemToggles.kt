@@ -98,32 +98,49 @@ object SystemToggles {
             return false
         }
         var pressed = false
-        var sawPanel = false
+        var tried = ""
+        var turnedPage = false
+        val started = android.os.SystemClock.uptimeMillis()
         try {
-            // The panel slides down; look for the switch as it arrives, turning
-            // its pages if the switch is further along.
-            for (attempt in 0 until 24) {
-                delay(if (attempt == 0) 220L else 90L)
-                if (!sawPanel) sawPanel = systemRoots(service).isNotEmpty()
-                val node = find(service, switch)
-                if (node != null && bestScore >= 2) {
-                    pressed = click(node)
-                    if (pressed) break
+            delay(260L)
+            // The panel slides down; look for the switch as it arrives.
+            while (android.os.SystemClock.uptimeMillis() - started < 3_400L) {
+                val match = find(service, switch)
+                if (match != null) {
+                    val way = press(service, match)
+                    tried = "found \"${match.label}\" (visible=${match.node.isVisibleToUser}, " +
+                        "clickable=${match.node.isClickable}) \u2192 $way"
+                    if (way.startsWith("ok")) {
+                        pressed = true
+                        break
+                    }
+                    delay(220L)
+                } else {
+                    // Not on this page: turn it once, after the panel has settled.
+                    if (!turnedPage && android.os.SystemClock.uptimeMillis() - started > 1_300L) {
+                        turnedPage = nextPage(service)
+                    }
+                    delay(110L)
                 }
-                if (attempt == 10 || attempt == 16) nextPage(service)
             }
             if (pressed) {
-                delay(260L)
+                HelperLog.note(service, "${switch.name}: $tried")
+                delay(300L)
             } else {
-                // Write down what the panel showed, for the helper report.
-                val seen = if (sawPanel) labels(service).take(40).joinToString(" | ") else "panel not readable"
-                HelperLog.note(service, "${switch.name}: not found. Seen: $seen")
+                // Write down what happened and what the panel showed, for the helper report.
+                val seen = labels(service).take(40).joinToString(" | ").ifEmpty { "panel not readable" }
+                HelperLog.note(
+                    service,
+                    "${switch.name}: " + (if (tried.isEmpty()) "not found" else tried) + ". Seen: $seen",
+                )
             }
         } finally {
             closePanel(service)
         }
         return pressed
     }
+
+    private class Match(val node: AccessibilityNodeInfo, val label: String, val score: Int)
 
     private fun systemRoots(service: AccessibilityService): List<AccessibilityNodeInfo> {
         val fromWindows = runCatching {
@@ -134,12 +151,13 @@ object SystemToggles {
         return if (active?.packageName?.toString() == SYSTEM_UI) listOf(active) else emptyList()
     }
 
-    /** How well the last [find] matched (see [SwitchLabels.score]). */
-    private var bestScore = 0
-
-    private fun find(service: AccessibilityService, switch: SystemSwitch): AccessibilityNodeInfo? {
-        var best: AccessibilityNodeInfo? = null
-        bestScore = 0
+    /**
+     * The best node naming [switch] (score 2+). Visible ones win, but hidden
+     * ones count too: covered by our panel, Android may call them not visible.
+     */
+    private fun find(service: AccessibilityService, switch: SystemSwitch): Match? {
+        var best: Match? = null
+        var bestRank = 0
         for (root in systemRoots(service)) {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
             queue.addLast(root)
@@ -147,15 +165,14 @@ object SystemToggles {
             while (queue.isNotEmpty() && seen < MAX_NODES) {
                 val node = queue.removeFirst()
                 seen++
-                if (node.isVisibleToUser) {
-                    val score = maxOf(
-                        SwitchLabels.score(switch, node.contentDescription?.toString() ?: ""),
-                        SwitchLabels.score(switch, node.text?.toString() ?: ""),
-                    )
-                    if (score > bestScore) {
-                        best = node
-                        bestScore = score
-                        if (score == 3 && node.isClickable) return node
+                val desc = node.contentDescription?.toString() ?: ""
+                val text = node.text?.toString() ?: ""
+                val score = maxOf(SwitchLabels.score(switch, desc), SwitchLabels.score(switch, text))
+                if (score >= 2) {
+                    val rank = score * 4 + (if (node.isVisibleToUser) 2 else 0) + (if (node.isClickable) 1 else 0)
+                    if (rank > bestRank) {
+                        bestRank = rank
+                        best = Match(node, desc.ifEmpty { text }, score)
                     }
                 }
                 for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
@@ -164,18 +181,61 @@ object SystemToggles {
         return best
     }
 
-    /** Clicks the node, or the nearest parent that takes clicks (the tile around a label). */
-    private fun click(node: AccessibilityNodeInfo): Boolean {
-        var current: AccessibilityNodeInfo? = node
+    /**
+     * Presses the tile: an accessibility click on it or the tile around the
+     * label; if Samsung ignores that, a real tap on its spot, with our panel
+     * letting touches through for that moment. Returns what worked.
+     */
+    private suspend fun press(service: AccessibilityService, match: Match): String {
+        var current: AccessibilityNodeInfo? = match.node
         var depth = 0
         while (current != null && depth < 5) {
-            if (current.isClickable && current.isEnabled) {
-                return current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val canClick = current.isClickable ||
+                current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+            if (canClick && current.isEnabled && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return "ok (click, level $depth)"
             }
             current = current.parent
             depth++
         }
-        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val bounds = android.graphics.Rect()
+        match.node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) return "click refused, no position to tap"
+        return if (tap(service, bounds.exactCenterX(), bounds.exactCenterY())) {
+            "ok (tap at ${bounds.centerX()},${bounds.centerY()})"
+        } else {
+            "click and tap refused"
+        }
+    }
+
+    private suspend fun tap(service: AccessibilityService, x: Float, y: Float): Boolean {
+        if (x < 0f || y < 0f) return false
+        PanelOverlay.passTouches(true)
+        return try {
+            delay(60L)
+            val path = android.graphics.Path().apply { moveTo(x, y) }
+            val gesture = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 60L))
+                .build()
+            val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            val sent = service.dispatchGesture(
+                gesture,
+                object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                        done.complete(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                        done.complete(false)
+                    }
+                },
+                null,
+            )
+            sent && (kotlinx.coroutines.withTimeoutOrNull(1_000L) { done.await() } == true)
+        } finally {
+            delay(80L)
+            PanelOverlay.passTouches(false)
+        }
     }
 
     /** Every label in the phone's panel, for the report when a switch can't be found. */
@@ -196,7 +256,9 @@ object SystemToggles {
         return out.toList()
     }
 
-    private fun nextPage(service: AccessibilityService) {
+    /** Turns the tile pages (a pager first, never the notification list). */
+    private fun nextPage(service: AccessibilityService): Boolean {
+        val scrollables = ArrayList<AccessibilityNodeInfo>()
         for (root in systemRoots(service)) {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
             queue.addLast(root)
@@ -204,14 +266,13 @@ object SystemToggles {
             while (queue.isNotEmpty() && seen < MAX_NODES) {
                 val node = queue.removeFirst()
                 seen++
-                if (node.isScrollable && node.isVisibleToUser &&
-                    node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                ) {
-                    return
-                }
+                if (node.isScrollable) scrollables.add(node)
                 for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
             }
         }
+        val pager = scrollables.firstOrNull { it.className?.toString()?.contains("Pager", ignoreCase = true) == true }
+            ?: return false
+        return pager.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
     }
 
     private fun closePanel(service: AccessibilityService) {

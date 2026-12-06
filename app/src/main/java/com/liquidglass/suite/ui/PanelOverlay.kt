@@ -136,6 +136,19 @@ object PanelOverlay {
 
     val isShowing: Boolean get() = root != null
 
+    /**
+     * Lets touches fall through the panel for a moment, so the switches
+     * helper can tap a switch in the phone's quick panel underneath.
+     */
+    fun passTouches(on: Boolean) {
+        val view = root ?: return
+        val wm = manager ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        params.flags = if (on) params.flags or flag else params.flags and flag.inv()
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
     /** The layer needs the accessibility helper (it is what can draw over everything). */
     fun available(): Boolean = DepthCaptureService.overlayContext() != null
 
