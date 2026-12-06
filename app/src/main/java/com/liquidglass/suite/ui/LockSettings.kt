@@ -688,7 +688,7 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val homeBanners by NotifyPrefs.homeBanners.collectAsState()
     ToggleRow(
         title = "Banners on the home screen",
-        subtitle = "New notifications slide down as iOS cards while you are on the Liquid Glass home screen.",
+        subtitle = "On the Liquid Glass home screen, new notifications slide down as iOS cards instead of coming out of the island.",
         checked = homeBanners,
         onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
     )
@@ -696,7 +696,7 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val everywhere by NotifyPrefs.bannersEverywhere.collectAsState()
     ToggleRow(
         title = "Banners over every app",
-        subtitle = "iOS banners slide down on top of any app instead of the island. Pull one down to reply.",
+        subtitle = "Off: new notifications come out of the Dynamic Island. On: iOS banners slide down over any app instead. Pull one down to reply.",
         checked = everywhere,
         onCheckedChange = { NotifyPrefs.setBannersEverywhere(it) },
     )
