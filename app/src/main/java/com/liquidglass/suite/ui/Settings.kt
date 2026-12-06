@@ -475,6 +475,14 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
         )
         RowGap()
         val unlockAnim by IslandPrefs.unlockAnimation.collectAsState()
+        val liveOn by IslandPrefs.liveActivities.collectAsState()
+        ToggleRow(
+            title = "Live Activities",
+            subtitle = "Navigation turns, rides and deliveries on their way, and Clock timers and stopwatches from other apps stay in the island.",
+            checked = liveOn,
+            onCheckedChange = { IslandPrefs.setLiveActivities(it) },
+        )
+        RowGap()
         ToggleRow(
             title = "Face ID unlock animation",
             subtitle = "Scan, ring and tick in the island every time you unlock \u2014 fingerprint, face or PIN.",
@@ -998,4 +1006,5 @@ private fun hint(content: IslandContent): String = when (content) {
     is IslandContent.Timer -> "Timer running. Tap for the countdown."
     is IslandContent.Notice -> "A notification just arrived."
     is IslandContent.Status -> "A quick status pill. Tap it for the card."
+    is IslandContent.Live -> "${content.app}: ${content.kind.label.lowercase()} live activity. Tap it for the card."
 }

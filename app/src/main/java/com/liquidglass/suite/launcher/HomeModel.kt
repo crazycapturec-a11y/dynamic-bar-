@@ -515,6 +515,20 @@ object HomePrefs {
         _largeIcons.value = store.getBoolean("large_icons", false)
         _launches.value = SearchMath.decodeCounts(store.getString("launch_counts", null))
         _recentSearches.value = SearchMath.decodeList(store.getString("recent_searches", null))
+        _libraryMoves.value = SearchMath.decodeCounts(store.getString("library_moves", null))
+    }
+
+    /** Apps the user moved to another App Library folder: package → [LibraryCategory] ordinal. */
+    private val _libraryMoves = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val libraryMoves: StateFlow<Map<String, Int>> = _libraryMoves.asStateFlow()
+
+    fun moveInLibrary(packageName: String, category: LibraryCategory?) {
+        _libraryMoves.value = if (category == null) {
+            _libraryMoves.value - packageName
+        } else {
+            _libraryMoves.value + (packageName to category.ordinal)
+        }
+        prefs?.edit()?.putString("library_moves", SearchMath.encodeCounts(_libraryMoves.value))?.apply()
     }
 
     /** How often each app was opened from the home screen: Siri Suggestions in Search. */

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -87,7 +89,8 @@ internal fun AppLibraryView(
     LaunchedEffect(apps) {
         info = withContext(Dispatchers.IO) { loadInfo(context, apps) }
     }
-    val folders = remember(apps, info, launches) { libraryFolders(apps, info, launches) }
+    val moves by HomePrefs.libraryMoves.collectAsState()
+    val folders = remember(apps, info, launches, moves) { libraryFolders(apps, info, launches, moves) }
 
     var searching by remember { mutableStateOf(false) }
     var openFolder by remember { mutableStateOf<LibraryFolder?>(null) }
@@ -133,7 +136,9 @@ internal fun AppLibraryView(
         ) {
             var shown by remember { mutableStateOf<LibraryFolder?>(null) }
             openFolder?.let { shown = it }
-            shown?.let { folder ->
+            shown?.let { held ->
+                // Keep the open folder in step when an app is moved out of it.
+                val folder = folders.firstOrNull { it.title == held.title } ?: held
                 LibraryFolderSheet(
                     folder = folder,
                     style = style,
@@ -236,6 +241,8 @@ private fun LibraryFolderSheet(
     onLongPress: (AppEntry) -> Unit,
     onClose: () -> Unit,
 ) {
+    var editing by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<AppEntry?>(null) }
     Box(
         Modifier
             .fillMaxSize()
@@ -248,13 +255,38 @@ private fun LibraryFolderSheet(
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-            Text(
-                folder.title,
-                color = Color.White,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 6.dp, bottom = 16.dp),
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    folder.title,
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (editing) "Done" else "Move Apps",
+                    color = Color(0xFF0A84FF),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            editing = !editing
+                            moving = null
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            if (editing) {
+                Text(
+                    "Tap an app to put it in another folder.",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
+                )
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -272,11 +304,98 @@ private fun LibraryFolderSheet(
                     Row(Modifier.fillMaxWidth()) {
                         for (col in 0 until 4) {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                row.getOrNull(col)?.let { AppCell(it, style, onLaunch, onLongPress) }
+                                row.getOrNull(col)?.let { app ->
+                                    if (editing) {
+                                        AppCell(app, style, onLaunch = { moving = it }, onLongPress = { moving = it })
+                                    } else {
+                                        AppCell(app, style, onLaunch, onLongPress)
+                                    }
+                                }
                             }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+        moving?.let { app ->
+            MoveSheet(
+                app = app,
+                current = folder.title,
+                onPick = { category ->
+                    HomePrefs.moveInLibrary(app.packageName, category)
+                    moving = null
+                },
+                onDismiss = { moving = null },
+            )
+        }
+    }
+}
+
+/** "Move “App” to…": every App Library folder, plus back to the automatic one. */
+@Composable
+private fun MoveSheet(
+    app: AppEntry,
+    current: String,
+    onPick: (LibraryCategory?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val moved = HomePrefs.libraryMoves.collectAsState().value.containsKey(app.packageName)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 40.dp)
+                .fillMaxWidth()
+                .glass(corner = 26.dp, tint = Color(0xFF1C1C1E).copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(vertical = 14.dp),
+        ) {
+            Text(
+                "Move \u201c${app.label}\u201d to",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            )
+            Column(Modifier.height(360.dp).verticalScroll(rememberScrollState())) {
+                LibraryCategory.entries.forEach { category ->
+                    val here = category.title == current
+                    Text(
+                        category.title + if (here) "  \u2713" else "",
+                        color = if (here) Color(0xFF0A84FF) else Color.White,
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(category) }
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                    )
+                }
+                if (moved) {
+                    Text(
+                        "Sort Automatically",
+                        color = Color(0xFFFF9F0A),
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(null) }
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                    )
                 }
             }
         }
@@ -410,6 +529,7 @@ private fun libraryFolders(
     apps: List<AppEntry>,
     info: Map<String, LibraryInfo>,
     launches: Map<String, Int>,
+    moves: Map<String, Int>,
 ): List<LibraryFolder> {
     if (apps.isEmpty()) return emptyList()
     val byUse = compareByDescending<AppEntry> { launches[it.key] ?: 0 }.thenBy { it.label.lowercase() }
@@ -422,7 +542,11 @@ private fun libraryFolders(
         .take(8)
     if (recent.isNotEmpty()) out += LibraryFolder("Recently Added", recent)
     if (info.isEmpty()) return out
-    val grouped = apps.groupBy { info[it.packageName]?.category ?: LibraryCategory.Other }
+    val grouped = apps.groupBy { app ->
+        moves[app.packageName]?.let { LibraryCategory.entries.getOrNull(it) }
+            ?: info[app.packageName]?.category
+            ?: LibraryCategory.Other
+    }
     LibraryCategory.entries.forEach { category ->
         val list = grouped[category].orEmpty()
         if (list.isNotEmpty()) out += LibraryFolder(category.title, list.sortedWith(byUse))

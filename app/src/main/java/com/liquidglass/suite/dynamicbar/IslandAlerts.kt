@@ -40,7 +40,7 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
         StatusKind.Headset -> if (content.action == StatusAction.PlayMusic) {
             IslandAlert("status:suggest:${content.title}", AlertStyle.Card, SUGGEST_ALERT_MS)
         } else {
-            IslandAlert("status:Headset:${content.title}", AlertStyle.Wide, WIDE_ALERT_MS)
+            IslandAlert("status:Headset:${content.title}", AlertStyle.Wide, HEADSET_ALERT_MS)
         }
         else -> IslandAlert("status:${content.kind.name}:${content.title}", AlertStyle.Wide, WIDE_ALERT_MS)
     }
@@ -51,6 +51,13 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
         style = AlertStyle.Wide,
         durationMs = WIDE_ALERT_MS,
     )
+
+    // A ride or delivery opens into its card when it starts, like an iOS Live Activity.
+    is IslandContent.Live -> when (content.kind) {
+        LiveKind.Ride, LiveKind.Delivery, LiveKind.Update ->
+            IslandAlert("live:start:${content.key}", AlertStyle.Card, LIVE_ALERT_MS)
+        else -> null
+    }
 
     IslandContent.Idle, is IslandContent.Music, is IslandContent.Call, is IslandContent.Timer -> null
 }
@@ -64,3 +71,6 @@ internal const val CODE_ALERT_MS = 8_000L
 internal const val WIDE_ALERT_MS = 3_000L
 internal const val TIMER_DONE_ALERT_MS = 12_000L
 internal const val SUGGEST_ALERT_MS = 7_000L
+internal const val LIVE_ALERT_MS = 4_000L
+/** Long enough for the buds to report their charge. */
+internal const val HEADSET_ALERT_MS = 4_800L

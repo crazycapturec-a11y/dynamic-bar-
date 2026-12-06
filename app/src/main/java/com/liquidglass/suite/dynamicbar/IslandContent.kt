@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,6 +68,32 @@ sealed interface IslandContent {
         val key: String? = null,
     ) : IslandContent
 
+    /**
+     * A live activity another app keeps in the shade as an ongoing
+     * notification: turn-by-turn navigation, a ride or delivery on its way,
+     * the Clock app's timer or stopwatch, or any Android 16 Live Update.
+     */
+    data class Live(
+        /** StatusBarNotification key. */
+        val key: String,
+        val kind: LiveKind,
+        val app: String,
+        val packageName: String,
+        val icon: ImageBitmap? = null,
+        /** The notification's large icon: the turn arrow, the driver, the restaurant. */
+        val art: ImageBitmap? = null,
+        val title: String,
+        val detail: String,
+        /** Short text for the compact island: "250 m", "6 min", "04:59". */
+        val short: String,
+        /** 0..1, or null when the app reports no progress. */
+        val progress: Float? = null,
+        /** Wall-clock base of a running chronometer (end time when [countDown]); 0 = none. */
+        val chronoBase: Long = 0L,
+        val countDown: Boolean = false,
+        val accent: Color = Color(0xFF30D158),
+    ) : IslandContent
+
     /** A short status pill: ringer mode, torch, VPN, headphones, low battery, timer done. */
     data class Status(
         val kind: StatusKind,
@@ -99,6 +126,16 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
     Focus(3, lingering = false),
 }
 
+/** What a [IslandContent.Live] activity is; lower [priority] wins. */
+enum class LiveKind(val priority: Int, val label: String) {
+    Navigation(0, "Navigation"),
+    Ride(1, "Ride"),
+    Delivery(2, "Delivery"),
+    Timer(3, "Timer"),
+    Stopwatch(4, "Stopwatch"),
+    Update(5, "Live"),
+}
+
 /** The optional button on an expanded status pill. */
 enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic, CopyCode }
 
@@ -106,8 +143,9 @@ enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic, CopyCode }
  * The island's priority order, kept free of Android types so it can be unit
  * tested:
  *
- * call → playing music → charging → short pill → notification → timer →
- * lingering pill (torch, low battery) → paused music → idle.
+ * call → navigation → playing music → charging → short pill → notification →
+ * other live activity (ride, delivery, Clock timer) → timer → lingering pill
+ * (torch, low battery) → paused music → idle.
  */
 internal fun pickContent(
     media: IslandContent.Music?,
@@ -116,15 +154,18 @@ internal fun pickContent(
     timer: IslandContent.Timer?,
     notice: IslandContent.Notice?,
     statuses: Collection<IslandContent.Status>,
+    live: IslandContent.Live? = null,
 ): IslandContent {
     val short = statuses.filterNot { it.kind.lingering }.minByOrNull { it.kind.priority }
     val lingering = statuses.filter { it.kind.lingering }.minByOrNull { it.kind.priority }
     return when {
         call != null -> call
+        live != null && live.kind == LiveKind.Navigation -> live
         media != null && media.playing -> media
         charging != null -> charging
         short != null -> short
         notice != null -> notice
+        live != null -> live
         timer != null -> timer
         lingering != null -> lingering
         media != null -> media
@@ -135,7 +176,8 @@ internal fun pickContent(
 /**
  * The activity shown in the small detached bubble right of the island, the way
  * iOS splits two live activities: only long-running ones (call, playing music,
- * timer, torch), and never the same kind as the island itself.
+ * navigation / ride / delivery / Clock timer, timer, torch), and never the
+ * same kind as the island itself.
  */
 internal fun pickSecondary(
     primary: IslandContent,
@@ -143,11 +185,16 @@ internal fun pickSecondary(
     call: IslandContent.Call?,
     timer: IslandContent.Timer?,
     statuses: Collection<IslandContent.Status>,
+    live: IslandContent.Live? = null,
 ): IslandContent? {
     val torch = statuses.firstOrNull { it.kind == StatusKind.Torch }
-    val candidates = listOfNotNull(call, media?.takeIf { it.playing }, timer, torch)
+    val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, torch)
     return candidates.firstOrNull { !sameActivity(it, primary) }
 }
+
+/** Navigation first, then ride, delivery, Clock timer, stopwatch, other Live Updates. */
+internal fun pickLive(lives: Collection<IslandContent.Live>): IslandContent.Live? =
+    lives.minByOrNull { it.kind.priority }
 
 /** Same live activity for split purposes: same type, and for status pills the same kind. */
 internal fun sameActivity(a: IslandContent, b: IslandContent): Boolean = when {
@@ -165,6 +212,10 @@ object IslandController {
     private val timer = MutableStateFlow<IslandContent.Timer?>(null)
     private val notice = MutableStateFlow<IslandContent.Notice?>(null)
     private val statuses = MutableStateFlow<Map<StatusKind, IslandContent.Status>>(emptyMap())
+    private val lives = MutableStateFlow<Map<String, IslandContent.Live>>(emptyMap())
+
+    /** The live activity that matters most right now (see [pickLive]). */
+    private val live = lives.map { pickLive(it.values) }
 
     private var timerJob: Job? = null
 
@@ -172,18 +223,35 @@ object IslandController {
     private val _collapseRequests = MutableStateFlow(0)
     val collapseRequests: StateFlow<Int> = _collapseRequests.asStateFlow()
 
-    private val alerts = combine(notice, statuses) { n, s -> n to s.values }
+    private val alerts = combine(notice, statuses, live) { n, s, l -> Triple(n, s.values, l) }
 
     val content: StateFlow<IslandContent> =
-        combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s) ->
-            pickContent(m, c, ch, t, n, s)
+        combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s, l) ->
+            pickContent(m, c, ch, t, n, s, l)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
+
+    private val longRunning = combine(timer, statuses, live) { t, s, l -> Triple(t, s.values, l) }
 
     /** Second live activity for the detached bubble, or null (see [pickSecondary]). */
     val secondary: StateFlow<IslandContent?> =
-        combine(content, media, call, timer, statuses) { primary, m, c, t, s ->
-            pickSecondary(primary, m, c, t, s.values)
+        combine(content, media, call, longRunning) { primary, m, c, (t, s, l) ->
+            pickSecondary(primary, m, c, t, s, l)
         }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Every live activity from other apps, by notification key. */
+    val liveActivities: StateFlow<Map<String, IslandContent.Live>> = lives.asStateFlow()
+
+    fun setLive(value: IslandContent.Live) {
+        lives.update { it + (value.key to value) }
+    }
+
+    fun clearLive(key: String) {
+        if (lives.value.containsKey(key)) lives.update { it - key }
+    }
+
+    fun clearAllLive() {
+        lives.value = emptyMap()
+    }
 
     private val _lockBadge = MutableStateFlow(LockBadge.None)
 

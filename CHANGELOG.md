@@ -3,6 +3,31 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.20
+
+Installs over 1.19. Live Activities in the island, earbud battery, and the last two home screen gaps.
+
+**Live Activities from other apps**
+
+The island now picks up what other apps keep running in the notification shade and shows it like an iPhone Live Activity:
+
+- **Navigation** (Google Maps, Waze, OsmAnd and others): the turn arrow on the left of the camera and the distance to the turn on the right. It takes priority over music; the music moves into the small bubble.
+- **Rides** (Uber, PickMe, Bolt, inDrive, Grab and others) and **deliveries** (Uber Eats, Daraz, foodpanda, Domino's and others): the app icon and the minutes to arrival, with a progress ring when the app reports one. The island opens into a card for a moment when the trip or order starts.
+- **Clock timers and stopwatches** from the Clock app: a live countdown or count-up.
+- **Android 16 Live Updates and Samsung Now Bar** notifications from any app.
+- Tap the island for the card (title, details, the big number, progress) and **Open** to go straight to the trip, route or timer.
+- When two things are live at once, the second one splits off into the bubble on the right.
+- Switch it off in Settings → Island → **Live Activities**.
+
+**Earbud battery**
+
+- When Bluetooth earbuds or headphones connect, the pill now shows their name and charge with a battery ring, like AirPods, as soon as they report it (green, red at 20% or less). Phones that hide the earbud battery still show the plain "connected" pill.
+
+**Home Screen**
+
+- The dock now slides away on Today View and App Library and comes back on the Home Screen pages, following your finger, like iOS.
+- **Move apps between App Library folders:** open a folder, tap **Move Apps**, tap an app and pick the folder it belongs in. **Sort Automatically** puts it back.
+
 ## 1.19
 
 Installs over 1.18.1. A new unlock animation and an iPhone-style Home Screen built from scratch.

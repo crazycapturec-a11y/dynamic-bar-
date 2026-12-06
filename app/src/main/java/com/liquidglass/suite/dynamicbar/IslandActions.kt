@@ -1,5 +1,6 @@
 package com.liquidglass.suite.dynamicbar
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -10,6 +11,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.CallActions
+import com.liquidglass.suite.dynamicbar.sources.LiveActivities
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
 
 enum class IslandAction {
@@ -94,10 +96,32 @@ object IslandActions {
         }
     }
 
+    /** Opens what the app's own notification opens (the trip, the route, the timer). */
+    fun openLive(context: Context, live: IslandContent.Live) {
+        val pending = LiveActivities.intentFor(live.key)
+        val sent = pending != null && runCatching {
+            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            } else {
+                null
+            }
+            pending.send(context, 0, null, null, null, null, options)
+        }.isSuccess
+        if (sent) return
+        val intent = context.packageManager.getLaunchIntentForPackage(live.packageName) ?: return
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
     private fun openSource(context: Context) {
         val content = IslandController.content.value
         if (content is IslandContent.Call) {
             CallActions.openDialer(context)
+            return
+        }
+        if (content is IslandContent.Live) {
+            openLive(context, content)
             return
         }
 
