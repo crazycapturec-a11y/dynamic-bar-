@@ -13,17 +13,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The phone switches our Control Centre flips for real. */
-enum class SystemSwitch(val labels: List<String>) {
-    Wifi(listOf("wi-fi", "wifi", "wlan")),
-    Bluetooth(listOf("bluetooth")),
-    MobileData(listOf("mobile data", "cellular data", "mobile network data")),
-    Airplane(listOf("airplane mode", "flight mode", "aeroplane mode")),
-    Hotspot(listOf("mobile hotspot", "hotspot", "personal hotspot", "wi-fi hotspot")),
-    Location(listOf("location")),
-    DarkMode(listOf("dark mode")),
-    PowerSaving(listOf("power saving", "battery saver", "low power mode", "power saving mode")),
-    Rotation(listOf("auto rotate", "auto-rotate", "portrait", "landscape", "rotation lock", "lock rotation")),
-    DoNotDisturb(listOf("do not disturb")),
+enum class SystemSwitch(val label: String, val labels: List<String>) {
+    Wifi("Wi-Fi", listOf("wi-fi", "wifi", "wlan")),
+    Bluetooth("Bluetooth", listOf("bluetooth")),
+    MobileData("Mobile data", listOf("mobile data", "cellular data", "mobile network data", "data")),
+    Airplane("Aeroplane mode", listOf("airplane mode", "flight mode", "aeroplane mode", "airplane", "flight")),
+    Hotspot("Hotspot", listOf("mobile hotspot", "hotspot", "personal hotspot", "wi-fi hotspot")),
+    Location("Location", listOf("location", "gps")),
+    DarkMode("Dark mode", listOf("dark mode", "dark theme", "night mode")),
+    PowerSaving("Low Power", listOf("power saving", "battery saver", "low power mode", "power saving mode", "power mode")),
+    Rotation("Rotation lock", listOf("auto rotate", "auto-rotate", "portrait", "landscape", "rotation lock", "lock rotation", "screen rotation")),
+    DoNotDisturb("Do Not Disturb", listOf("do not disturb", "dnd")),
 }
 
 /** Matching a switch in Samsung's panel by its label (pure, for tests). */
@@ -70,10 +70,10 @@ object SystemToggles {
     var pressing = false
         private set
 
-    /** True when the helper is running and allowed to look at the panel. */
-    fun available(): Boolean = DepthCaptureService.overlayContext() is AccessibilityService
+    /** True when the switches helper is running. */
+    fun available(): Boolean = SwitchService.instance != null
 
-    /** Flips [switch]; [done] gets true when it was pressed. */
+    /** Flips [switch]; [done] gets true when it was pressed. Failures go to [HelperLog]. */
     fun press(switch: SystemSwitch, done: (Boolean) -> Unit = {}) {
         scope.launch {
             val ok = runCatching {
@@ -91,15 +91,20 @@ object SystemToggles {
     }
 
     private suspend fun pressNow(switch: SystemSwitch): Boolean {
-        val service = DepthCaptureService.overlayContext() as? AccessibilityService ?: return false
+        val service: AccessibilityService = SwitchService.instance ?: return false
         DepthCaptureService.allowShade()
-        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
+        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) {
+            HelperLog.note(service, "${switch.name}: Android refused to open the quick panel")
+            return false
+        }
         var pressed = false
+        var sawPanel = false
         try {
             // The panel slides down; look for the switch as it arrives, turning
             // its pages if the switch is further along.
             for (attempt in 0 until 24) {
                 delay(if (attempt == 0) 220L else 90L)
+                if (!sawPanel) sawPanel = systemRoots(service).isNotEmpty()
                 val node = find(service, switch)
                 if (node != null && bestScore >= 2) {
                     pressed = click(node)
@@ -107,7 +112,13 @@ object SystemToggles {
                 }
                 if (attempt == 10 || attempt == 16) nextPage(service)
             }
-            if (pressed) delay(260L)
+            if (pressed) {
+                delay(260L)
+            } else {
+                // Write down what the panel showed, for the helper report.
+                val seen = if (sawPanel) labels(service).take(40).joinToString(" | ") else "panel not readable"
+                HelperLog.note(service, "${switch.name}: not found. Seen: $seen")
+            }
         } finally {
             closePanel(service)
         }
@@ -165,6 +176,24 @@ object SystemToggles {
             depth++
         }
         return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    /** Every label in the phone's panel, for the report when a switch can't be found. */
+    private fun labels(service: AccessibilityService): List<String> {
+        val out = LinkedHashSet<String>()
+        for (root in systemRoots(service)) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.addLast(root)
+            var seen = 0
+            while (queue.isNotEmpty() && seen < MAX_NODES) {
+                val node = queue.removeFirst()
+                seen++
+                val text = (node.contentDescription ?: node.text)?.toString()?.trim()
+                if (!text.isNullOrEmpty() && text.length < 60) out.add(text)
+                for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
+            }
+        }
+        return out.toList()
     }
 
     private fun nextPage(service: AccessibilityService) {

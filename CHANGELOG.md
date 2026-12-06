@@ -3,6 +3,23 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.43
+
+Installs over 1.42 (or tap Install on the Software Update banner).
+
+**Control Centre buttons no longer jump to Settings.**
+- The switches now have their own small helper: **Liquid Glass Control Centre switches**. Turn it on once: Settings → Control Centre → Control Centre switches → Turn on. The old lock screen depth helper is back exactly as in 1.41.
+- Without that helper, a button shows a short message at the top of Control Centre with **Set up**, instead of opening Settings.
+- **It turns off by itself?** Settings → Control Centre shows the fix: App info → ⋮ → Allow restricted settings, then turn it on and tap Allow; Samsung: Battery → Unrestricted.
+- **Helper report** (Settings → Control Centre → Copy): when the helpers start and stop, which switch could not be found and what Samsung's panel showed, plus Android's own reason if the app was stopped. Send it if something still fails.
+
+**Notification Centre, iOS 26 style.**
+- Clear Liquid Glass cards over your blurred lock screen wallpaper; the glass now bends the same blurred picture, so cards sit in it naturally.
+- Rounder cards, a bigger app icon, title and time on one line and up to four lines of text.
+- **Swipe left** a little for glass **Options** and **Clear** buttons, all the way to clear; **swipe right** to open.
+- Opened stacks get the app name with glass **Show less** and **×** (clear the group); closed stacks show two thinner cards underneath.
+- Bigger iOS player: larger artwork, title and artist, the time bar with times, big controls.
+
 ## 1.42
 
 Installs over 1.41 (or tap Install on the Software Update banner).

@@ -43,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.draw.blur
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +100,7 @@ import java.util.Locale
  * Liquid Glass slider in Settings → Lock Screen → Notifications.
  */
 @Composable
-fun NotificationCentre(onDismiss: () -> Unit) {
+fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap? = null) {
     val all by NoticeStore.items.collectAsState()
     val messengersFirst by NotifyPrefs.messengersFirst.collectAsState()
     val hideText by NotifyPrefs.hideText.collectAsState()
@@ -112,11 +111,12 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     // iOS 27 slider: Transparent shows the wallpaper bending through clear
     // glass; More Tinted fills the card for easy reading.
     val cardStyle = CardStyle(
-        fill = cardFill.copy(alpha = (cardFill.alpha * (0.14f + 0.86f * tint)).coerceIn(0.06f, 0.95f)),
+        fill = cardFill.copy(alpha = (cardFill.alpha * (0.10f + 0.80f * tint)).coerceIn(0.05f, 0.9f)),
         text = Color.White,
         glass = true,
         hideText = hideText,
-        clearGlass = tint < 0.6f,
+        // iOS 26: clear Liquid Glass cards over the blurred wallpaper.
+        clearGlass = true,
     )
     // Filter & Summary: hidden and held-back notifications stay out; the
     // player has its own card, so media notifications do not repeat.
@@ -208,7 +208,7 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                 onClick = { dismissNow() },
             )
     ) {
-        Wallpaper()
+        Wallpaper(wallpaper)
 
         Column(
             Modifier
@@ -299,56 +299,52 @@ fun NotificationCentre(onDismiss: () -> Unit) {
 }
 
 /**
- * iOS Notification Centre background: your lock screen wallpaper, blurred and
- * dimmed a little so the cards read well. Falls back to the home wallpaper,
- * then to a blurred picture of the screen.
+ * iOS Notification Centre background: your lock screen wallpaper, blurred.
+ * Falls back to the home wallpaper. The same soft picture is what the glass
+ * cards bend, so they sit in it naturally. Null while it loads.
  */
 @Composable
-private fun Wallpaper() {
+fun rememberCentreWallpaper(): android.graphics.Bitmap? {
     val context = LocalContext.current
     val home = rememberHomeGlassPicture()
+    val depthVersion by com.liquidglass.suite.lockscreen.WallpaperDepth.version.collectAsState()
     var lock by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(depthVersion) {
         lock = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.liquidglass.suite.lockscreen.WallpaperDepth.lockWallpaper(context) }.getOrNull()
         }
     }
-    val picture = lock ?: home
-    val image = remember(picture) {
-        picture?.let { bmp ->
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                bmp.asImageBitmap()
-            } else {
-                // No live blur before Android 12: shrink it right down; drawn
-                // back at full size it comes out soft, like a blur.
-                val w = 36
-                val h = (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
-                android.graphics.Bitmap.createScaledBitmap(bmp, w, h, true).asImageBitmap()
+    val source = lock ?: home
+    var soft by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(source) {
+        soft = source?.let {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { com.liquidglass.suite.ui.BackdropImages.soften(it) }.getOrNull()
             }
         }
-    } ?: FrostedBackdrop.image
+    }
+    return soft
+}
+
+@Composable
+private fun Wallpaper(picture: android.graphics.Bitmap?) {
+    val image = remember(picture) { picture?.asImageBitmap() } ?: FrostedBackdrop.image
     if (image != null) {
         Image(
             bitmap = image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    // A touch larger, so the blur never shows soft edges.
-                    scaleX = 1.08f
-                    scaleY = 1.08f
-                }
-                .blur(34.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
+            modifier = Modifier.fillMaxSize(),
         )
+        // iOS darkens it a little so white text always reads.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.26f),
-                        0.45f to Color.Black.copy(alpha = 0.16f),
-                        1f to Color.Black.copy(alpha = 0.40f),
+                        0f to Color.Black.copy(alpha = 0.22f),
+                        0.5f to Color.Black.copy(alpha = 0.12f),
+                        1f to Color.Black.copy(alpha = 0.34f),
                     )
                 )
         )

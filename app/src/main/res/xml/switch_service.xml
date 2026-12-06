@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Control Centre switches: reads the phone's own quick panel (com.android.systemui)
+     only right after a Control Centre button is tapped, to press the same switch.
+     Kept apart from the lock screen depth helper so that one never changes. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:accessibilityEventTypes="typeAnnouncement"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/switch_service_description"
+    android:notificationTimeout="1000"
+    android:packageNames="com.android.systemui"
+    android:settingsActivity="com.liquidglass.suite.MainActivity"
+    tools:ignore="UnusedAttribute" />

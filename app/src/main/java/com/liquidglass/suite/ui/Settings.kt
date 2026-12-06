@@ -1210,6 +1210,43 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
             onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
         )
     }
+    // The second helper: makes the Control Centre switches really switch.
+    RowGap()
+    val switches by SwitchService.connected.collectAsState()
+    if (switches) {
+        SetRow("Control Centre switches", value = "Running \u2713")
+    } else {
+        SetRow(
+            "Control Centre switches",
+            subtitle = "Turn on \u201cLiquid Glass Control Centre switches\u201d so Wi-Fi, Bluetooth, Mobile data and the rest switch right in our Control Centre.",
+            action = "Turn on",
+            titleColor = Color(0xFFFF9F0A),
+            onClick = { SwitchSetup.open(context) },
+        )
+        RowGap()
+        SetRow(
+            "It turns off by itself?",
+            subtitle = "1. Tap Open \u2192 App info \u2192 \u22ee (top right) \u2192 Allow restricted settings.\n" +
+                "2. Back to Turn on above, switch it ON and tap Allow.\n" +
+                "3. Samsung: App info \u2192 Battery \u2192 Unrestricted.\n" +
+                "Still off? Copy the Helper report below and send it.",
+            action = "Open",
+            onClick = { SwitchSetup.openAppInfo(context) },
+        )
+    }
+    RowGap()
+    val clipboardReport = androidx.compose.ui.platform.LocalClipboardManager.current
+    LaunchedEffect(Unit) { HelperLog.load(context) }
+    val diary by HelperLog.lines.collectAsState()
+    SetRow(
+        "Helper report",
+        subtitle = diary.takeLast(3).joinToString("\n").ifEmpty { "Nothing written yet." },
+        action = "Copy",
+        onClick = {
+            clipboardReport.setText(androidx.compose.ui.text.AnnotatedString(HelperLog.report(context)))
+            actions.toast("Copied \u2014 send it to the developer")
+        },
+    )
     if (handle) {
         RowGap()
         ToggleRow(
@@ -1270,7 +1307,7 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
         )
     }
     Footnote(
-        "Wi-Fi, Bluetooth, mobile data, aeroplane mode and cast open Android\u2019s own panels \u2014 apps aren\u2019t allowed to switch them directly."
+        "Wi-Fi, Bluetooth, mobile data, aeroplane mode and the rest are switched by the Control Centre switches helper, which presses the same switch in the phone\u2019s quick panel \u2014 apps aren\u2019t allowed to switch them directly."
     )
 }
 

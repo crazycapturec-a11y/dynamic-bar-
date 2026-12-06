@@ -40,7 +40,9 @@ class DepthCaptureService : AccessibilityService() {
         // The top-edge strips first, so the island (re-attached when it hears
         // about this connection) ends up on top of them.
         runCatching { com.liquidglass.suite.ui.EdgeStrips.attach(this) }
+            .onFailure { com.liquidglass.suite.ui.HelperLog.note(this, "Strips failed: $it") }
         _connected.value = true
+        com.liquidglass.suite.ui.HelperLog.note(this, "Depth helper connected")
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -124,6 +126,7 @@ class DepthCaptureService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        com.liquidglass.suite.ui.HelperLog.note(this, "Depth helper unbound")
         com.liquidglass.suite.ui.EdgeStrips.detach()
         instance = null
         _connected.value = false
