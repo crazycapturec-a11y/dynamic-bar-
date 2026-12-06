@@ -203,10 +203,30 @@ internal fun pickSecondary(
     timer: IslandContent.Timer?,
     statuses: Collection<IslandContent.Status>,
     live: IslandContent.Live? = null,
-): IslandContent? {
+): IslandContent? = pickExtras(primary, media, call, timer, statuses, live).firstOrNull()
+
+/**
+ * iOS 27 shows up to three live activities at once: the island plus a bubble
+ * either side. The first extra goes right of the island, the second left.
+ */
+internal fun pickExtras(
+    primary: IslandContent,
+    media: IslandContent.Music?,
+    call: IslandContent.Call?,
+    timer: IslandContent.Timer?,
+    statuses: Collection<IslandContent.Status>,
+    live: IslandContent.Live? = null,
+    max: Int = 2,
+): List<IslandContent> {
     val torch = statuses.firstOrNull { it.kind == StatusKind.Torch }
     val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, torch)
-    return candidates.firstOrNull { !sameActivity(it, primary) }
+    val picked = mutableListOf<IslandContent>()
+    for (candidate in candidates) {
+        if (picked.size >= max) break
+        if (sameActivity(candidate, primary) || picked.any { sameActivity(it, candidate) }) continue
+        picked += candidate
+    }
+    return picked
 }
 
 /** Navigation first, then ride, delivery, Clock timer, stopwatch, other Live Updates. */
@@ -249,11 +269,18 @@ object IslandController {
 
     private val longRunning = combine(timer, statuses, live) { t, s, l -> Triple(t, s.values, l) }
 
-    /** Second live activity for the detached bubble, or null (see [pickSecondary]). */
-    val secondary: StateFlow<IslandContent?> =
+    private val extras: StateFlow<List<IslandContent>> =
         combine(content, media, call, longRunning) { primary, m, c, (t, s, l) ->
-            pickSecondary(primary, m, c, t, s, l)
-        }.stateIn(scope, SharingStarted.Eagerly, null)
+            pickExtras(primary, m, c, t, s, l)
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Second live activity for the bubble right of the island, or null (see [pickExtras]). */
+    val secondary: StateFlow<IslandContent?> =
+        extras.map { it.getOrNull(0) }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Third live activity (iOS 27) for the bubble left of the island, or null. */
+    val tertiary: StateFlow<IslandContent?> =
+        extras.map { it.getOrNull(1) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Every live activity from other apps, by notification key. */
     val liveActivities: StateFlow<Map<String, IslandContent.Live>> = lives.asStateFlow()

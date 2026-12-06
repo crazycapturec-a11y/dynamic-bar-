@@ -686,6 +686,7 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
     val collapse by IslandController.collapseRequests.collectAsState()
     val lockBadge by IslandController.lockBadge.collectAsState()
     val secondary by IslandController.secondary.collectAsState()
+    val tertiary by IslandController.tertiary.collectAsState()
     val aiActive by IslandController.aiActive.collectAsState()
     val aiGlowOn by IslandPrefs.aiGlow.collectAsState()
     val beatRingOn by IslandPrefs.beatRing.collectAsState()
@@ -704,6 +705,7 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
                 collapseKey = collapse,
                 lockBadge = lockBadge,
                 secondary = secondary,
+                tertiary = tertiary,
                 aiGlow = aiActive && aiGlowOn,
                 beatRing = beatRingOn,
                 privacyDot = when {

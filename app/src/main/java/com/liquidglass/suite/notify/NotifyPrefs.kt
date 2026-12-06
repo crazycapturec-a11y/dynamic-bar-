@@ -35,8 +35,10 @@ object NotifyPrefs {
     private val alwaysOnLockPref = BooleanPref("always_on_lock", false)
     // v2 keys, off by default: notifications pop out of the Dynamic Island
     // (home screen and every app) unless banners are chosen in Settings.
-    private val homeBannersPref = BooleanPref("home_banners_v2", false)
-    private val bannersEverywherePref = BooleanPref("banners_everywhere_v2", false)
+    // v3 (1.34): like iPhone, notifications drop down as banners under the
+    // island by default instead of coming out of it.
+    private val homeBannersPref = BooleanPref("home_banners_v3", true)
+    private val bannersEverywherePref = BooleanPref("banners_everywhere_v3", true)
     private val showPreviewsPref = IntPref("show_previews", ShowPreviews.WHEN_UNLOCKED)
     private val stayAfterUnlockPref = BooleanPref("stay_after_unlock", false)
 

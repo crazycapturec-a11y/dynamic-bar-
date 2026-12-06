@@ -3,6 +3,18 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.34
+
+Installs over 1.33 (or tap Install on the Software Update banner). The Dynamic Island, closer to iOS 27.
+
+- **Siri orb (iOS 27):** when Gemini, ChatGPT, Claude, Bixby or another assistant is open, the island swells into a bigger pill with a swirling glass orb and a voice wave inside it, in place of the old rainbow glow.
+- **Notifications drop down as banners under the island**, like a real iPhone, instead of coming out of it. (Settings → Dynamic Island → Notifications → "In island" brings the old way back.)
+- **Up to 3 live activities at once (iOS 27):** for example a call in the island, music in a bubble on the right and a timer in a bubble on the left.
+- **New iOS-style Now Playing card:** bigger artwork, song and artist, a coloured waveform, a white scrub bar with elapsed / remaining time, plain white back / play / forward buttons, and an AirPlay button that opens the phone's cast and audio output screen.
+- **Call card like iPhone:** one row with the photo, "mobile" and the name, and big red / green buttons on the right.
+- **Timer card like iPhone:** grey × on the left, big orange countdown on the right.
+- **The open island runs almost edge to edge**, like on iPhone.
+
 ## 1.33
 
 Installs over 1.32 (or tap Install on the Software Update banner).
