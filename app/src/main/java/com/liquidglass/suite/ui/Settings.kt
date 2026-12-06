@@ -92,8 +92,8 @@ import kotlin.math.roundToInt
 /** The pages of the settings app. */
 private enum class Page(val title: String, val parentName: String? = null) {
     Main("Settings"),
-    Behavior("Behavior"),
-    Notifications("Notifications"),
+    Behavior("Dynamic Island"),
+    Notifications("Dynamic Island"),
     Position("Position & Camera"),
     LockScreen("Lock Screen"),
     ClockWidgets("Clock & Widgets", "LockScreen"),
@@ -213,7 +213,7 @@ fun LiquidGlassApp() {
             when (shown) {
                 Page.Main -> MainPage(access, running, actions, mainScroll, open)
                 Page.Behavior -> SettingsPage(shown.title, back) { BehaviorPage(access, actions) }
-                Page.Notifications -> SettingsPage(shown.title, back) { NotificationsPage(access, actions) }
+                Page.Notifications -> SettingsPage(shown.title, back) { BehaviorPage(access, actions, startTab = 2) }
                 Page.Position -> SettingsPage(shown.title, back) { PositionPage() }
                 Page.LockScreen -> SettingsPage(shown.title, back) { LockScreenPage(access, actions, open) }
                 Page.ClockWidgets -> ClockWidgetsScreen(back) { actions.ask(it) }
@@ -369,7 +369,7 @@ private fun MainPage(
         )
 
         SectionHeader("Island")
-        NavRow("Behavior", R.drawable.ic_set_tune, SetUi.Indigo) { open(Page.Behavior) }
+        NavRow("Dynamic Island", R.drawable.ic_set_tune, SetUi.Indigo, value = "Animations") { open(Page.Behavior) }
         RowGap()
         NavRow("Notifications", R.drawable.ic_set_bell, SetUi.Red, value = onOff(notices && access.listener)) {
             open(Page.Notifications)
@@ -441,7 +441,7 @@ private fun AppLogo() {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun BehaviorPage(access: Access, actions: SettingsActions) {
+private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int = 0) {
     val music by IslandPrefs.music.collectAsState()
     val calls by IslandPrefs.calls.collectAsState()
     val charging by IslandPrefs.charging.collectAsState()
@@ -453,9 +453,9 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
     val headset by IslandPrefs.headsetPill.collectAsState()
     val aiGlow by IslandPrefs.aiGlow.collectAsState()
     val context = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
 
-    Segmented(listOf("General", "Live Pills"), tab, { tab = it })
+    Segmented(listOf("General", "Animations", "Notifications"), tab, { tab = it })
     Spacer(Modifier.height(14.dp))
 
     if (tab == 0) {
@@ -538,7 +538,7 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
                 SetRow("Phone", action = "Allow", onClick = { actions.askPhone(access) })
             }
         }
-    } else {
+        SectionHeader("Live Pills")
         ToggleRow(
             title = "Live pills",
             subtitle = if (pills) "Short pills for system changes, like iOS." else "Off \u2014 no extra pills.",
@@ -578,23 +578,62 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
             )
         }
         Footnote("The pills slide out of the island for a moment. The torch pill stays until you switch the light off.")
+    } else if (tab == 1) {
+        IslandAnimationsTab()
+    } else {
+        IslandNotificationsTab(access, actions)
     }
 }
 
 @Composable
-private fun NotificationsPage(access: Access, actions: SettingsActions) {
+private fun IslandNotificationsTab(access: Access, actions: SettingsActions) {
     val notices by IslandPrefs.notices.collectAsState()
+    val banners by com.liquidglass.suite.notify.NotifyPrefs.bannersEverywhere.collectAsState()
+    val outline by IslandPrefs.noticeOutline.collectAsState()
 
+    SectionHeader("Notification style")
     GroupCard {
-        IslandPreviewBox(
-            IslandContent.Notice(
-                app = "Messages",
-                title = "Anna",
-                body = "Sent you the photos",
-            )
-        )
+        if (banners) {
+            BannerStylePreview()
+        } else {
+            // Replays whenever the choice changes.
+            androidx.compose.runtime.key("style", outline) {
+                IslandDemo(demoNotice("style$outline"), PreviewGradient)
+            }
+        }
     }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(6.dp))
+    SegmentedCard(listOf("In island", "Banner"), if (banners) 1 else 0) { choice ->
+        val banner = choice == 1
+        com.liquidglass.suite.notify.NotifyPrefs.setBannersEverywhere(banner)
+        com.liquidglass.suite.notify.NotifyPrefs.setHomeBanners(banner)
+        if (!banner && !notices) IslandPrefs.setNotices(true)
+    }
+    Footnote(
+        if (banners) {
+            "New notifications slide down as iOS banners over any app and the home screen. Pull one down to reply."
+        } else {
+            "New notifications come out of the Dynamic Island. Tap to open the chat, long-press for the card."
+        }
+    )
+
+    SectionHeader("Notification outline")
+    GroupCard {
+        androidx.compose.runtime.key("outline", outline) {
+            IslandDemo(demoNotice("outline$outline"), DarkPreview)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    SegmentedCard(com.liquidglass.suite.dynamicbar.NoticeOutline.labels, outline) { IslandPrefs.setNoticeOutline(it) }
+    Footnote(
+        if (outline == com.liquidglass.suite.dynamicbar.NoticeOutline.GLOW) {
+            "Glow: a soft ring in the app\u2019s own colour \u2014 green for WhatsApp, pink for Instagram, blue for Messenger."
+        } else {
+            "Glass: a thin frosted rim, bright along the top like light on glass."
+        }
+    )
+
+    SectionHeader("More")
     ToggleRow(
         title = "Notifications in the island",
         subtitle = "New notifications slide out of the island.",
@@ -613,6 +652,137 @@ private fun NotificationsPage(access: Access, actions: SettingsActions) {
         )
     }
     Footnote("Notifications stay on your phone. Nothing is sent anywhere.")
+}
+
+@Composable
+private fun IslandAnimationsTab() {
+    val style by IslandPrefs.motionStyle.collectAsState()
+    val speed by IslandPrefs.motionSpeed.collectAsState()
+    val blur by IslandPrefs.motionBlur.collectAsState()
+    // Each play opens a notification in the island, then lets it fold back in.
+    var plays by remember { mutableIntStateOf(1) }
+    var showing by remember { mutableStateOf(true) }
+    LaunchedEffect(plays) {
+        showing = true
+        kotlinx.coroutines.delay(3_400)
+        showing = false
+    }
+
+    GroupCard {
+        IslandDemo(if (showing) demoNotice("anim$plays") else IslandContent.Idle, PreviewGradient)
+    }
+    Spacer(Modifier.height(6.dp))
+    SetRow("Preview", subtitle = "Watch the island open and close.", action = "Play", onClick = { plays++ })
+
+    SectionHeader("Animation style")
+    SegmentedCard(com.liquidglass.suite.dynamicbar.MotionStyle.labels, style) {
+        IslandPrefs.setMotionStyle(it)
+        plays++
+    }
+    Footnote(
+        when (style) {
+            com.liquidglass.suite.dynamicbar.MotionStyle.SMOOTH -> "Smooth: glides into place with no bounce."
+            com.liquidglass.suite.dynamicbar.MotionStyle.BOUNCY -> "Bouncy: stretches and wobbles more, like jelly."
+            else -> "iOS: the soft, slightly springy feel of the iPhone Dynamic Island."
+        }
+    )
+
+    SectionHeader("Speed")
+    SegmentedCard(com.liquidglass.suite.dynamicbar.MotionSpeed.labels, speed) {
+        IslandPrefs.setMotionSpeed(it)
+        plays++
+    }
+
+    SectionHeader("Blur")
+    ToggleRow(
+        title = "Motion blur",
+        subtitle = "Things are soft while they move and sharpen as they land, like iOS: the island, notification cards, banners, folders, Control Centre and opening apps.",
+        checked = blur,
+        onCheckedChange = {
+            IslandPrefs.setMotionBlur(it)
+            plays++
+        },
+    )
+    Footnote("Blur needs Android 12 or newer. Style and speed apply to the Dynamic Island.")
+}
+
+private fun demoNotice(key: String) = IslandContent.Notice(
+    app = "Messages",
+    title = "Anna",
+    body = "Sent you the photos",
+    key = key,
+)
+
+private val PreviewGradient = Brush.linearGradient(listOf(Color(0xFF4A3A9C), Color(0xFF235282), Color(0xFF16224E)))
+private val DarkPreview = Brush.linearGradient(listOf(Color(0xFF1C1C1E), Color(0xFF111113)))
+
+/** A live island on a little wallpaper, for the settings previews (taps do nothing). */
+@Composable
+private fun IslandDemo(content: IslandContent, background: Brush) {
+    val geometry by IslandPrefs.geometry.collectAsState()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(background)
+            .padding(top = 14.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        DynamicIsland(
+            content = content,
+            widthScale = geometry.widthScale,
+            onAction = {},
+            onSeek = {},
+        )
+    }
+}
+
+/** Banner style: the resting island with an iOS glass banner under it. */
+@Composable
+private fun BannerStylePreview() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(PreviewGradient)
+            .padding(top = 16.dp, start = 12.dp, end = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(118.dp).height(34.dp).background(Color.Black, CircleShape))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(42.dp)) {
+                    Box(
+                        Modifier.size(40.dp).background(Color(0xFFA77BF3), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("A", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(15.dp)
+                            .background(Color(0xFF30D158), RoundedCornerShape(4.dp)),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Anna", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sent you the photos", color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp)
+                }
+                Text("now", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            }
+        }
+    }
 }
 
 @Composable

@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 
 /** Blurs this layer by [amount] (0..1) of [max]; no blur (and no cost) once it is sharp. */
 fun GraphicsLayerScope.motionBlur(amount: Float, max: Dp = 14.dp) {
-    val radius = amount.coerceIn(0f, 1f) * max.toPx()
+    // Settings → Dynamic Island → Animations → Motion blur.
+    val on = com.liquidglass.suite.dynamicbar.IslandPrefs.motionBlur.value
+    val radius = if (on) amount.coerceIn(0f, 1f) * max.toPx() else 0f
     renderEffect = if (radius >= 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
 }

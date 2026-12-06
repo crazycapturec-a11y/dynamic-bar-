@@ -3,6 +3,26 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.24
+
+Installs over 1.23. New Dynamic Island settings page with tabs, like other island apps: **General / Animations / Notifications** (Settings → Dynamic Island).
+
+**Notifications tab**
+
+- **Notification style: In island / Banner.** In island: new notifications come out of the Dynamic Island. Banner: iOS banners slide down over apps and the home screen instead. A live preview shows each.
+- **Notification outline: Glow / Glass.** Glow: a soft ring around the island in the app's own colour (green for WhatsApp, pink for Instagram, blue for Messenger, taken from the app icon). Glass: a thin frosted rim, bright along the top. The preview shows the real island with your choice.
+
+**Animations tab**
+
+- **Animation style: Smooth / iOS / Bouncy.** Smooth glides with no bounce, iOS is the iPhone feel (default), Bouncy stretches and wobbles more.
+- **Speed: Slow / Normal / Fast.**
+- **Motion blur** on or off (the iOS blur from 1.23: island, cards, banners, folders, Control Centre, opening apps).
+- A live preview island with a Play button to try each setting.
+
+**General tab**
+
+- Everything from the old Behavior page (music, calls, charging, Live Activities, hide when idle, Face ID animation), with Live Pills below.
+
 ## 1.23
 
 Installs over 1.22.3. iOS motion blur everywhere: things are soft while they move and come into focus as they land, like on iPhone.
