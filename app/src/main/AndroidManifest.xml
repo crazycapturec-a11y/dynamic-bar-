@@ -139,6 +139,16 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:theme="@style/Theme.LiquidGlass.Panel" />
 
+        <!-- iOS 27 Notification Centre over any app: pull down on the left of the status bar. -->
+        <activity
+            android:name=".launcher.NotificationCentreActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
         <!-- iOS 27 "Search or Ask": pull the island down. -->
         <activity
             android:name=".ui.IslandSearchActivity"

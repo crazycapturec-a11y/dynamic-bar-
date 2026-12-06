@@ -53,11 +53,12 @@ object GlassPrefs {
     private val rainbowPref = FloatPref("rainbow", 0.3f)
     private val clarityPref = FloatPref("clarity", 0.5f)
     private val lockGlassPref = BooleanPref("lock_glass", true)
+    private val appearancePref = FloatPref("appearance", LiquidGlassLook.DEFAULT)
     private val areaPrefs = BlurArea.values().associateWith { FloatPref(it.key, 0.5f) }
 
     private val all = listOf(
         blurPref, liquidPref.asPref(), refractionPref, edgePref, highlightPref, rainbowPref, clarityPref,
-        lockGlassPref.asPref(),
+        lockGlassPref.asPref(), appearancePref,
     ) + areaPrefs.values
 
     val blur: StateFlow<Float> = blurPref.state
@@ -67,6 +68,26 @@ object GlassPrefs {
     val highlight: StateFlow<Float> = highlightPref.state
     val rainbow: StateFlow<Float> = rainbowPref.state
     val clarity: StateFlow<Float> = clarityPref.state
+
+    /** iOS 27 Liquid Glass slider: 0 = Ultra-Clear … 1 = Fully Tinted. */
+    val appearance: StateFlow<Float> = appearancePref.state
+
+    /**
+     * Moves every glass surface at once, like iOS 27's Liquid Glass slider:
+     * the island, Notification Centre, lock screen cards, Control Centre,
+     * dock, folders and widgets. The fine sliders can still be moved after.
+     */
+    fun setAppearance(value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        appearancePref.set(prefs, v)
+        val mix = LiquidGlassLook.mix(v)
+        setBlur(mix.blur)
+        setClarity(mix.clarity)
+        setHighlight(mix.highlight)
+        setRefraction(mix.refraction)
+        com.liquidglass.suite.notify.NotifyPrefs.setCentreGlass(mix.cardTint)
+        com.liquidglass.suite.dynamicbar.IslandPrefs.setGlassTint(mix.islandTint)
+    }
 
     /** Glass (rather than flat dark) cards and widgets on the lock screen. */
     val lockGlass: StateFlow<Boolean> = lockGlassPref.state
@@ -179,5 +200,46 @@ object GlassPrefs {
             (raw.height * ratio).toInt().coerceAtLeast(1),
             true,
         )
+    }
+}
+
+/**
+ * iOS 27 Liquid Glass slider, as plain numbers. Ultra-Clear: almost only the
+ * glass rim, strong bending and bright highlights. Fully Tinted: frosted,
+ * high-contrast panes that read well over busy wallpapers.
+ */
+object LiquidGlassLook {
+
+    const val DEFAULT = 0.45f
+
+    data class Mix(
+        val blur: Float,
+        val clarity: Float,
+        val highlight: Float,
+        val refraction: Float,
+        /** Notification card fill, 0–1. */
+        val cardTint: Float,
+        /** Open island glass, 0–100. */
+        val islandTint: Int,
+    )
+
+    fun mix(value: Float): Mix {
+        val v = value.coerceIn(0f, 1f)
+        return Mix(
+            blur = 0.22f + 0.70f * v,
+            clarity = 1f - 0.85f * v,
+            highlight = 0.70f - 0.30f * v,
+            refraction = 0.75f - 0.40f * v,
+            cardTint = 0.04f + 0.92f * v,
+            islandTint = (v * 100f).toInt().coerceIn(0, 100),
+        )
+    }
+
+    fun label(value: Float): String = when {
+        value < 0.15f -> "Ultra-Clear"
+        value < 0.40f -> "Clear"
+        value < 0.62f -> "Balanced"
+        value < 0.86f -> "Tinted"
+        else -> "Fully Tinted"
     }
 }

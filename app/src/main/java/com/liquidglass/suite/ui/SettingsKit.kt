@@ -433,7 +433,8 @@ fun Segmented(
             spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
             label = "segment",
         )
-        Box(
+        // selected = -1: nothing picked in this row (a second row holds the choice).
+        if (selected >= 0) Box(
             Modifier
                 .offset(x = x)
                 .width(segment)

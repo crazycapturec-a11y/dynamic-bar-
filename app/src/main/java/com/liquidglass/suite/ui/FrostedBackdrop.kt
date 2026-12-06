@@ -19,6 +19,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import com.liquidglass.suite.lockscreen.DepthCaptureService
+import android.os.SystemClock
+import com.liquidglass.suite.dynamicbar.IslandController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,6 +72,39 @@ object FrostedBackdrop {
 
     fun clear() {
         image = null
+        takenAt = 0L
+    }
+
+    /* ---------- Early snapshot, so panels open without waiting ---------- */
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    private var takenAt = 0L
+
+    /** True while a snapshot for the next panel is being taken. */
+    var busy by mutableStateOf(false)
+        private set
+
+    /**
+     * Starts the snapshot now (island hidden) without waiting for it. Called
+     * when a finger lands on the Control Centre corner and again when the
+     * panel opens; a fresh or running snapshot is reused.
+     */
+    fun prepare(context: Context) {
+        val app = context.applicationContext
+        if (!needed(app) || !canCapture()) return
+        if (job?.isActive == true) return
+        if (image != null && SystemClock.uptimeMillis() - takenAt < FRESH_MS) return
+        busy = true
+        job = scope.launch {
+            IslandController.setCaptureHidden(true)
+            try {
+                if (capture(app)) takenAt = SystemClock.uptimeMillis()
+            } finally {
+                IslandController.setCaptureHidden(false)
+                busy = false
+            }
+        }
     }
 
     private fun frost(shot: Bitmap, strength: Float): Bitmap? = runCatching {
@@ -83,6 +122,9 @@ object FrostedBackdrop {
     }.getOrNull()
 
     private const val SCALE = 6
+
+    /** A snapshot this new still matches the screen. */
+    private const val FRESH_MS = 1_500L
     private const val CAPTURE_TIMEOUT_MS = 550L
 }
 
