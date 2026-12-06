@@ -3,6 +3,21 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.46
+
+Installs over 1.45 (or tap Install on the Software Update banner).
+
+**New Lidox icon:** the blue glass L.
+
+**StandBy, redone like iOS 27.3** (charging and locked; or Settings → Lock Screen → Preview StandBy):
+- **Swipe sideways** between three views: Widgets, Clock and Now Playing (when music plays).
+- **Clock faces:** swipe up or down for Digital, Analog (with a seconds hand), Solar (the sun moving across the sky through the day) or Floating (big bubbly numbers).
+- **Colours:** long press a clock to change its colour. Each face remembers its own colour, and StandBy opens on the view and face you used last.
+- **Smart Stacks:** two widget stacks; swipe each up or down. The left stack has a clock, the calendar (today's date) and the weather. The right stack has music (play, pause, skip), battery and your next alarm.
+- **Now Playing:** the song fills the screen, with big artwork and controls.
+- **Night Mode:** in a dark room everything turns dim red so it doesn't light up the bedroom. It uses the light sensor; turn it off in Settings → Lock Screen → StandBy → Night Mode.
+- It also works with the phone upright (the widgets stack top and bottom).
+
 ## 1.45
 
 Installs over 1.44 (or tap Install on the Software Update banner).
