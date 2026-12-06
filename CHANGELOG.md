@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.39
+
+Installs over 1.38 (or tap Install on the Software Update banner).
+
+- **Our iOS 27 Notification Centre and Control Centre in every app (TikTok too).** Pull down on the left of the status bar for Notification Centre, on the right for Control Centre, in any app, not only on our home screen. Before, the left side opened Samsung's panel in other apps.
+- **Control Centre opens faster.** The frosted picture behind it now starts the moment your finger touches the corner, and the panel opens at the same time instead of waiting for it.
+- **One Liquid Glass slider (iOS 27):** Settings → Blur & Liquid Glass → Ultra-Clear ↔ Fully Tinted. It changes the open island, Control Centre, Notification Centre, lock screen, dock, folders and widgets together. Ultra-Clear shows almost only the glass edges with bright highlights; Fully Tinted is frosted and easy to read.
+- **Light and Dark icons:** Settings → Launcher → Icon style (or Edit Home Screen → Customize) now has Default, Glass, Clear, Tinted, Light and Dark. With Clear, Tinted, Light or Dark, folders turn into matching frosted-glass panes.
+- **Focus Home Screen:** Settings → Launcher → Focus Home Screen. A second Home Screen with its own apps, widgets, folders, dock, icon style and glass level. Choose Always to set it up, then DND (Do Not Disturb, or a Samsung Mode that turns it on) or Schedule (for example 09:00–17:00). Your normal Home Screen comes back by itself.
+
 ## 1.38
 
 Installs over 1.37 (or tap Install on the Software Update banner). Fixes the open island being cut off.

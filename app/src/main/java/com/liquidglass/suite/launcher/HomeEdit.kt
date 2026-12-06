@@ -347,13 +347,17 @@ fun HomeCustomiseSheet(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 IconStyle.Original to "Default",
                 IconStyle.Glass to "Glass",
                 IconStyle.Clear to "Clear",
                 IconStyle.Tinted to "Tinted",
-            ).forEach { (option, label) ->
+                IconStyle.Light to "Light",
+                IconStyle.Dark to "Dark",
+            ).chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            row.forEach { (option, label) ->
                 val selected = option == style
                 Column(
                     Modifier
@@ -371,6 +375,8 @@ fun HomeCustomiseSheet(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
                 }
+            }
+            }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -397,6 +403,10 @@ private fun StyleSample(style: IconStyle, selected: Boolean) {
             listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))
         )
         IconStyle.Tinted -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3A3A3C), Color(0xFF1C1C1E)))
+        IconStyle.Light -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.6f))
+        )
+        IconStyle.Dark -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1C1C1E), Color(0xFF000000)))
     }
     Box(
         Modifier
@@ -416,7 +426,14 @@ private fun StyleSample(style: IconStyle, selected: Boolean) {
             Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(if (style == IconStyle.Tinted) Color(0xFFB0B0B5) else Color.White)
+                .background(
+                    when (style) {
+                        IconStyle.Tinted -> Color(0xFFB0B0B5)
+                        IconStyle.Light -> Color(0xFF3A3A3C)
+                        IconStyle.Dark -> Color(0xFF30D158)
+                        else -> Color.White
+                    }
+                )
         )
     }
 }

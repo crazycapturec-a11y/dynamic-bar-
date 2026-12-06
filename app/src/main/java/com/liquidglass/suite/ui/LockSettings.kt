@@ -1075,6 +1075,22 @@ internal fun ColumnScope.BlurGlassPage() {
     val rainbow by GlassPrefs.rainbow.collectAsState()
     val clarity by GlassPrefs.clarity.collectAsState()
     val lockGlass by GlassPrefs.lockGlass.collectAsState()
+    val appearance by GlassPrefs.appearance.collectAsState()
+
+    // iOS 27: one slider for every glass surface.
+    SectionHeader("Liquid Glass")
+    IosSlider(
+        "Ultra-Clear \u2194 Fully Tinted",
+        appearance,
+        { GlassPrefs.setAppearance(it) },
+        LiquidGlassLook.label(appearance),
+    )
+    Footnote(
+        "Changes everything at once, like iOS 27: the open island, Control Centre, Notification Centre, " +
+            "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
+            "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+    )
+    Spacer(Modifier.height(12.dp))
 
     IosSlider("Blur strength", blur, { GlassPrefs.setBlur(it) }, percent(blur))
     Spacer(Modifier.height(12.dp))

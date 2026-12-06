@@ -40,6 +40,18 @@ import androidx.compose.ui.unit.sp
 
 private val Grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
+/** Dark icons: the app's colours kept, the bright background pulled down. */
+private val DarkFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.62f, 0f, 0f, 0f, 0f,
+            0f, 0.62f, 0f, 0f, 0f,
+            0f, 0f, 0.62f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    ).apply { timesAssign(ColorMatrix().apply { setToSaturation(1.15f) }) }
+)
+
 @Composable
 fun AppIcon(
     app: AppEntry,
@@ -49,8 +61,8 @@ fun AppIcon(
 ) {
     // The iOS app icon corner: about 22.4% of the side.
     val shape = RoundedCornerShape(size * 0.2237f)
-    if (style == IconStyle.Clear) {
-        ClearIcon(app, size, shape, modifier)
+    if (style == IconStyle.Clear || style == IconStyle.Light) {
+        ClearIcon(app, size, shape, modifier, light = style == IconStyle.Light)
         return
     }
     Box(
@@ -65,7 +77,11 @@ fun AppIcon(
                 bitmap = icon,
                 contentDescription = app.label,
                 contentScale = ContentScale.Crop,
-                colorFilter = if (style == IconStyle.Tinted) Grayscale else null,
+                colorFilter = when (style) {
+                    IconStyle.Tinted -> Grayscale
+                    IconStyle.Dark -> DarkFilter
+                    else -> null
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -130,7 +146,25 @@ fun AppIcon(
                 )
             }
 
-            IconStyle.Original, IconStyle.Clear -> Unit
+            IconStyle.Dark -> {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.12f),
+                                1f to Color.Black.copy(alpha = 0.34f),
+                            )
+                        )
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .border(0.7.dp, Color.White.copy(alpha = 0.14f), shape)
+                )
+            }
+
+            IconStyle.Original, IconStyle.Clear, IconStyle.Light -> Unit
         }
     }
 }
@@ -142,7 +176,11 @@ fun AppIcon(
  * faded grey version of their normal icon.
  */
 @Composable
-private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifier: Modifier) {
+private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifier: Modifier, light: Boolean = false) {
+    val tileTop = if (light) 0.82f else 0.30f
+    val tileMid = if (light) 0.64f else 0.10f
+    val tileBottom = if (light) 0.74f else 0.18f
+    val glyphColor = if (light) Color(0xFF2C2C2E) else Color.White
     val context = LocalContext.current
     var glyph by remember(app.key) { mutableStateOf(AppRepository.cachedGlyph(app.key)) }
     LaunchedEffect(app.key) {
@@ -157,9 +195,9 @@ private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifi
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.30f),
-                    0.5f to Color.White.copy(alpha = 0.10f),
-                    1f to Color.White.copy(alpha = 0.18f),
+                    0f to Color.White.copy(alpha = tileTop),
+                    0.5f to Color.White.copy(alpha = tileMid),
+                    1f to Color.White.copy(alpha = tileBottom),
                 )
             )
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.70f), Color.White.copy(alpha = 0.18f))), shape),
@@ -172,7 +210,7 @@ private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifi
                 bitmap = white,
                 contentDescription = app.label,
                 contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.tint(Color.White),
+                colorFilter = ColorFilter.tint(glyphColor),
                 modifier = Modifier.fillMaxSize(),
             )
             icon != null -> Image(
@@ -185,7 +223,7 @@ private fun ClearIcon(app: AppEntry, size: Dp, shape: RoundedCornerShape, modifi
             )
             else -> Text(
                 text = app.label.take(1).uppercase(),
-                color = Color.White,
+                color = glyphColor,
                 fontSize = (size.value * 0.4f).sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -211,12 +249,10 @@ fun FolderIcon(
         modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.12f))
-                )
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.26f), shape)
+            // iOS 27: with Clear, Tinted, Light or Dark icons the folder is a
+            // matching frosted-glass pane.
+            .background(Brush.verticalGradient(folderFill(style)))
+            .border(0.8.dp, Color.White.copy(alpha = folderRim(style)), shape)
             .padding(inset),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -236,6 +272,21 @@ fun FolderIcon(
             }
         }
     }
+}
+
+internal fun folderFill(style: IconStyle): List<Color> = when (style) {
+    IconStyle.Tinted -> listOf(Color(0xFF1C2230).copy(alpha = 0.58f), Color(0xFF10141C).copy(alpha = 0.46f))
+    IconStyle.Light -> listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.44f))
+    IconStyle.Dark -> listOf(Color.Black.copy(alpha = 0.52f), Color.Black.copy(alpha = 0.40f))
+    IconStyle.Clear -> listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f))
+    IconStyle.Glass, IconStyle.Original -> listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.12f))
+}
+
+internal fun folderRim(style: IconStyle): Float = when (style) {
+    IconStyle.Light -> 0.62f
+    IconStyle.Clear -> 0.42f
+    IconStyle.Dark, IconStyle.Tinted -> 0.16f
+    IconStyle.Glass, IconStyle.Original -> 0.26f
 }
 
 @Composable

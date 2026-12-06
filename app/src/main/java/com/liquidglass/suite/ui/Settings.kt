@@ -1252,11 +1252,22 @@ private fun LauncherHomeTab() {
     Footnote("Make Liquid Glass your home app so the Home button opens it.")
 
     SectionHeader("Icon style")
-    val styles = IconStyle.entries
-    SegmentedCard(styles.map { it.name }, styles.indexOf(iconStyle).coerceAtLeast(0)) {
+    val styles = listOf(IconStyle.Original, IconStyle.Glass, IconStyle.Clear, IconStyle.Tinted, IconStyle.Light, IconStyle.Dark)
+    val styleNames = listOf("Default", "Glass", "Clear", "Tinted", "Light", "Dark")
+    SegmentedCard(styleNames.take(3), styles.take(3).indexOf(iconStyle)) {
         HomePrefs.setIconStyle(styles[it])
     }
-    Footnote("Clear turns icons and widgets into see-through glass with white glyphs, like iOS 26.")
+    RowGap()
+    SegmentedCard(styleNames.drop(3), styles.drop(3).indexOf(iconStyle)) {
+        HomePrefs.setIconStyle(styles[it + 3])
+    }
+    Footnote(
+        "Now: " + styleNames[styles.indexOf(iconStyle).coerceAtLeast(0)] + ". " +
+            "Clear: see-through glass with white glyphs. Tinted: smoky grey. Light: milky white glass with dark glyphs. " +
+            "Dark: the app's colours on dark tiles. With Clear, Tinted, Light or Dark, folders turn into matching frosted-glass panes."
+    )
+
+    FocusHomeSection()
 
     SectionHeader("Layout")
     SetRow(
@@ -1273,6 +1284,49 @@ private fun LauncherHomeTab() {
             "drag to move, tap a widget to resize it and \u2013 to remove it."
     )
 }
+
+/** iOS 27: a second Home Screen linked to Focus (Do Not Disturb, a schedule, or always). */
+@Composable
+private fun FocusHomeSection() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { com.liquidglass.suite.launcher.FocusHome.init(context) }
+    val trigger by com.liquidglass.suite.launcher.FocusHome.trigger.collectAsState()
+    val start by com.liquidglass.suite.launcher.FocusHome.startHour.collectAsState()
+    val end by com.liquidglass.suite.launcher.FocusHome.endHour.collectAsState()
+    val focusNow by LayoutStore.focusLayout.collectAsState()
+    val triggers = com.liquidglass.suite.launcher.FocusRules.Trigger.entries
+
+    SectionHeader("Focus Home Screen")
+    SegmentedCard(triggers.map { if (it.label == "Do Not Disturb") "DND" else it.label }, triggers.indexOf(trigger)) {
+        com.liquidglass.suite.launcher.FocusHome.setTrigger(context, triggers[it])
+    }
+    if (trigger == com.liquidglass.suite.launcher.FocusRules.Trigger.Schedule) {
+        RowGap()
+        IosSlider(
+            "From",
+            start / 23f,
+            { com.liquidglass.suite.launcher.FocusHome.setHours(context, (it * 23).roundToInt(), end) },
+            hourText(start),
+        )
+        RowGap()
+        IosSlider(
+            "To",
+            end / 23f,
+            { com.liquidglass.suite.launcher.FocusHome.setHours(context, start, (it * 23).roundToInt()) },
+            hourText(end),
+        )
+    }
+    RowGap()
+    SetRow("Showing now", value = if (focusNow) "Focus Home Screen" else "Normal Home Screen")
+    Footnote(
+        "A second Home Screen with its own apps, widgets, folders, dock, icon style and Liquid Glass level. " +
+            "To set it up: choose Always, arrange the Home Screen the way you want it (for example only work apps and big widgets), " +
+            "then choose DND (Do Not Disturb, or a Samsung Mode like Work or Sleep that turns it on) or Schedule. " +
+            "Your normal Home Screen comes back by itself. Off always shows the normal one."
+    )
+}
+
+private fun hourText(hour: Int): String = hour.toString().padStart(2, '0') + ":00"
 
 // ---------------------------------------------------------------------------------------------
 // General pages

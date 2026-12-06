@@ -39,7 +39,15 @@ sealed interface HomeItem {
     data class WidgetItem(val widget: HomeWidget) : HomeItem
 }
 
-enum class IconStyle { Glass, Clear, Original, Tinted }
+enum class IconStyle {
+    Glass, Clear, Original, Tinted,
+
+    /** iOS 27 Light: milky white glass tiles with dark glyphs. */
+    Light,
+
+    /** iOS 27 Dark: the app's colours on a dark tile. */
+    Dark,
+}
 
 /**
  * Every launchable app on the device, loaded off the main thread and reloaded
@@ -320,22 +328,53 @@ object LayoutStore {
     private val _hidden = MutableStateFlow<Set<String>>(emptySet())
     val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
 
+    /**
+     * iOS 27 Focus Home Screens: a second, separate layout (apps, folders,
+     * widgets, dock) used while a Focus is on. Its keys end in "_focus".
+     */
+    private val _focusLayout = MutableStateFlow(false)
+    val focusLayout: StateFlow<Boolean> = _focusLayout.asStateFlow()
+
+    private fun key(name: String): String = if (_focusLayout.value) name + FOCUS_SUFFIX else name
+
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
-        _folders.value = LayoutCodec.decodeFolders(store.getString("folders", null))
-        _dock.value = LayoutCodec.decodeDock(store.getString("dock", null))
-        _order.value = LayoutCodec.decodeDock(store.getString("order", null))
-        _widgets.value = if (store.contains("widgets")) {
-            HomeGrid.decodeWidgets(store.getString("widgets", null))
+        _focusLayout.value = store.getBoolean("focus_layout", false)
+        load(store)
+        _freshNeeded.value = store.getInt("layout_version", 0) < HomeDefaults.LAYOUT_VERSION
+        if (!store.contains(key("widgets"))) save()
+    }
+
+    private fun load(store: android.content.SharedPreferences) {
+        _folders.value = LayoutCodec.decodeFolders(store.getString(key("folders"), null))
+        _dock.value = LayoutCodec.decodeDock(store.getString(key("dock"), null))
+        _order.value = LayoutCodec.decodeDock(store.getString(key("order"), null))
+        _widgets.value = if (store.contains(key("widgets"))) {
+            HomeGrid.decodeWidgets(store.getString(key("widgets"), null))
         } else {
             HomeGrid.DefaultWidgets
         }
-        _hidden.value = LayoutCodec.decodeDock(store.getString("hidden", null)).toSet()
-        if (store.contains("today")) _today.value = HomeGrid.decodeWidgets(store.getString("today", null))
-        _freshNeeded.value = store.getInt("layout_version", 0) < HomeDefaults.LAYOUT_VERSION
-        if (!store.contains("widgets")) save()
+        _hidden.value = LayoutCodec.decodeDock(store.getString(key("hidden"), null)).toSet()
+        _today.value = if (store.contains(key("today"))) {
+            HomeGrid.decodeWidgets(store.getString(key("today"), null))
+        } else {
+            DefaultToday
+        }
+    }
+
+    /**
+     * Swaps to the Focus layout (or back). The first time, the Focus layout
+     * starts as a copy of the normal one, so it can be trimmed down from there.
+     */
+    fun useFocusLayout(focus: Boolean) {
+        val store = prefs ?: return
+        if (focus == _focusLayout.value) return
+        save()
+        _focusLayout.value = focus
+        store.edit().putBoolean("focus_layout", focus).apply()
+        if (store.contains(key("widgets"))) load(store) else save()
     }
 
     /* ---------------- Fresh iOS layout ---------------- */
@@ -408,14 +447,16 @@ object LayoutStore {
     private fun save() {
         val store = prefs ?: return
         store.edit()
-            .putString("folders", LayoutCodec.encodeFolders(_folders.value))
-            .putString("dock", LayoutCodec.encodeDock(_dock.value))
-            .putString("order", LayoutCodec.encodeDock(_order.value))
-            .putString("widgets", HomeGrid.encodeWidgets(_widgets.value))
-            .putString("hidden", LayoutCodec.encodeDock(_hidden.value.toList()))
-            .putString("today", HomeGrid.encodeWidgets(_today.value))
+            .putString(key("folders"), LayoutCodec.encodeFolders(_folders.value))
+            .putString(key("dock"), LayoutCodec.encodeDock(_dock.value))
+            .putString(key("order"), LayoutCodec.encodeDock(_order.value))
+            .putString(key("widgets"), HomeGrid.encodeWidgets(_widgets.value))
+            .putString(key("hidden"), LayoutCodec.encodeDock(_hidden.value.toList()))
+            .putString(key("today"), HomeGrid.encodeWidgets(_today.value))
             .apply()
     }
+
+    private const val FOCUS_SUFFIX = "_focus"
 
     fun setOrder(tokens: List<String>) {
         _order.value = tokens.distinct()

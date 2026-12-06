@@ -34,6 +34,7 @@ import com.liquidglass.suite.R
 import com.liquidglass.suite.weather.WeatherRepo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -151,6 +152,35 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         AppRepository.load(context)
         LayoutStore.init(context)
         HomePrefs.init(context)
+    }
+
+    // iOS 27 Focus Home Screens: swap layouts when Do Not Disturb (or a
+    // Samsung Mode) turns on or off, and on the schedule while home is open.
+    val focusLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(focusLifecycle) {
+        focusLifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                FocusHome.evaluate(context)
+                delay(30_000L)
+            }
+        }
+    }
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                FocusHome.evaluate(context)
+            }
+        }
+        val filter = android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
     val apps by AppRepository.apps.collectAsState()

@@ -379,11 +379,15 @@ class IslandService : Service() {
             handleView = view
             handleParams = layout
         }
-        // Left: Notification Centre, only while the Liquid Glass home screen is up
-        // (in other apps that corner stays Samsung's).
-        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH) {
+        // Left: our iOS 27 Notification Centre in every app (TikTok too). On the
+        // Liquid Glass home screen it opens inside the home screen.
+        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH, frost = false) {
             DepthCaptureService.dismissShade()
-            HomeSignals.pullNotifications()
+            if (HomeSignals.visible.value) {
+                HomeSignals.pullNotifications()
+            } else {
+                com.liquidglass.suite.launcher.NotificationCentreActivity.open(this@IslandService)
+            }
         }?.let { (view, layout) ->
             leftHandleView = view
             leftHandleParams = layout
@@ -400,6 +404,7 @@ class IslandService : Service() {
         manager: WindowManager,
         gravity: Int,
         widthFraction: Float,
+        frost: Boolean = true,
         onPull: () -> Unit,
     ): Pair<android.view.View, WindowManager.LayoutParams>? {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
@@ -417,6 +422,11 @@ class IslandService : Service() {
                         // If Samsung's panel opens from this swipe anyway, the helper
                         // closes it and opens ours instead (see DepthCaptureService).
                         DepthCaptureService.armCornerCatch(onPull)
+                        // Control Centre: start the frosted snapshot as the finger
+                        // lands, so it is ready (or nearly) when the pull opens it.
+                        if (frost) {
+                            com.liquidglass.suite.ui.FrostedBackdrop.prepare(this@IslandService)
+                        }
                     }
                     MotionEvent.ACTION_MOVE -> if (!fired && event.rawY - downY > threshold) {
                         fired = true
@@ -462,7 +472,7 @@ class IslandService : Service() {
     private fun updateHandles() {
         val unlocked = handleWanted(IslandController.lockBadge.value)
         setTouchable(handleView, handleParams, unlocked)
-        setTouchable(leftHandleView, leftHandleParams, unlocked && HomeSignals.visible.value)
+        setTouchable(leftHandleView, leftHandleParams, unlocked)
     }
 
     private fun handleWanted(badge: LockBadge): Boolean =

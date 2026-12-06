@@ -23,12 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import com.liquidglass.suite.dynamicbar.IslandController
+import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
 import com.liquidglass.suite.lockscreen.DepthCaptureService
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Control Centre over any app. Opened by pulling down on the right side of
@@ -55,6 +55,11 @@ class ControlCenterActivity : ComponentActivity() {
                         grow.animateTo(0f, tween(170))
                         finishQuietly()
                     } else {
+                        // The window is already up (invisible) while the snapshot
+                        // finishes; grow in as soon as it is ready.
+                        withTimeoutOrNull(READY_WAIT_MS) {
+                            snapshotFlow { FrostedBackdrop.busy }.first { !it }
+                        }
                         grow.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 420f))
                     }
                 }
@@ -112,39 +117,32 @@ class ControlCenterActivity : ComponentActivity() {
     }
 
     companion object {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        private var opening = false
+        private var openedAt = 0L
+
+        /** Longest the panel waits (invisible) for the frosted snapshot. */
+        private const val READY_WAIT_MS = 650L
 
         /**
-         * Takes the blurred snapshot first (Samsung has no live blur), with the
-         * island hidden so it is not frozen into the picture, then opens.
+         * Opens at once. The blurred snapshot (Samsung has no live blur) is
+         * taken at the same time — usually already started when the finger
+         * touched the corner — instead of first, which made it feel slow.
+         * The new window stays see-through until the snapshot is ready, so it
+         * is not in the picture.
          */
         fun open(context: Context) {
-            if (opening) return
-            opening = true
+            val now = SystemClock.uptimeMillis()
+            if (now - openedAt < 400L) return
+            openedAt = now
             val app = context.applicationContext
-            scope.launch {
-                try {
-                    if (FrostedBackdrop.needed(app) && FrostedBackdrop.canCapture()) {
-                        IslandController.setCaptureHidden(true)
-                        try {
-                            FrostedBackdrop.capture(app)
-                        } finally {
-                            IslandController.setCaptureHidden(false)
-                        }
-                    }
-                    // Started from the accessibility helper's context when it is on:
-                    // Android lets accessibility services open screens from anywhere.
-                    val starter = DepthCaptureService.overlayContext() ?: app
-                    runCatching {
-                        starter.startActivity(
-                            Intent(app, ControlCenterActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-                        )
-                    }
-                } finally {
-                    opening = false
-                }
+            FrostedBackdrop.prepare(app)
+            // Started from the accessibility helper's context when it is on:
+            // Android lets accessibility services open screens from anywhere.
+            val starter = DepthCaptureService.overlayContext() ?: app
+            runCatching {
+                starter.startActivity(
+                    Intent(app, ControlCenterActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                )
             }
         }
     }
