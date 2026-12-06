@@ -8,10 +8,11 @@ struct SettingsView: View {
         TabView {
             GeneralTab().tabItem { Label("General", systemImage: "capsule") }
             AnimationsTab().tabItem { Label("Animations", systemImage: "wand.and.stars") }
+            BackgroundTab().tabItem { Label("Background", systemImage: "photo") }
             NotificationsTab().tabItem { Label("Notifications", systemImage: "bell.badge") }
         }
         .padding(20)
-        .frame(width: 480, height: 430)
+        .frame(width: 500, height: 470)
     }
 }
 
@@ -193,6 +194,88 @@ struct AccessRow: View {
                 Label("Allowed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
             } else {
                 Button("Allow…", action: action)
+            }
+        }
+    }
+}
+
+/** A picture, GIF, video or the song's artwork behind the island's content. */
+struct BackgroundTab: View {
+    @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var store = BackgroundStore.shared
+    @ObservedObject private var model = IslandModel.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Background", selection: $prefs.backgroundKind) {
+                    ForEach(BackgroundKind.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if prefs.backgroundKind == .media {
+                    HStack {
+                        Button(store.hasMedia ? "Change…" : "Choose image or video…") { store.choose() }
+                        if store.hasMedia {
+                            Button("Remove") { store.clear() }
+                        }
+                        Spacer()
+                        Text(store.isVideo ? "Video (muted, loops)" : (store.image != nil ? "Image" : "Nothing chosen"))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if prefs.backgroundKind == .artwork {
+                    Text("A blurred copy of the playing song's cover fills the island.")
+                        .foregroundColor(.secondary)
+                }
+                Picker("Show", selection: $prefs.backgroundWhen) {
+                    ForEach(BackgroundWhen.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                HStack {
+                    Text("Dim")
+                    Slider(value: $prefs.backgroundDim, in: 0...0.85)
+                    Text("\(Int(prefs.backgroundDim * 100))%")
+                        .monospacedDigit()
+                        .frame(width: 40, alignment: .trailing)
+                }
+            } header: {
+                Text("Island background")
+            } footer: {
+                Text("Pictures, GIFs and videos (MP4, MOV) work. Videos play muted on a loop, only while the island shows them.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Section {
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.16))
+                    ZStack(alignment: .top) {
+                        Color.black
+                        if prefs.backgroundKind != .off {
+                            IslandBackdrop()
+                        }
+                        HStack(spacing: 10) {
+                            Artwork(image: model.nowPlaying?.artwork, size: 44, corner: 10)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.nowPlaying?.title ?? "Song title")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                Text(model.nowPlaying?.artist ?? "Artist")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 26)
+                    }
+                    .frame(width: 320, height: 96)
+                    .clipShape(NotchShape(topRadius: 10, bottomRadius: 24))
+                }
+                .frame(height: 110)
+            } header: {
+                Text("Preview")
             }
         }
     }

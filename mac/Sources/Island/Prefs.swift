@@ -55,6 +55,10 @@ final class Prefs: ObservableObject {
     @Published var motionStyle: MotionStyle { didSet { defaults.set(motionStyle.rawValue, forKey: "motionStyle") } }
     @Published var motionSpeed: MotionSpeed { didSet { defaults.set(motionSpeed.rawValue, forKey: "motionSpeed") } }
     @Published var outline: Outline { didSet { defaults.set(outline.rawValue, forKey: "outline") } }
+    @Published var backgroundKind: BackgroundKind { didSet { defaults.set(backgroundKind.rawValue, forKey: "backgroundKind") } }
+    @Published var backgroundPath: String { didSet { defaults.set(backgroundPath, forKey: "backgroundPath") } }
+    @Published var backgroundDim: Double { didSet { defaults.set(backgroundDim, forKey: "backgroundDim") } }
+    @Published var backgroundWhen: BackgroundWhen { didSet { defaults.set(backgroundWhen.rawValue, forKey: "backgroundWhen") } }
 
     private init() {
         defaults.register(defaults: [
@@ -62,6 +66,8 @@ final class Prefs: ObservableObject {
             "notifications": true, "hoverToOpen2": false, "hideWhenIdle": true, "haptics": true,
             "motionBlur": true, "motionStyle": MotionStyle.ios.rawValue,
             "motionSpeed": MotionSpeed.normal.rawValue, "outline": Outline.glass.rawValue,
+            "backgroundKind": BackgroundKind.off.rawValue, "backgroundPath": "", "backgroundDim": 0.4,
+            "backgroundWhen": BackgroundWhen.open.rawValue,
         ])
         music = defaults.bool(forKey: "music")
         charging = defaults.bool(forKey: "charging")
@@ -77,6 +83,10 @@ final class Prefs: ObservableObject {
         motionStyle = MotionStyle(rawValue: defaults.integer(forKey: "motionStyle")) ?? .ios
         motionSpeed = MotionSpeed(rawValue: defaults.integer(forKey: "motionSpeed")) ?? .normal
         outline = Outline(rawValue: defaults.integer(forKey: "outline")) ?? .glass
+        backgroundKind = BackgroundKind(rawValue: defaults.integer(forKey: "backgroundKind")) ?? .off
+        backgroundPath = defaults.string(forKey: "backgroundPath") ?? ""
+        backgroundDim = defaults.double(forKey: "backgroundDim")
+        backgroundWhen = BackgroundWhen(rawValue: defaults.integer(forKey: "backgroundWhen")) ?? .open
     }
 
     /** The island's spring, from Settings → Animations. */
