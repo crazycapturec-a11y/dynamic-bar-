@@ -136,9 +136,9 @@ private fun DrawScope.drawRing(color: Color, k: Float) {
     }
 }
 
-private fun DrawScope.drawTick(color: Color, k: Float, path: Path) {
+private fun DrawScope.drawTick(color: Color, k: Float, path: Path, circle: Boolean = true) {
     val w = size.width
-    drawCircle(color, radius = w * 0.40f * (0.85f + 0.15f * k), style = Stroke(w * 0.08f))
+    if (circle) drawCircle(color, radius = w * 0.40f * (0.85f + 0.15f * k), style = Stroke(w * 0.08f))
     path.reset()
     path.moveTo(w * 0.30f, w * 0.52f)
     path.lineTo(w * 0.45f, w * 0.66f)
@@ -148,6 +148,65 @@ private fun DrawScope.drawTick(color: Color, k: Float, path: Path) {
     val partial = Path()
     measure.getSegment(0f, measure.length * k, partial, true)
     drawPath(partial, color, style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/**
+ * The end of the Face ID square: the glyph's corners roll into a spinning
+ * ring, which turns into a white tick that draws itself, like iPhone.
+ */
+@Composable
+fun AuthDone(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White) {
+    val time = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        time.animateTo(1f, tween(AUTH_DONE_MS, easing = LinearEasing))
+    }
+    val tickPath = remember { Path() }
+    Canvas(modifier.size(size)) {
+        val t = time.value
+        if (t < AUTH_RING_END) {
+            drawRing(color, t / AUTH_RING_END)
+        } else {
+            drawTick(color, ((t - AUTH_RING_END) / (1f - AUTH_RING_END)).coerceIn(0f, 1f), tickPath, circle = false)
+        }
+    }
+}
+
+private const val AUTH_DONE_MS = 620
+private const val AUTH_RING_END = 0.42f
+
+/** Fingerprint ridges with a light sweeping up through them while it waits. */
+@Composable
+fun FingerprintScanning(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "fingerScan")
+    val k by transition.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1_200, easing = LinearEasing)),
+        label = "fingerScanK",
+    )
+    Canvas(modifier.size(size)) { drawFingerprint(color, k) }
+}
+
+private fun DrawScope.drawFingerprint(color: Color, k: Float) {
+    val w = size.width
+    val center = Offset(w / 2f, w * 0.56f)
+    val stroke = w * 0.06f
+    val rings = 5
+    for (i in 0 until rings) {
+        val radius = w * (0.09f + i * 0.085f)
+        // The highlight runs from the inside ring outwards.
+        val lit = (1f - kotlin.math.abs(k * (rings + 1) - (i + 0.5f))).coerceIn(0f, 1f)
+        val sweep = 230f - i * 12f
+        drawArc(
+            color.copy(alpha = 0.45f + 0.55f * lit),
+            startAngle = 270f - sweep / 2f,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
+    drawLine(color, Offset(center.x, center.y - w * 0.02f), Offset(center.x, center.y + w * 0.16f), stroke, StrokeCap.Round)
 }
 
 /**

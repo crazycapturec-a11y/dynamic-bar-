@@ -498,10 +498,33 @@ private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int
         RowGap()
         ToggleRow(
             title = "Face ID unlock animation",
-            subtitle = "Scan, ring and tick in the island every time you unlock \u2014 fingerprint, face or PIN.",
+            subtitle = "Scan and tick in the island every time you unlock \u2014 fingerprint, face or PIN.",
             checked = unlockAnim,
             onCheckedChange = { IslandPrefs.setUnlockAnimation(it) },
         )
+        if (unlockAnim) {
+            val unlockStyle by IslandPrefs.unlockStyle.collectAsState()
+            RowGap()
+            SegmentedCard(com.liquidglass.suite.dynamicbar.UnlockStyle.labels, unlockStyle) { IslandPrefs.setUnlockStyle(it) }
+        }
+        RowGap()
+        val appAuth by IslandPrefs.appAuth.collectAsState()
+        ToggleRow(
+            title = "Face ID in apps",
+            subtitle = "When an app asks for your fingerprint or face (banking, Google Pay, passwords), the island opens " +
+                "into the iPhone Face ID square, then shows a tick. Needs the accessibility helper.",
+            checked = appAuth,
+            onCheckedChange = { IslandPrefs.setAppAuth(it) },
+        )
+        if (appAuth && !com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)) {
+            RowGap()
+            SetRow(
+                "Needs the accessibility helper",
+                subtitle = "It tells the island when Android\u2019s fingerprint box is open.",
+                action = "Turn on",
+                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+            )
+        }
         RowGap()
         ToggleRow(
             title = "Calls",
