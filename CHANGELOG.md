@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.44
+
+Installs over 1.43 (or tap Install on the Software Update banner).
+
+**Fix: Control Centre switches were seen but not pressed.** Your helper report showed "Flight mode" right there in Samsung's panel, but the press didn't happen.
+- The helper now also takes switches that Android calls "not visible" (our panel covering Samsung's can cause that).
+- If Samsung ignores the normal press, the helper does a real tap on the switch, letting the tap through our panel for a split second.
+- Turns Samsung's tile pages to find switches on page 2 (Power saving, Auto rotate…).
+- The Helper report now says how each switch was pressed (or why not), and includes the Last problem.
+
 ## 1.43
 
 Installs over 1.42 (or tap Install on the Software Update banner).

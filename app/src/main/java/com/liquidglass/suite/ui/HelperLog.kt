@@ -65,6 +65,8 @@ object HelperLog {
         out.append("\nDiary:\n")
         if (_lines.value.isEmpty()) out.append("  (empty)\n")
         _lines.value.forEach { out.append("  ").append(it).append('\n') }
+        val crash = com.liquidglass.suite.CrashShield.last.value
+        if (crash.isNotEmpty()) out.append("\nLast problem:\n").append(crash).append('\n')
         out.append("\nLast app stops (Android):\n")
         out.append(exits(context))
         return out.toString()
@@ -98,6 +100,7 @@ object HelperLog {
         ApplicationExitInfo.REASON_EXIT_SELF -> "exited"
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "start failed"
         ApplicationExitInfo.REASON_OTHER -> "other"
+        16 -> "app updated"
         else -> "reason $code"
     }
 }
