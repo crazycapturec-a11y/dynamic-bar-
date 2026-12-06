@@ -1,0 +1,101 @@
+name: Build Mac app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mac/**'
+      - '.github/workflows/build-mac.yml'
+  pull_request:
+    paths:
+      - 'mac/**'
+      - '.github/workflows/build-mac.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+
+      # Universal (Apple Silicon + Intel) Island.app, ad-hoc signed and zipped.
+      - name: Build Island.app
+        run: |
+          set -o pipefail
+          mac/scripts/bundle.sh 2>&1 | tee mac-build.log
+
+      - name: Summarise failures
+        if: failure()
+        run: |
+          grep -E "error:" mac-build.log | sed -E 's#^.*/mac/##' | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+
+      - name: Check bundle
+        run: |
+          set -euo pipefail
+          app=mac/dist/Island.app
+          lipo -info "$app/Contents/MacOS/Island"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --verbose "$app"
+          ls -la "$app/Contents/Resources"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Island-mac
+          path: mac/dist/Island-mac.zip
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Island-mac
+
+      - name: Publish to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Mac releases are tagged mac-v<version> (mac/VERSION) so they never
+          # collide with the Android v<versionName> releases, and they are
+          # never marked Latest, so the phone app stays the Latest release.
+          version=$(tr -d '[:space:]' < mac/VERSION)
+          tag="mac-v${version}"
+
+          awk -v v="$version" '
+            $0 ~ "^## \\[?"v"\\]?" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' mac/CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Island for Mac ${version}" > notes.md
+
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" Island-mac.zip --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" Island-mac.zip \
+              --target "$GITHUB_SHA" \
+              --title "Island for Mac ${version}" \
+              --notes-file notes.md \
+              --latest=false
+          fi
