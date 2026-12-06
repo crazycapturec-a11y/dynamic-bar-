@@ -57,9 +57,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -164,6 +171,8 @@ fun DynamicIsland(
     lockBadge: LockBadge = LockBadge.None,
     /** A second live activity, shown in a bubble that splits off the island. */
     secondary: IslandContent? = null,
+    /** iOS 27: a third live activity, in a bubble that splits off to the left. */
+    tertiary: IslandContent? = null,
     /** Siri-style rainbow glow (an assistant or AI app is on screen). */
     aiGlow: Boolean = false,
     /** Rainbow ring that runs round the island to the beat while music plays. */
@@ -260,9 +269,12 @@ fun DynamicIsland(
         }
     }
 
-    val maxWidth = (LocalConfiguration.current.screenWidthDp.dp - 14.dp).coerceAtLeast(200.dp)
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val maxWidth = (screenWidth - 14.dp).coerceAtLeast(200.dp)
+    // iOS: the open island runs almost edge to edge (about 11 pt each side).
+    val openWidth = (screenWidth - 22.dp).coerceIn(300.dp, 420.dp)
     val baseWidth = when (presentation) {
-        Presentation.Expanded, Presentation.CardAlert -> 348.dp
+        Presentation.Expanded, Presentation.CardAlert -> openWidth
         Presentation.WideAlert -> 292.dp
         Presentation.FaceId -> FaceIdWidth
         Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
@@ -277,7 +289,7 @@ fun DynamicIsland(
     val dotOutside = privacyDot != null && presentation == Presentation.Compact && secondary == null
     // Idle with nothing to show: shrink into the camera hole and fade away;
     // the next activity grows back out of the camera, like iOS.
-    val idleHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null &&
+    val idleHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null && tertiary == null &&
         (presentation == Presentation.Resting || (presentation == Presentation.Lock && badge == LockBadge.Locked))
     val targetWidth = if (idleHidden) {
         HiddenSize
@@ -339,6 +351,12 @@ fun DynamicIsland(
     // State, not a Float: the frame clock is read inside the draw lambda, so the
     // rainbow keeps drifting even when the island does not recompose.
     val glowPhase: State<Float>? = if (glow > 0.001f) rememberGlowPhase() else null
+    // The swirling orb lives in the plain (resting) island; over a live
+    // activity only the rainbow rim shows, so the activity stays readable.
+    val orbLevel by frameAnimate(
+        if (aiGlow && presentation == Presentation.Resting) 1f else 0f,
+        FrameSpec.Tween(if (aiGlow) 420 else 240),
+    )
 
     // Music playing: a rainbow sweeps round the island and pulses to the beat.
     val music = content as? IslandContent.Music
@@ -430,8 +448,23 @@ fun DynamicIsland(
     )
     val bubble = bubbleContent
     val bubbleOn = split > 0.001f && bubble != null
+
+    // iOS 27: a third activity splits off to the left the same way.
+    var leftContent by remember { mutableStateOf<IslandContent?>(null) }
+    LaunchedEffect(tertiary) { if (tertiary != null) leftContent = tertiary }
+    val showLeft = tertiary != null && presentation == Presentation.Compact
+    val splitLeft by frameAnimate(
+        if (showLeft) 1f else 0f,
+        if (showLeft) {
+            islandSpring(0.58f, 150f)
+        } else {
+            islandSpring(0.9f, 320f)
+        },
+    )
+    val leftBubble = leftContent
+    val leftOn = splitLeft > 0.001f && leftBubble != null
     val reserve = when {
-        bubbleOn || showBubble -> BubbleGap + RestingHeight
+        bubbleOn || showBubble || leftOn || showLeft -> BubbleGap + RestingHeight
         dotOutside || dotOutAlpha > 0.01f -> PrivacyDotRoom + 6.dp
         else -> 0.dp
     }
@@ -479,6 +512,39 @@ fun DynamicIsland(
                     },
                 contentAlignment = Alignment.Center,
             ) { BubbleContent(bubble) }
+        }
+
+        if (leftOn && leftBubble != null) {
+            val hidden = boxWidth / 2 - RestingHeight / 2
+            val out = boxWidth / 2 + BubbleGap + RestingHeight / 2
+            val offsetX = lerp(hidden, out, splitLeft)
+            Canvas(Modifier.matchParentSize()) {
+                val cx = size.width / 2f
+                val r = RestingHeight.toPx() / 2f
+                // The right-hand bubble, mirrored about the island's centre.
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(cx, r)) {
+                    drawGooeyBubble(
+                        islandRight = cx + boxWidth.toPx() / 2f,
+                        centerX = cx + offsetX.toPx(),
+                        centerY = r,
+                        radius = r,
+                        restingHalf = r,
+                        neckReach = 10.dp.toPx(),
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .offset(x = -offsetX)
+                    .size(RestingHeight)
+                    .graphicsLayer {
+                        alpha = ((splitLeft - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                        val s = 0.55f + 0.45f * splitLeft
+                        scaleX = s
+                        scaleY = s
+                    },
+                contentAlignment = Alignment.Center,
+            ) { BubbleContent(leftBubble) }
         }
 
         if (dotOutAlpha > 0.01f) {
@@ -568,7 +634,7 @@ fun DynamicIsland(
                     }
                 }
                 .drawWithContent {
-                    if (glowPhase != null) drawSiriGlow(glowPhase.value, glow, corner.toPx())
+                    if (glowPhase != null) drawSiriGlow(glowPhase.value, glow, orbLevel, corner.toPx())
                     drawContent()
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -714,8 +780,9 @@ private fun IslandBodyLayer(
     }
 }
 
-private val AiExtraWidth = 64.dp
-private val AiExtraHeight = 5.dp
+/** iOS 27 Siri: the island swells into a bigger pill while it listens. */
+private val AiExtraWidth = 84.dp
+private val AiExtraHeight = 6.dp
 
 /** 0..1 loop for the Siri glow's colour drift (a ~3.2 s cycle). */
 @Composable
@@ -727,54 +794,98 @@ private fun rememberGlowPhase(): State<Float> {
 }
 
 /**
- * The iOS 27 Siri look inside the island: a rainbow that drifts along the bottom
- * edge and fades upwards into the black glass, plus a thin rainbow rim.
+ * iOS 27 Siri inside the island: a swirling orb (coloured light turning
+ * inside a glass sphere) on the left and a matching voice wave on the right,
+ * with a thin rainbow rim round the island. Over a live activity only the rim
+ * shows ([orb] = 0).
  */
-private fun DrawScope.drawSiriGlow(phase: Float, strength: Float, corner: Float) {
-    val shift = phase * size.width * 2f
+private fun DrawScope.drawSiriGlow(phase: Float, strength: Float, orb: Float, corner: Float) {
+    val turn = phase * 2f * PI.toFloat()
+    val rimShift = phase * size.width * 2f
     val rainbow = Brush.linearGradient(
         colors = SiriColors,
-        start = Offset(-shift, 0f),
-        end = Offset(size.width * 2f - shift, 0f),
+        start = Offset(-rimShift, 0f),
+        end = Offset(size.width * 2f - rimShift, 0f),
         tileMode = TileMode.Mirror,
     )
-    val bandTop = size.height * 0.28f
-    // Colour band along the bottom...
-    drawRect(rainbow, topLeft = Offset(0f, bandTop), size = Size(size.width, size.height - bandTop), alpha = 0.95f * strength)
-    // ...fading into black towards the top, and softly at the sides.
-    drawRect(
-        Brush.verticalGradient(
-            0f to PureBlack,
-            0.36f to PureBlack,
-            0.78f to PureBlack.copy(alpha = 0.35f),
-            1f to Color.Transparent,
-        ),
-    )
-    drawRect(
-        Brush.horizontalGradient(
-            0f to PureBlack.copy(alpha = 0.55f),
-            0.18f to Color.Transparent,
-            0.82f to Color.Transparent,
-            1f to PureBlack.copy(alpha = 0.55f),
-        ),
-    )
-    // Thin rainbow rim.
     drawRoundRect(
         rainbow,
         topLeft = Offset(0.8f, 0.8f),
         size = Size(size.width - 1.6f, size.height - 1.6f),
         cornerRadius = CornerRadius(corner, corner),
-        style = Stroke(width = 1.6f),
-        alpha = 0.85f * strength,
+        style = Stroke(width = 1.4f),
+        alpha = 0.75f * strength,
     )
-    // A lens highlight across the top, like the refracting glass in iOS 27.
-    drawRect(
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.14f * strength),
-            0.22f to Color.Transparent,
+    val level = (orb * strength).coerceIn(0f, 1f)
+    if (level <= 0.01f) return
+
+    // The orb, breathing slightly as it listens.
+    val radius = size.height * 0.34f * (1f + 0.05f * sin(turn * 2f))
+    val center = Offset(size.height * 0.5f + 6.dp.toPx(), size.height / 2f)
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFF7A5CFF).copy(alpha = 0.45f * level), Color.Transparent),
+            center = center,
+            radius = radius * 2f,
         ),
+        radius = radius * 2f,
+        center = center,
     )
+    val sphere = Path().apply { addOval(Rect(center, radius)) }
+    clipPath(sphere) {
+        drawCircle(Color(0xFF090A22), radius, center, alpha = level)
+        OrbColors.forEachIndexed { i, colour ->
+            val direction = if (i % 2 == 0) 1f else -1f
+            val angle = direction * turn * (1f + i * 0.3f) + i * (PI.toFloat() / 2f)
+            val spot = center + Offset(cos(angle), sin(angle)) * (radius * 0.48f)
+            drawCircle(
+                Brush.radialGradient(listOf(colour.copy(alpha = 0.95f * level), colour.copy(alpha = 0f)), spot, radius),
+                radius = radius,
+                center = spot,
+            )
+        }
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color.White.copy(alpha = 0.8f * level), Color.Transparent),
+                center = center - Offset(0f, radius * 0.1f),
+                radius = radius * 0.6f,
+            ),
+            radius = radius * 0.6f,
+            center = center - Offset(0f, radius * 0.1f),
+        )
+    }
+    // Glass edge: brighter on top, like light on a lens.
+    drawCircle(
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.55f * level), Color.White.copy(alpha = 0.08f * level)),
+            startY = center.y - radius,
+            endY = center.y + radius,
+        ),
+        radius = radius,
+        center = center,
+        style = Stroke(1.dp.toPx()),
+    )
+
+    // Voice wave on the right, in the same colours.
+    val barWidth = 3.dp.toPx()
+    val gap = 3.dp.toPx()
+    val bars = 5
+    val right = size.width - size.height * 0.5f - 2.dp.toPx()
+    val maxH = size.height * 0.46f
+    for (i in 0 until bars) {
+        val h = maxH * (0.28f + 0.72f * BarWave.height(phase, i))
+        val x = right - (bars - i) * (barWidth + gap)
+        drawRoundRect(
+            color = SiriColors[i % SiriColors.size],
+            topLeft = Offset(x, (size.height - h) / 2f),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+            alpha = level,
+        )
+    }
 }
+
+private val OrbColors = listOf(Color(0xFF2E7BFF), Color(0xFFFF3DA8), Color(0xFF3DE2FF), Color(0xFF9B4DFF))
 
 private val SiriColors = listOf(
     Color(0xFF2E7BFF), Color(0xFF9B4DFF), Color(0xFFFF3DA8), Color(0xFFFF8A3D), Color(0xFF3DE2FF), Color(0xFF2E7BFF),
@@ -843,10 +954,10 @@ private fun compactWidth(content: IslandContent): Dp = when (content) {
 
 private fun expandedHeight(content: IslandContent): Dp = when (content) {
     IslandContent.Idle -> 92.dp
-    is IslandContent.Music -> 154.dp
-    is IslandContent.Call -> 150.dp
+    is IslandContent.Music -> 176.dp
+    is IslandContent.Call -> 92.dp
     is IslandContent.Charging -> 124.dp
-    is IslandContent.Timer -> 132.dp
+    is IslandContent.Timer -> 96.dp
     is IslandContent.Notice -> 134.dp
     is IslandContent.Status -> 136.dp
     is IslandContent.Live -> 128.dp
@@ -1249,6 +1360,12 @@ private fun Expanded(
     }
 }
 
+/**
+ * The iOS 27 Now Playing card in the island: artwork and song top left, the
+ * live waveform in the artwork's colour top right, a white scrub bar with
+ * elapsed and remaining time, then plain white back / play / forward glyphs
+ * with the AirPlay (cast) button on the right.
+ */
 @Composable
 private fun ExpandedMusic(
     content: IslandContent.Music,
@@ -1259,131 +1376,172 @@ private fun ExpandedMusic(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(content.artwork, 46.dp, 13.dp)
-            Spacer(Modifier.width(11.dp))
+            key(content.title) { PopIn(from = 0.7f) { Artwork(content.artwork, 50.dp, 12.dp) } }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = content.title,
                     color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = content.artist,
                     color = MutedWhite,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(8.dp))
-                ScrubBar(position, content.durationMs, content.accent, onSeek)
             }
-            Spacer(Modifier.width(10.dp))
-            Bars(content.accent, 3, 22.dp, content.playing)
+            Spacer(Modifier.width(12.dp))
+            Waveform(content.accent, 6, 22.dp, content.playing)
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Controls land one after another, left to right.
-            PopIn(delayMs = 110L, from = 0.6f) {
-                RoundButton(GlyphKind.Prev, 32.dp, Color.White.copy(alpha = 0.12f)) {
-                    onAction(IslandAction.Previous)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = formatTime(position),
+                color = MutedWhite,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                style = TabularDigits,
+            )
+            Spacer(Modifier.width(9.dp))
+            Box(Modifier.weight(1f)) { ScrubBar(position, content.durationMs, Color.White, onSeek) }
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = if (content.durationMs > 0) "-" + formatTime((content.durationMs - position).coerceAtLeast(0L)) else "--:--",
+                color = MutedWhite,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                style = TabularDigits,
+            )
+        }
+
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.align(Alignment.Center),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Controls land one after another, left to right.
+                PopIn(delayMs = 110L, from = 0.6f) {
+                    PlainButton(GlyphKind.Prev, 30.dp) { onAction(IslandAction.Previous) }
+                }
+                Spacer(Modifier.width(30.dp))
+                PopIn(delayMs = 150L, from = 0.6f) {
+                    PlainButton(if (content.playing) GlyphKind.Pause else GlyphKind.Play, 36.dp) {
+                        onAction(IslandAction.PlayPause)
+                    }
+                }
+                Spacer(Modifier.width(30.dp))
+                PopIn(delayMs = 190L, from = 0.6f) {
+                    PlainButton(GlyphKind.Next, 30.dp) { onAction(IslandAction.Next) }
                 }
             }
-            Spacer(Modifier.width(20.dp))
-            PopIn(delayMs = 150L, from = 0.6f) {
-                RoundButton(
-                    if (content.playing) GlyphKind.Pause else GlyphKind.Play,
-                    42.dp,
-                    Color.White.copy(alpha = 0.92f),
-                    iconColor = Color.Black,
-                ) { onAction(IslandAction.PlayPause) }
-            }
-            Spacer(Modifier.width(20.dp))
-            PopIn(delayMs = 190L, from = 0.6f) {
-                RoundButton(GlyphKind.Next, 32.dp, Color.White.copy(alpha = 0.12f)) {
-                    onAction(IslandAction.Next)
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                PopIn(delayMs = 230L, from = 0.6f) {
+                    PlainButton(GlyphKind.AirPlay, 24.dp, tint = content.accent) { onAction(IslandAction.Cast) }
                 }
             }
         }
     }
 }
 
+/** A bare white glyph with a generous touch area, like the iOS media controls. */
+@Composable
+private fun PlainButton(kind: GlyphKind, size: Dp, tint: Color = Color.White, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by frameAnimate(if (pressed) 0.82f else 1f, FrameSpec.Spring(0.55f, 700f))
+    Box(
+        Modifier
+            .size(size + 14.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (pressed) 0.12f else 0f))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(kind, tint, size)
+    }
+}
+
+/**
+ * iOS call card: one row with the caller's photo, a small grey line ("mobile"
+ * while ringing, the call time once answered) above the name, and the round
+ * red / green buttons on the right.
+ */
 @Composable
 private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -> Unit) {
-    Column(
+    Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val photo = content.photo
-            if (photo != null) {
-                PopIn(from = 0.6f) { Artwork(photo, 40.dp, 20.dp) }
-            } else {
+        val photo = content.photo
+        if (photo != null) {
+            PopIn(from = 0.6f) { Artwork(photo, 48.dp, 24.dp) }
+        } else {
+            PopIn(from = 0.6f) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF4C8BFF), Color(0xFFB05BFF)))),
+                    Modifier.size(48.dp).clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFFA5A9B4), Color(0xFF6E727C)))),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = content.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
                         color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = content.name,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (content.incoming) "Incoming call" else formatTime(rememberCallElapsed(content)),
-                    color = if (content.incoming) MutedWhite else Green,
-                    fontSize = 11.sp,
-                )
-            }
         }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (content.incoming) {
-                PopIn(delayMs = 120L, from = 0.5f) {
-                    RoundButton(GlyphKind.Decline, 42.dp, Red, iconColor = Color.White) {
-                        onAction(IslandAction.Decline)
-                    }
-                }
-                Spacer(Modifier.width(46.dp))
-                PopIn(delayMs = 170L, from = 0.5f) {
-                    RoundButton(GlyphKind.Answer, 42.dp, Green, iconColor = Color.White) {
-                        // Answer tries the phone app's own button, then Android, then its call screen.
-                        onAction(IslandAction.Answer)
-                    }
-                }
-            } else {
-                RoundButton(GlyphKind.Decline, 42.dp, Red, iconColor = Color.White) {
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (content.incoming) "mobile" else formatTime(rememberCallElapsed(content)),
+                color = if (content.incoming) MutedWhite else Green,
+                fontSize = 13.sp,
+                style = TabularDigits,
+            )
+            Text(
+                text = content.name,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        if (content.incoming) {
+            PopIn(delayMs = 120L, from = 0.5f) {
+                RoundButton(GlyphKind.Decline, 48.dp, Red, iconColor = Color.White) {
                     onAction(IslandAction.Decline)
                 }
+            }
+            Spacer(Modifier.width(12.dp))
+            PopIn(delayMs = 170L, from = 0.5f) {
+                RoundButton(GlyphKind.Answer, 48.dp, Green, iconColor = Color.White) {
+                    // Answer tries the phone app's own button, then Android, then its call screen.
+                    onAction(IslandAction.Answer)
+                }
+            }
+        } else {
+            Waveform(Green, 5, 18.dp, true)
+            Spacer(Modifier.width(12.dp))
+            RoundButton(GlyphKind.Decline, 48.dp, Red, iconColor = Color.White) {
+                onAction(IslandAction.Decline)
             }
         }
     }
@@ -1418,37 +1576,38 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
     }
 }
 
+/**
+ * iOS timer card: the round grey X on the left, and on the right a small
+ * orange "Timer" over the big orange countdown.
+ */
 @Composable
 private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction) -> Unit) {
     val remaining by rememberRemaining(content.endsAt)
-    val progress = 1f - remaining.toFloat() / content.totalMs.coerceAtLeast(1L)
-
-    Column(
+    Row(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "TIMER",
-            color = MutedWhite,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = formatTime(remaining),
-            color = Color.White,
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            style = TabularDigits,
-        )
-        Spacer(Modifier.height(9.dp))
-        ProgressBar(content.totalMs - remaining, content.totalMs, IosOrange)
-        Spacer(Modifier.height(10.dp))
-        Pill("Cancel") { onAction(IslandAction.CancelTimer) }
+        PopIn(delayMs = 90L, from = 0.5f) {
+            RoundButton(GlyphKind.Decline, 50.dp, Color.White.copy(alpha = 0.18f), iconColor = Color.White) {
+                onAction(IslandAction.CancelTimer)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 24.dp)
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = "Timer", color = IosOrange, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = formatTime(remaining),
+                color = IosOrange,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Light,
+                style = TabularDigits,
+                maxLines = 1,
+            )
+        }
     }
 }
 

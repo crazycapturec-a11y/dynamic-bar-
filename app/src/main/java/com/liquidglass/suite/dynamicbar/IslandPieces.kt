@@ -101,6 +101,8 @@ internal enum class GlyphKind {
     Battery,
     Key,
     Moon,
+    /** AirPlay audio: two arcs over a triangle. */
+    AirPlay,
 }
 
 @Composable
@@ -285,6 +287,37 @@ internal fun Glyph(kind: GlyphKind, color: Color, size: Dp, modifier: Modifier =
                 for (i in 0..2) {
                     drawCircle(color, radius = w * 0.065f, center = Offset(w * (0.30f + i * 0.20f), h * 0.50f))
                 }
+            }
+
+            GlyphKind.AirPlay -> {
+                val stroke = Stroke(w * 0.085f, cap = StrokeCap.Round)
+                val cx = w / 2f
+                val cy = h * 0.46f
+                drawArc(
+                    color = color,
+                    startAngle = 135f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    topLeft = Offset(cx - w * 0.40f, cy - w * 0.40f),
+                    size = Size(w * 0.80f, w * 0.80f),
+                    style = stroke,
+                )
+                drawArc(
+                    color = color,
+                    startAngle = 140f,
+                    sweepAngle = 260f,
+                    useCenter = false,
+                    topLeft = Offset(cx - w * 0.22f, cy - w * 0.22f),
+                    size = Size(w * 0.44f, w * 0.44f),
+                    style = stroke,
+                )
+                val triangle = Path().apply {
+                    moveTo(cx, h * 0.58f)
+                    lineTo(cx + w * 0.22f, h * 0.94f)
+                    lineTo(cx - w * 0.22f, h * 0.94f)
+                    close()
+                }
+                drawPath(triangle, color)
             }
 
             GlyphKind.Moon -> {

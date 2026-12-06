@@ -33,6 +33,8 @@ enum class IslandAction {
     OpenControlCenter,
     /** Double-tap the island: a screenshot without the island in it. */
     Screenshot,
+    /** AirPlay button on the player: the phone's cast / audio output screen. */
+    Cast,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -61,6 +63,7 @@ object IslandActions {
                 AppLaunch.start(context, Intent(context, com.liquidglass.suite.MainActivity::class.java))
             }
             IslandAction.Screenshot -> IslandScreenshot.take(context)
+            IslandAction.Cast -> QuickSettings.openCast(context)
             IslandAction.OpenControlCenter -> com.liquidglass.suite.ui.ControlCenterActivity.open(context)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
