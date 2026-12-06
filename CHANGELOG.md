@@ -3,6 +3,18 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.45
+
+Installs over 1.44 (or tap Install on the Software Update banner).
+
+**New name and icon: Lidox.** The app is now called Lidox and uses your gold L icon.
+
+**Island when the phone is sideways.** The island now moves to the camera at the side, as an upright pill, like iPhone. It hides while a video or game fills the screen. With "Hide when idle" on, it only shows while something is live (music, a call, a timer).
+
+**Home screen stays upright.** The home screen no longer turns sideways and gets squashed. Apps still rotate.
+
+**iPhone-style icons.** Phone, Messages, Camera, Photos, Settings, Clock, Calculator, Browser, Music, Mail, Calendar (shows today's date), Maps, Weather, Notes, Contacts, Files, Play Store, Voice Memos, Health, Wallet and Reminders get iPhone-style icons, drawn for this app. Samsung's built-in apps also get their iPhone names (Messages, Photos, Clock…). Every other app fills the full iOS rounded square. The look switches to "Default" once so you see the colours; pick another look or turn off "iPhone icons" in Home screen → Customise.
+
 ## 1.44
 
 Installs over 1.43 (or tap Install on the Software Update banner).

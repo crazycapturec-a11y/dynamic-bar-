@@ -191,6 +191,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val hidden by LayoutStore.hidden.collectAsState()
     val style by HomePrefs.iconStyle.collectAsState()
     val large by HomePrefs.largeIcons.collectAsState()
+    val iphoneIcons by HomePrefs.iosIcons.collectAsState()
 
     var searching by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(HomePanel.None) }
@@ -747,6 +748,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 onStyle = { HomePrefs.setIconStyle(it) },
                 onLarge = { HomePrefs.setLargeIcons(it) },
                 onDismiss = { customising = false },
+                iphone = iphoneIcons,
+                onIphone = { HomePrefs.setIosIcons(it) },
             )
         }
 

@@ -318,10 +318,33 @@ fun HomeCustomiseSheet(
     onStyle: (IconStyle) -> Unit,
     onLarge: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    iphone: Boolean = true,
+    onIphone: (Boolean) -> Unit = {},
 ) {
     Sheet(onDismiss) {
         SheetHeader("Customise", onBack = null, onClose = onDismiss)
         Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable { onIphone(!iphone) }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("iPhone icons", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Phone, Messages, Camera, Photos, Settings and other built-in apps get iPhone-style icons.",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            androidx.compose.material3.Switch(checked = iphone, onCheckedChange = { onIphone(it) })
+        }
+        Spacer(Modifier.height(14.dp))
         Row(
             Modifier
                 .fillMaxWidth()

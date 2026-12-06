@@ -27,6 +27,8 @@ data class AppEntry(
     val activityName: String,
     val label: String,
     val icon: ImageBitmap?,
+    /** Our iPhone-style drawing for this app, when it is a built-in app. */
+    val ios: IosGlyph? = null,
 ) {
     val key: String get() = "$packageName/$activityName"
 }
@@ -101,19 +103,31 @@ object AppRepository {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
         val seen = HashSet<String>()
+        val iphone = HomePrefs.iosIcons.value
+        val roles = if (iphone) runCatching { IosIcons.roles(context) }.getOrDefault(IosIcons.byPackage) else emptyMap()
+        val drawn = HashMap<IosGlyph, ImageBitmap>()
 
         return resolved.asSequence()
             // One entry per launcher activity: apps with two entries keep both.
             .filter { seen.add("${it.activityInfo.packageName}/${it.activityInfo.name}") }
             .map { info ->
-                val icon = runCatching {
-                    info.loadIcon(pm).toBitmap(144, 144).asImageBitmap()
-                }.getOrNull()
+                val pkg = info.activityInfo.packageName
+                val ios = roles[pkg]
+                val label = info.loadLabel(pm).toString()
+                val icon = if (ios != null) {
+                    runCatching { drawn.getOrPut(ios) { IosIcons.render(ios).asImageBitmap() } }.getOrNull()
+                } else {
+                    runCatching {
+                        val drawable = info.loadIcon(pm)
+                        (if (iphone) fullTile(drawable) else null) ?: drawable.toBitmap(144, 144)
+                    }.getOrNull()?.asImageBitmap()
+                }
                 AppEntry(
-                    packageName = info.activityInfo.packageName,
+                    packageName = pkg,
                     activityName = info.activityInfo.name,
-                    label = info.loadLabel(pm).toString(),
+                    label = if (ios != null) IosIcons.name(pkg, label) else label,
                     icon = icon,
+                    ios = ios,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -121,6 +135,44 @@ object AppRepository {
     }
 
     private const val RELOAD_DEBOUNCE_MS = 300L
+
+    /** Loads the apps again (after the iPhone icons switch changes). */
+    fun refresh() {
+        synchronized(this) { glyphs.clear() }
+        reload()
+    }
+
+    /**
+     * Another app's icon filling the whole iOS rounded square: adaptive icons
+     * without the phone's own mask shape, older icons on a white tile when
+     * they have see-through corners.
+     */
+    private fun fullTile(drawable: android.graphics.drawable.Drawable): android.graphics.Bitmap? {
+        val size = 144
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        if (drawable is android.graphics.drawable.AdaptiveIconDrawable) {
+            // Adaptive layers are 108 units with the visible 72 in the middle.
+            val pad = size / 4
+            drawable.background?.let { it.setBounds(-pad, -pad, size + pad, size + pad); it.draw(canvas) }
+            drawable.foreground?.let { it.setBounds(-pad, -pad, size + pad, size + pad); it.draw(canvas) }
+            return bitmap
+        }
+        val plain = drawable.toBitmap(size, size)
+        val corner = (size * 0.06f).toInt()
+        val seeThrough = android.graphics.Color.alpha(plain.getPixel(corner, corner)) < 40 ||
+            android.graphics.Color.alpha(plain.getPixel(size - 1 - corner, size - 1 - corner)) < 40
+        if (!seeThrough) return plain
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val inset = size * 0.14f
+        canvas.drawBitmap(
+            plain,
+            null,
+            android.graphics.RectF(inset, inset, size - inset, size - inset),
+            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG),
+        )
+        return bitmap
+    }
 
     /* ---------------- Clear icons ---------------- */
 
@@ -135,6 +187,11 @@ object AppRepository {
     /** White-able glyph of an app for Clear icons (call off the main thread). */
     fun glyph(context: Context, entry: AppEntry): ImageBitmap? {
         if (hasGlyph(entry.key)) return cachedGlyph(entry.key)
+        entry.ios?.let { ios ->
+            val bitmap = runCatching { IosIcons.renderMono(ios).asImageBitmap() }.getOrNull()
+            synchronized(this) { glyphs[entry.key] = bitmap }
+            return bitmap
+        }
         val drawable = runCatching {
             context.packageManager.getActivityIcon(ComponentName(entry.packageName, entry.activityName))
         }.getOrNull()
@@ -560,16 +617,21 @@ object HomePrefs {
     private var prefs: android.content.SharedPreferences? = null
 
     // iOS 26 Liquid Glass: clear icons by default; Original / Glass / Tinted are choices in Customise.
-    private val _iconStyle = MutableStateFlow(IconStyle.Clear)
+    private val _iconStyle = MutableStateFlow(IconStyle.Original)
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
+        // 1.45: the colour iPhone icons are what was asked for, so the look
+        // switches to Default once; the user can pick Clear again in Customise.
+        if (!store.getBoolean("ios_look_1_45", false)) {
+            store.edit().putBoolean("ios_look_1_45", true).putString("icon_style", IconStyle.Original.name).apply()
+        }
         _iconStyle.value = runCatching {
-            IconStyle.valueOf(store.getString("icon_style", IconStyle.Clear.name)!!)
-        }.getOrDefault(IconStyle.Clear)
+            IconStyle.valueOf(store.getString("icon_style", IconStyle.Original.name)!!)
+        }.getOrDefault(IconStyle.Original)
         loadExtras(store)
     }
 
@@ -582,6 +644,17 @@ object HomePrefs {
     private val _largeIcons = MutableStateFlow(false)
     val largeIcons: StateFlow<Boolean> = _largeIcons.asStateFlow()
 
+    /** iPhone-style icons for the built-in apps; other apps fill the iOS rounded square. */
+    private val _iosIcons = MutableStateFlow(true)
+    val iosIcons: StateFlow<Boolean> = _iosIcons.asStateFlow()
+
+    fun setIosIcons(value: Boolean) {
+        if (_iosIcons.value == value) return
+        _iosIcons.value = value
+        prefs?.edit()?.putBoolean("ios_icons", value)?.apply()
+        AppRepository.refresh()
+    }
+
     fun setLargeIcons(value: Boolean) {
         _largeIcons.value = value
         prefs?.edit()?.putBoolean("large_icons", value)?.apply()
@@ -589,6 +662,7 @@ object HomePrefs {
 
     internal fun loadExtras(store: android.content.SharedPreferences) {
         _largeIcons.value = store.getBoolean("large_icons", false)
+        _iosIcons.value = store.getBoolean("ios_icons", true)
         _launches.value = SearchMath.decodeCounts(store.getString("launch_counts", null))
         _recentSearches.value = SearchMath.decodeList(store.getString("recent_searches", null))
         _libraryMoves.value = SearchMath.decodeCounts(store.getString("library_moves", null))

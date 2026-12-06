@@ -322,7 +322,7 @@ private fun MainPage(
             AppLogo()
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Liquid Glass", color = SetUi.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text("Lidox", color = SetUi.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = when {
@@ -439,12 +439,12 @@ private fun AppLogo() {
     Box(
         Modifier
             .size(54.dp)
-            .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF2B2445), Color(0xFF0D0B18))))
-            .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            .clip(RoundedCornerShape(12.dp))
+            .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Image(painterResource(R.drawable.ic_glass), contentDescription = null, modifier = Modifier.size(54.dp))
+        // Lidox: the gold L app icon.
+        Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(54.dp))
     }
 }
 
