@@ -1176,21 +1176,70 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
 private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     val context = LocalContext.current
     val handle by ControlCenterPrefs.handle.collectAsState()
-    val helperOn = com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)
+    val replace by ControlCenterPrefs.replaceShade.collectAsState()
+    val strips by ControlCenterPrefs.showStrips.collectAsState()
+    val running by com.liquidglass.suite.lockscreen.DepthCaptureService.connected.collectAsState()
+    val lastProblem by com.liquidglass.suite.CrashShield.last.collectAsState()
+    val helper = when {
+        running -> com.liquidglass.suite.lockscreen.HelperStatus.Running
+        access.depthHelper -> com.liquidglass.suite.lockscreen.HelperStatus.Stopped
+        else -> com.liquidglass.suite.lockscreen.HelperStatus.Off
+    }
     ToggleRow(
         title = "Open from any app",
         subtitle = "In every app: pull down on the right half of the top edge for our Control Centre, on the left half for our Notification Centre, instead of Samsung\u2019s panels. They follow your finger like iOS.",
         checked = handle,
         onCheckedChange = { ControlCenterPrefs.setHandle(it) },
     )
-    if (handle && !helperOn) {
-        RowGap()
-        SetRow(
+    RowGap()
+    when (helper) {
+        com.liquidglass.suite.lockscreen.HelperStatus.Running ->
+            SetRow("Accessibility helper", value = "Running \u2713")
+        com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> SetRow(
+            "Helper has stopped",
+            subtitle = "Android shows it ON, but it is not running (Android stops it after an error). " +
+                "Open it, turn \u201cLiquid Glass lock screen depth\u201d OFF, then ON again.",
+            action = "Fix",
+            titleColor = Color(0xFFFF453A),
+            onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+        )
+        com.liquidglass.suite.lockscreen.HelperStatus.Off -> SetRow(
             "Needs the accessibility helper",
             subtitle = "Only the helper can sit above the status bar to catch the swipe.",
             action = "Turn on",
             onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
         )
+    }
+    if (handle) {
+        RowGap()
+        ToggleRow(
+            title = "Always replace Samsung\u2019s panel",
+            subtitle = "If Samsung\u2019s panel still opens somehow, close it at once and show ours. Buttons that open Samsung\u2019s panel on purpose still work.",
+            checked = replace,
+            onCheckedChange = { ControlCenterPrefs.setReplaceShade(it) },
+        )
+        RowGap()
+        ToggleRow(
+            title = "Show touch strips (test)",
+            subtitle = "Paints the strips at the top: red = Control Centre, blue = Notification Centre, grey = switched off (lock screen). No colour at all = the helper isn\u2019t running.",
+            checked = strips,
+            onCheckedChange = { ControlCenterPrefs.setShowStrips(it) },
+        )
+    }
+    if (lastProblem.isNotEmpty()) {
+        RowGap()
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        SetRow(
+            "Last problem",
+            subtitle = lastProblem,
+            action = "Copy",
+            onClick = {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(lastProblem))
+                actions.toast("Copied \u2014 send it to the developer")
+            },
+        )
+        RowGap()
+        SetRow("Clear last problem", onClick = { com.liquidglass.suite.CrashShield.clear() })
     }
     RowGap()
     SetRow(

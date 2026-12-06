@@ -323,6 +323,7 @@ object QuickSettings {
     @SuppressLint("WrongConstant")
     fun expandSystemPanel(context: Context): Boolean = runCatching {
         val manager = context.getSystemService("statusbar") ?: return false
+        com.liquidglass.suite.lockscreen.DepthCaptureService.allowShade()
         manager.javaClass.getMethod("expandSettingsPanel").invoke(manager)
         true
     }.getOrDefault(false)

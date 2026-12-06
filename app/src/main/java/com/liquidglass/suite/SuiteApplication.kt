@@ -19,6 +19,7 @@ class SuiteApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashShield.install(this)
         IslandPrefs.init(this)
         HomePrefs.init(this)
         LayoutStore.init(this)

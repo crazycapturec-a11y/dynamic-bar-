@@ -1,6 +1,16 @@
 # Changelog
 
-Each `## <version>` section becomes the GitHub release notes when that
+Each `## 1.41
+
+**Fix: Samsung's panel opened instead of ours.** The real reason: after an error, Android quietly stops the accessibility helper but still shows its switch as ON. Without the helper nothing can sit above the status bar, so Samsung's panel won, the island pull opened Samsung's panel and "Try it now" opened the old page.
+- **Crash shield:** one error no longer takes the app (and the helper) down. The last error is shown in Settings → Control Centre → Last problem, with a Copy button.
+- **Real helper status** in Settings → Control Centre: Running ✓, or a red **"Helper has stopped" → Fix** that opens Accessibility. The island's notification says so too.
+- **Fix once:** Settings → Accessibility → Installed apps → Liquid Glass lock screen depth → turn it OFF, then ON.
+- The top-edge strips now belong to the helper itself, so they are there whenever it runs (left half = Notification Centre, right half = Control Centre), and only switch off on the lock screen.
+- **Always replace Samsung's panel** (on by default): if Samsung's panel still opens somehow, it closes at once and ours opens. Buttons that open Samsung's panel on purpose still work.
+- **Show touch strips (test):** paints the strips red (Control Centre) and blue (Notifications) so you can see they are there.
+
+## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
 ## 1.40

@@ -37,7 +37,15 @@ class DepthCaptureService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // The top-edge strips first, so the island (re-attached when it hears
+        // about this connection) ends up on top of them.
+        runCatching { com.liquidglass.suite.ui.EdgeStrips.attach(this) }
         _connected.value = true
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.liquidglass.suite.ui.EdgeStrips.refresh()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -65,6 +73,8 @@ class DepthCaptureService : AccessibilityService() {
             disarmCornerCatch()
             dismissShade()
             caught()
+        } else if (pkg == SYSTEM_UI) {
+            replaceShade(event)
         }
         val ai = AiFocus.next(
             current = IslandController.aiActive.value,
@@ -76,6 +86,33 @@ class DepthCaptureService : AccessibilityService() {
         if (ai != IslandController.aiActive.value) IslandController.setAiActive(ai)
     }
 
+    /**
+     * Samsung's panel opened without a touch on our strips (they were
+     * bypassed somehow): close it and show ours instead. Only for the shade
+     * itself, never the volume bar, power menu or a heads-up notification.
+     */
+    private fun replaceShade(event: AccessibilityEvent) {
+        val prefs = com.liquidglass.suite.ui.ControlCenterPrefs
+        if (!prefs.handle.value || !prefs.replaceShade.value) return
+        if (SystemClock.uptimeMillis() < allowShadeUntil) return
+        if (com.liquidglass.suite.ui.PanelOverlay.isShowing) return
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        if (keyguard?.isKeyguardLocked == true) return
+        val words = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
+        val kind = when {
+            ShadeRules.isQuickPanel(words) -> com.liquidglass.suite.ui.PanelKind.Control
+            ShadeRules.isShade(words) -> {
+                // The strip touched last decides, if it was just now.
+                val strips = com.liquidglass.suite.ui.EdgeStrips
+                if (SystemClock.uptimeMillis() - strips.lastTouchAt < 2_000L) strips.lastKind
+                else com.liquidglass.suite.ui.PanelKind.Notifications
+            }
+            else -> return
+        }
+        dismissShade()
+        com.liquidglass.suite.ui.PanelOverlay.show(this, kind)
+    }
+
     private fun isKeyboard(pkg: String): Boolean = runCatching {
         Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
             ?.split(':')
@@ -85,6 +122,7 @@ class DepthCaptureService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        com.liquidglass.suite.ui.EdgeStrips.detach()
         instance = null
         _connected.value = false
         IslandController.setAiActive(false)
@@ -93,6 +131,7 @@ class DepthCaptureService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        com.liquidglass.suite.ui.EdgeStrips.detach()
         instance = null
         _connected.value = false
         super.onDestroy()
@@ -121,6 +160,17 @@ class DepthCaptureService : AccessibilityService() {
         val canCapture: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
         /** Whether the service is switched on in Accessibility settings (bound or not). */
+        /**
+         * Off, on and running, or "stopped": the switch shows ON but Android is
+         * not running it (after a crash Android leaves it stopped until it is
+         * turned off and on again).
+         */
+        fun status(context: Context): HelperStatus = when {
+            instance != null -> HelperStatus.Running
+            isEnabled(context) -> HelperStatus.Stopped
+            else -> HelperStatus.Off
+        }
+
         fun isEnabled(context: Context): Boolean {
             val ours = ComponentName(context, DepthCaptureService::class.java)
             val enabled = Settings.Secure.getString(
@@ -207,8 +257,31 @@ class DepthCaptureService : AccessibilityService() {
             return instance?.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) == true
         }
 
+        /** Samsung's panel opened on purpose (a Control Centre button): don't replace it. */
+        @Volatile
+        private var allowShadeUntil = 0L
+
+        /** For a few seconds Samsung's panel may stay open (we opened it on purpose). */
+        fun allowShade() {
+            allowShadeUntil = SystemClock.uptimeMillis() + 15_000L
+        }
+
         /** Pulls down the system Quick Settings (screen recorder, cast, rotation tiles). */
-        fun openQuickSettings(): Boolean =
-            instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
+        fun openQuickSettings(): Boolean {
+            allowShade()
+            return instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
+        }
     }
+}
+
+enum class HelperStatus { Off, Stopped, Running }
+
+/** Which system windows count as Samsung's panel (pure, for tests). */
+object ShadeRules {
+    fun isQuickPanel(words: String): Boolean =
+        words.contains("quick settings") || words.contains("quick panel")
+
+    fun isShade(words: String): Boolean =
+        words.contains("notification shade") || words.contains("notification panel") ||
+            words.contains("notifications shade")
 }

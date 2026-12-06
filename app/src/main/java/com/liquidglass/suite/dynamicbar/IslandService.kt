@@ -52,14 +52,9 @@ import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.dynamicbar.sources.StatusPills
 import com.liquidglass.suite.launcher.BannerQueue
 import com.liquidglass.suite.launcher.OverlayBanners
-import com.liquidglass.suite.launcher.HomeSignals
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
-import com.liquidglass.suite.ui.FrostedBackdrop
-import com.liquidglass.suite.ui.PanelKind
-import com.liquidglass.suite.ui.PanelOverlay
-import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.LiquidGlassTheme
 import com.liquidglass.suite.ui.NormalMotion
 import androidx.compose.runtime.Recomposer
@@ -88,10 +83,6 @@ class IslandService : Service() {
     private var overlayOwner: OverlayOwner? = null
     private var recomposer: Recomposer? = null
     private var recomposerJob: Job? = null
-    private var handleView: android.view.View? = null
-    private var handleParams: WindowManager.LayoutParams? = null
-    private var leftHandleView: android.view.View? = null
-    private var leftHandleParams: WindowManager.LayoutParams? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
@@ -133,6 +124,24 @@ class IslandService : Service() {
             }
         }
 
+        // The helper's switch can show ON while Android has stopped it (after an
+        // error). Then nothing works over other apps, so say so in our notification.
+        coroutineScope.launch {
+            var shown = false
+            while (true) {
+                val stopped = DepthCaptureService.status(this@IslandService) ==
+                    com.liquidglass.suite.lockscreen.HelperStatus.Stopped
+                if (stopped != shown) {
+                    shown = stopped
+                    runCatching {
+                        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                            .notify(NOTIFICATION_ID, buildNotification(helperStopped = stopped))
+                    }
+                }
+                kotlinx.coroutines.delay(5_000L)
+            }
+        }
+
         // "Hide in screenshots": FLAG_SECURE keeps the island out of every
         // screenshot and screen recording, switched live.
         coroutineScope.launch {
@@ -142,18 +151,6 @@ class IslandService : Service() {
             }
         }
 
-        // The Control Centre corner switch adds or removes the handle live.
-        coroutineScope.launch {
-            ControlCenterPrefs.handle.drop(1).collect {
-                detachOverlay()
-                attachOverlay()
-            }
-        }
-
-        coroutineScope.launch {
-            combine(IslandController.lockBadge, HomeSignals.visible) { _, _ -> Unit }
-                .collect { updateHandles() }
-        }
 
         // Inline Reply on a banner needs the keyboard, so its window takes focus
         // only while the reply field is open.
@@ -242,9 +239,8 @@ class IslandService : Service() {
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner
 
-        // Swipe down from the top-right corner: our Control Centre, like iOS.
-        // Added before the island so the island stays on top of it.
-        if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) attachHandle(manager)
+        // The top-edge strips (our Control Centre / Notification Centre) now
+        // belong to the accessibility helper itself: see EdgeStrips.
 
         val compose = ComposeView(this).apply {
             // Our own recomposer that always animates at normal speed: Samsung's
@@ -365,148 +361,6 @@ class IslandService : Service() {
     }
 
     /**
-     * An invisible strip over the right part of the status bar. Only an
-     * accessibility overlay sits above the status bar, so only then can a pull
-     * down there open our Control Centre instead of Samsung's panel. The left
-     * part of the status bar still opens Android's notifications.
-     */
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun attachHandle(manager: WindowManager) {
-        if (!ControlCenterPrefs.handle.value) return
-        // Right half of the top edge: Control Centre, in every app.
-        addHandle(manager, Gravity.TOP or Gravity.END, HANDLE_WIDTH, PanelKind.Control)?.let { (view, layout) ->
-            handleView = view
-            handleParams = layout
-        }
-        // Left half: our iOS 27 Notification Centre, in every app (TikTok too).
-        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH, PanelKind.Notifications)?.let { (view, layout) ->
-            leftHandleView = view
-            leftHandleParams = layout
-        }
-        updateHandles()
-    }
-
-    private fun keyguardLocked(): Boolean =
-        (getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isKeyguardLocked == true
-
-    /**
-     * A strip over the top edge (and a little below the status bar) that
-     * catches a swipe down before Samsung's own panel does. The panel then
-     * follows the finger (see [PanelOverlay]).
-     */
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun addHandle(
-        manager: WindowManager,
-        gravity: Int,
-        widthFraction: Float,
-        kind: PanelKind,
-    ): Pair<android.view.View, WindowManager.LayoutParams>? {
-        val (screenWidth, _) = CutoutAnchor.screenSize(this)
-        // A short pull is enough to start: the sooner ours takes over, the
-        // less chance Samsung's own panel has.
-        val threshold = dp(8).toFloat()
-        val openFully = { PanelOverlay.show(this@IslandService, kind) }
-        val view = android.view.View(this).apply {
-            var downY = 0f
-            var started = false
-            var tracker: android.view.VelocityTracker? = null
-            fun velocity(): Float = tracker?.let {
-                it.computeCurrentVelocity(1000)
-                it.yVelocity
-            } ?: 0f
-            fun done() {
-                tracker?.recycle()
-                tracker = null
-            }
-            setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downY = event.rawY
-                        started = false
-                        tracker?.recycle()
-                        tracker = android.view.VelocityTracker.obtain().also { it.addMovement(event) }
-                        // If Samsung's panel opens from this swipe anyway, the helper
-                        // closes it and opens ours instead (see DepthCaptureService).
-                        DepthCaptureService.armCornerCatch(openFully)
-                        // Control Centre: start the frosted snapshot as the finger
-                        // lands, so the blur is ready when the panel comes down.
-                        if (kind == PanelKind.Control) FrostedBackdrop.prepare(this@IslandService)
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        tracker?.addMovement(event)
-                        val pulled = event.rawY - downY
-                        if (!started && pulled > threshold) {
-                            DepthCaptureService.disarmCornerCatch()
-                            if (keyguardLocked()) return@setOnTouchListener true
-                            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            started = PanelOverlay.begin(kind)
-                            // No accessibility helper: open the old way.
-                            if (!started) openFully()
-                        }
-                        if (started) PanelOverlay.drag(pulled - threshold)
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        tracker?.addMovement(event)
-                        if (started) {
-                            PanelOverlay.release(event.rawY - downY - threshold, velocity())
-                        } else {
-                            // A plain tap: Samsung's panel did not take it.
-                            DepthCaptureService.disarmCornerCatch()
-                        }
-                        done()
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        // The system took the touch: that is Samsung's panel
-                        // grabbing the swipe. Close it and show ours.
-                        DepthCaptureService.disarmCornerCatch()
-                        if (started) {
-                            PanelOverlay.release(Float.MAX_VALUE / 4f, 0f)
-                        } else if (!keyguardLocked()) {
-                            DepthCaptureService.dismissShade()
-                            openFully()
-                        }
-                        done()
-                    }
-                }
-                true
-            }
-        }
-        val layout = WindowManager.LayoutParams(
-            (screenWidth * widthFraction).toInt(),
-            // A little below the status bar too, so a swipe that starts just
-            // under the clock / battery icons still lands on ours.
-            statusBarHeight() + dp(HANDLE_EXTRA_DP),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            this.gravity = gravity
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
-                fitInsetsSides = 0
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        return if (runCatching { manager.addView(view, layout) }.isSuccess) view to layout else null
-    }
-
-    /** Both strips: whenever unlocked. */
-    private fun updateHandles() {
-        val unlocked = handleWanted(IslandController.lockBadge.value)
-        setTouchable(handleView, handleParams, unlocked)
-        setTouchable(leftHandleView, leftHandleParams, unlocked)
-    }
-
-    private fun handleWanted(badge: LockBadge): Boolean =
-        badge != LockBadge.Locked && badge != LockBadge.Scanning
-
-    /**
      * Sizes the island window to what the island needs. It used to wrap its
      * content, but Android caps a wrap-content window at its dialog width
      * (about 320 dp), so the open card was cut off at both sides.
@@ -542,20 +396,6 @@ class IslandService : Service() {
             layout.flags or WindowManager.LayoutParams.FLAG_SECURE
         } else {
             layout.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
-        }
-        if (flags == layout.flags) return
-        layout.flags = flags
-        runCatching { windowManager?.updateViewLayout(view, layout) }
-    }
-
-    /** On the lock screen (and the left strip outside our home) touches go through to Samsung's own panel. */
-    private fun setTouchable(view: android.view.View?, layout: WindowManager.LayoutParams?, touchable: Boolean) {
-        view ?: return
-        layout ?: return
-        val flags = if (touchable) {
-            layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        } else {
-            layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         if (flags == layout.flags) return
         layout.flags = flags
@@ -619,12 +459,6 @@ class IslandService : Service() {
     }
 
     private fun detachOverlay() {
-        handleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        handleView = null
-        handleParams = null
-        leftHandleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        leftHandleView = null
-        leftHandleParams = null
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
         bannerParams = null
@@ -703,8 +537,12 @@ class IslandService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
-        val intent = Intent(this, MainActivity::class.java)
+    private fun buildNotification(helperStopped: Boolean = false): Notification {
+        val intent = if (helperStopped) {
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(this, MainActivity::class.java)
+        }
         val pending = PendingIntent.getActivity(
             this,
             0,
@@ -713,8 +551,14 @@ class IslandService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_glass)
-            .setContentTitle("Island is on")
-            .setContentText("Live activities on your status bar")
+            .setContentTitle(if (helperStopped) "Island helper has stopped" else "Island is on")
+            .setContentText(
+                if (helperStopped) {
+                    "Tap, then turn \u201cLiquid Glass lock screen depth\u201d off and on again"
+                } else {
+                    "Live activities on your status bar"
+                },
+            )
             .setContentIntent(pending)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -797,9 +641,6 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}, onWindowWidth: (Int)
     }
 }
 
-private const val HANDLE_WIDTH = 0.50f
-private const val HANDLE_EXTRA_DP = 10
-private const val LEFT_HANDLE_WIDTH = 0.50f
 
 /** Root of the overlay window; reports taps that land outside it (FLAG_WATCH_OUTSIDE_TOUCH). */
 private class OverlayRoot(

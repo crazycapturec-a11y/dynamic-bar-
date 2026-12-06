@@ -78,10 +78,18 @@ object ControlCenterPrefs {
     private val tilesPref = StringPref("cc_tiles", "")
     private val handlePref = BooleanPref("cc_handle", true)
     private val musicPref = BooleanPref("cc_music", true)
+    private val replacePref = BooleanPref("cc_replace_shade", true)
+    private val stripsPref = BooleanPref("cc_show_strips", false)
 
     /** Pull down from the top-right corner of any screen opens Control Centre. */
     val handle: StateFlow<Boolean> = handlePref.state
     val showMusic: StateFlow<Boolean> = musicPref.state
+
+    /** Whenever Samsung's panel opens anyway (outside the strips too), close it and show ours. */
+    val replaceShade: StateFlow<Boolean> = replacePref.state
+
+    /** Test: paint the top-edge strips (red = Control Centre, blue = Notifications). */
+    val showStrips: StateFlow<Boolean> = stripsPref.state
     val tilesRaw: StateFlow<String> = tilesPref.state
 
     fun init(context: Context) {
@@ -91,12 +99,16 @@ object ControlCenterPrefs {
         tilesPref.load(store)
         handlePref.load(store)
         musicPref.load(store)
+        replacePref.load(store)
+        stripsPref.load(store)
     }
 
     fun tiles(): List<CcTile> = CcLayout.decode(tilesPref.value)
     fun setTiles(tiles: List<CcTile>) = tilesPref.set(prefs, CcLayout.encode(tiles).ifEmpty { NONE })
     fun setHandle(value: Boolean) = handlePref.set(prefs, value)
     fun setShowMusic(value: Boolean) = musicPref.set(prefs, value)
+    fun setReplaceShade(value: Boolean) = replacePref.set(prefs, value)
+    fun setShowStrips(value: Boolean) = stripsPref.set(prefs, value)
 
     /** Stored when the user removes every control, so the defaults do not come back. */
     private const val NONE = "none"
