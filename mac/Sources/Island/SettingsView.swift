@@ -37,6 +37,17 @@ struct GeneralTab: View {
                 Text("Behavior")
             }
             Section {
+                HStack {
+                    Button("Update to the Newest Version") { (NSApp.delegate as? AppDelegate)?.update() }
+                    Spacer()
+                    Button("Quit Island") { NSApp.terminate(nil) }
+                }
+                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
+                    .foregroundColor(.secondary)
+            } header: {
+                Text("Island")
+            }
+            Section {
                 Text(model.geometry.hasNotch
                      ? "Notch found: the island lives around your camera."
                      : "No notch on this screen: the island floats at the top centre.")

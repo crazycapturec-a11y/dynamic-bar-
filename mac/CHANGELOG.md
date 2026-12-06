@@ -1,5 +1,16 @@
 # Island for Mac
 
+## 1.5
+
+**Easier to quit and update.**
+- **Right-click the island** for Settings…, Update to the Newest Version and Quit Island, so you don't need the menu bar icon (it can hide behind other icons).
+- **Update to the Newest Version**, also in the menu bar icon and Settings → General: Island closes itself, downloads the newest version and opens again by itself.
+- Settings → General shows the version you're running and has a **Quit Island** button.
+
+**Install or update from Terminal** (works even when an old Island is stuck open, because it closes it first):
+
+`curl -fsSL https://raw.githubusercontent.com/crazycapturec-a11y/dynamic-bar-/main/mac/install.sh | bash`
+
 ## 1.4
 
 **Brightness and volume in the island, instead of the calendar.** Open the island and the right side now has:

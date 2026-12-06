@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let update = NSMenuItem(title: "Update to the Newest Version", action: #selector(update), keyEquivalent: "")
+        update.target = self
+        menu.addItem(update)
         let clear = NSMenuItem(title: "Clear Shelf", action: #selector(clearShelf), keyEquivalent: "")
         clear.target = self
         menu.addItem(clear)
@@ -50,6 +53,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /**
+     * Runs mac/install.sh, which closes Island, downloads the newest Mac
+     * release into Applications and opens it. The script outlives this app.
+     */
+    @objc func update() {
+        let alert = NSAlert()
+        alert.messageText = "Update Island?"
+        alert.informativeText = "Island will close, download the newest version into Applications and open again in about half a minute."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/bash")
+        task.arguments = ["-c", "curl -fsSL https://raw.githubusercontent.com/crazycapturec-a11y/dynamic-bar-/main/mac/install.sh | bash > /tmp/island-update.log 2>&1"]
+        do {
+            try task.run()
+        } catch {
+            let failed = NSAlert()
+            failed.messageText = "Couldn't start the update"
+            failed.informativeText = error.localizedDescription
+            failed.runModal()
+        }
     }
 
     @objc func clearShelf() {
