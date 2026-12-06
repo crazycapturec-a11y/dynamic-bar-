@@ -20,7 +20,16 @@ enum class WidgetKind(val title: String, val blurb: String, val sizes: List<Widg
     UpNext("Up Next", "The next event on your calendar.", listOf(WidgetSize.Small, WidgetSize.Medium)),
 }
 
-data class HomeWidget(val id: String, val kind: WidgetKind, val size: WidgetSize)
+data class HomeWidget(
+    val id: String,
+    val kind: WidgetKind,
+    val size: WidgetSize,
+    /** Further widgets of the same size stacked under this one (iOS Smart Stack). */
+    val stack: List<WidgetKind> = emptyList(),
+) {
+    /** The front widget first, then everything stacked behind it. */
+    val kinds: List<WidgetKind> get() = (listOf(kind) + stack).distinct()
+}
 
 /** Where an item landed: page, top-left cell and its span. */
 data class GridSpot(val page: Int, val row: Int, val col: Int, val cols: Int, val rows: Int) {
@@ -177,7 +186,11 @@ internal object HomeGrid {
     fun encodeWidgets(widgets: List<HomeWidget>): String {
         val array = JSONArray()
         widgets.forEach {
-            array.put(JSONObject().put("id", it.id).put("kind", it.kind.name).put("size", it.size.name))
+            val o = JSONObject().put("id", it.id).put("kind", it.kind.name).put("size", it.size.name)
+            if (it.stack.isNotEmpty()) {
+                o.put("stack", JSONArray().also { stack -> it.stack.forEach { kind -> stack.put(kind.name) } })
+            }
+            array.put(o)
         }
         return array.toString()
     }
@@ -191,7 +204,17 @@ internal object HomeGrid {
             val kind = runCatching { WidgetKind.valueOf(o.getString("kind")) }.getOrNull() ?: return@mapNotNull null
             val size = runCatching { WidgetSize.valueOf(o.getString("size")) }.getOrNull()
                 ?.takeIf { it in kind.sizes } ?: kind.sizes.first()
-            HomeWidget(o.getString("id"), kind, size)
+            val stack = runCatching {
+                val raw = o.optJSONArray("stack") ?: return@runCatching emptyList<WidgetKind>()
+                (0 until raw.length()).mapNotNull { i ->
+                    runCatching { WidgetKind.valueOf(raw.getString(i)) }.getOrNull()
+                }
+            }.getOrDefault(emptyList())
+            HomeWidget(o.getString("id"), kind, size, stack).let { widget ->
+                // A size only stays if every member of the stack supports it.
+                if (widget.kinds.all { size in it.sizes }) widget
+                else widget.copy(kind = widget.kinds.first(), size = widget.kinds.first().sizes.first(), stack = widget.kinds.drop(1))
+            }
         }.distinctBy { it.id }
     }.getOrDefault(emptyList())
 

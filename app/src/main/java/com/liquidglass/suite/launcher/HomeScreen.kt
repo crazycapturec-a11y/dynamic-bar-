@@ -72,6 +72,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +99,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
@@ -517,7 +520,41 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         onRemoveFolder = { LayoutStore.deleteFolder(it.id) },
                         onRemoveApp = { removing = it },
                         onDrop = { token, row, col ->
-                            LayoutStore.setOrder(HomeGrid.dropTarget(tokens, spots, token, page, row, col))
+                            // iOS: drop an app on a folder to file it, a widget on
+                            // a same-size widget to make a Smart Stack.
+                            val targetIndex = spots.indices.firstOrNull {
+                                spots[it].page == page && spots[it].contains(row, col) && tokens[it] != token
+                            }
+                            val target = targetIndex?.let { items[it] }
+                            val dragged = items.firstOrNull { HomeGrid.token(it) == token }
+                            when {
+                                target is HomeItem.FolderItem && token.startsWith("app:") ->
+                                    LayoutStore.addToFolder(token.removePrefix("app:"), target.folder.id)
+                                target is HomeItem.WidgetItem && dragged is HomeItem.WidgetItem &&
+                                    dragged.widget.size == target.widget.size ->
+                                    LayoutStore.stackWidgets(target.widget.id, dragged.widget.id)
+                                else -> LayoutStore.setOrder(
+                                    HomeGrid.dropTarget(tokens, spots, token, page, row, col)
+                                )
+                            }
+                        },
+                        onDropBefore = { token ->
+                            val lastBefore = spots.indices.lastOrNull { spots[it].page == page - 1 }
+                            val order = if (lastBefore != null) {
+                                HomeGrid.moveAfter(tokens, token, tokens[lastBefore])
+                            } else {
+                                HomeGrid.move(tokens, token, tokens.firstOrNull())
+                            }
+                            LayoutStore.setOrder(order)
+                        },
+                        onDropAfter = { token ->
+                            val firstNext = spots.indices.firstOrNull { spots[it].page == page + 1 }
+                            val order = if (firstNext != null) {
+                                HomeGrid.move(tokens, token, tokens[firstNext])
+                            } else {
+                                (tokens - token) + token
+                            }
+                            LayoutStore.setOrder(order)
                         },
                     )
                 } else {
@@ -633,7 +670,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     menuApp = null
                 },
                 onNewFolder = {
-                    LayoutStore.createFolder("Utilities", menu.key)
+                    LayoutStore.createFolder("New Folder", menu.key)
                     menuApp = null
                 },
                 onAddToFolder = { folder ->
@@ -752,6 +789,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     progress = folderOpen,
                     onDismiss = { openFolder = null },
                     onLaunch = { AppRepository.launch(context, it) },
+                    onRename = { name -> LayoutStore.renameFolder(folder.id, name) },
                 )
             }
         }
@@ -788,6 +826,8 @@ private fun GridPage(
     onRemoveFolder: (Folder) -> Unit,
     onRemoveApp: (AppEntry) -> Unit,
     onDrop: (token: String, row: Int, col: Int) -> Unit,
+    onDropBefore: (token: String) -> Unit,
+    onDropAfter: (token: String) -> Unit,
 ) {
     val density = LocalDensity.current
     val onPage = remember(spots, page) { spots.indices.filter { spots[it].page == page } }
@@ -841,6 +881,8 @@ private fun GridPage(
                         }
                     },
                     onDrop = { row, col -> onDrop(token, row, col) },
+                    onDropBefore = { onDropBefore(token) },
+                    onDropAfter = { onDropAfter(token) },
                 ) {
                     when (val item = items[index]) {
                         is HomeItem.AppItem -> AppCell(item.app, style, onLaunch, onAppMenu, editing, large)
@@ -857,6 +899,7 @@ private fun GridPage(
                                 widget = item.widget,
                                 data = widgetData,
                                 clear = style == IconStyle.Clear,
+                                editing = editing,
                                 onClick = { onWidget(item.widget) },
                                 onLongPress = { if (!editing) onEdit(true) },
                             )
@@ -881,6 +924,8 @@ private fun GridItem(
     isWidget: Boolean = false,
     onRemove: () -> Unit,
     onDrop: (row: Int, col: Int) -> Unit,
+    onDropBefore: () -> Unit,
+    onDropAfter: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -920,18 +965,39 @@ private fun GridItem(
                         val s = currentSpot
                         val x = base.value.x + drag.x
                         val y = base.value.y + drag.y
-                        val col = ((x + cellWpx / 2f) / cellWpx).toInt().coerceIn(0, HomeGrid.COLS - s.cols)
-                        val row = ((y + cellHpx / 2f) / cellHpx).toInt().coerceIn(0, HomeGrid.ROWS - s.rows)
                         val landed = base.value + drag
                         drag = Offset.Zero
                         dragging = false
-                        currentDrop(row, col)
-                        scope.launch {
-                            base.snapTo(landed)
-                            // Let the new order land, then settle into the item's (new) cell.
-                            delay(48L)
-                            val now = currentSpot
-                            base.animateTo(Offset(now.col * cellWpx, now.row * cellHpx), spring(dampingRatio = 0.8f, stiffness = 500f))
+                        val pageWidth = cellWpx * HomeGrid.COLS
+                        // Dragging past the page edge moves the item to the page
+                        // before or after it, as iOS does when you hold at the edge.
+                        if (x + cellWpx * 0.2f < 0f) {
+                            onDropBefore()
+                            scope.launch {
+                                base.snapTo(landed)
+                                delay(48L)
+                                val now = currentSpot
+                                base.animateTo(Offset(now.col * cellWpx, now.row * cellHpx), spring(dampingRatio = 0.8f, stiffness = 500f))
+                            }
+                        } else if (x > pageWidth + cellWpx * 0.2f) {
+                            onDropAfter()
+                            scope.launch {
+                                base.snapTo(landed)
+                                delay(48L)
+                                val now = currentSpot
+                                base.animateTo(Offset(now.col * cellWpx, now.row * cellHpx), spring(dampingRatio = 0.8f, stiffness = 500f))
+                            }
+                        } else {
+                            val col = ((x + cellWpx / 2f) / cellWpx).toInt().coerceIn(0, HomeGrid.COLS - s.cols)
+                            val row = ((y + cellHpx / 2f) / cellHpx).toInt().coerceIn(0, HomeGrid.ROWS - s.rows)
+                            currentDrop(row, col)
+                            scope.launch {
+                                base.snapTo(landed)
+                                // Let the new order land, then settle into the item's (new) cell.
+                                delay(48L)
+                                val now = currentSpot
+                                base.animateTo(Offset(now.col * cellWpx, now.row * cellHpx), spring(dampingRatio = 0.8f, stiffness = 500f))
+                            }
                         }
                     },
                     onDragCancel = {
@@ -988,28 +1054,77 @@ private fun WidgetCell(
     widget: HomeWidget,
     data: HomeWidgetData,
     clear: Boolean,
+    editing: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    Column(
+    val kinds = widget.kinds
+    var member by remember(widget.id, kinds) { mutableStateOf(0) }
+    val shown = if (kinds.size > 1) {
+        widget.copy(kind = kinds[member % kinds.size], stack = emptyList())
+    } else {
+        widget
+    }
+    Box(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 10.dp)
             .padding(top = 6.dp, bottom = 2.dp)
             .pointerInput(widget.id) {
                 detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+            }
+            .pointerInput(widget.id, kinds.size, editing, member) {
+                // Swipe a Smart Stack up or down to bring the next widget forward.
+                if (editing || kinds.size <= 1) return@pointerInput
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onVerticalDrag = { change, delta ->
+                        change.consume()
+                        pulled += delta
+                    },
+                    onDragEnd = {
+                        if (pulled < -26f) member = (member + 1) % kinds.size
+                        else if (pulled > 26f) member = (member - 1 + kinds.size) % kinds.size
+                    },
+                )
             },
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        HomeWidgetView(widget, data, clear, Modifier.weight(1f))
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = widgetLabel(widget.kind),
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Normal,
-            maxLines = 1,
-        )
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HomeWidgetView(shown, data, clear, Modifier.weight(1f))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = widgetLabel(shown.kind),
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+        if (kinds.size > 1) {
+            // The stack indicator iOS shows down the right edge.
+            Column(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                repeat(kinds.size) { index ->
+                    Box(
+                        Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index == member % kinds.size) Color.White.copy(alpha = 0.9f)
+                                else Color.White.copy(alpha = 0.32f)
+                            ),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1484,15 +1599,27 @@ private fun FolderDialog(
     style: IconStyle,
     onDismiss: () -> Unit,
     onLaunch: (AppEntry) -> Unit,
+    onRename: (String) -> Unit,
     progress: Float = 1f,
 ) {
-    BackHandler(onBack = onDismiss)
+    // iOS: tap the folder's name to rename it in place.
+    var renaming by remember(folder.id) { mutableStateOf(false) }
+    var draft by remember(folder.id) { mutableStateOf(folder.name) }
+    val titleFocus = remember { FocusRequester() }
+    LaunchedEffect(renaming) {
+        if (renaming) runCatching { titleFocus.requestFocus() }
+    }
+    fun close() {
+        if (renaming) onRename(draft)
+        onDismiss()
+    }
+    BackHandler(onBack = ::close)
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
             .background(Color.Black.copy(alpha = 0.18f))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+            .pointerInput(Unit) { detectTapGestures(onTap = { close() }) }
             .padding(horizontal = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1510,49 +1637,110 @@ private fun FolderDialog(
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(folder.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            if (renaming) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    ),
+                    cursorBrush = SolidColor(Color(0xFF0A84FF)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        onRename(draft)
+                        renaming = false
+                    }),
+                    modifier = Modifier
+                        .width(220.dp)
+                        .focusRequester(titleFocus),
+                )
+            } else {
+                Text(
+                    folder.name,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable {
+                            draft = folder.name
+                            renaming = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             Spacer(Modifier.height(18.dp))
-            // An opened iOS folder lays its apps out four across, like a page.
-            Column(
-                Modifier
+            // An opened iOS folder lays its apps out four across and pages
+            // horizontally, with dots under the last row.
+            val perPage = 12
+            val pages = ((members.size + perPage - 1) / perPage).coerceAtLeast(1)
+            val pageState = rememberPagerState(pageCount = { pages })
+            HorizontalPager(
+                state = pageState,
+                modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 430.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                val rows = (members.size + 3) / 4
-                for (row in 0 until rows) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        for (col in 0 until 4) {
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                members.getOrNull(row * 4 + col)?.let { app ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .padding(vertical = 7.dp)
-                                            .pointerInput(app.key) {
-                                                detectTapGestures(onTap = { onLaunch(app) })
-                                            },
-                                    ) {
-                                        AppIcon(app, 58.dp, style)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = app.label,
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
-                                            style = LabelStyle,
-                                            modifier = Modifier.width(72.dp),
-                                        )
+                    .height(300.dp),
+            ) { pageIndex ->
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    for (row in 0 until 3) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            for (col in 0 until 4) {
+                                val index = pageIndex * perPage + row * 4 + col
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    members.getOrNull(index)?.let { app ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .pointerInput(app.key) {
+                                                    detectTapGestures(onTap = { onLaunch(app) })
+                                                },
+                                        ) {
+                                            AppIcon(app, 58.dp, style)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = app.label,
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                                style = LabelStyle,
+                                                modifier = Modifier.width(72.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+            if (pages > 1) {
+                Row(
+                    Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    repeat(pages) { index ->
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index == pageState.currentPage) Color.White.copy(alpha = 0.9f)
+                                    else Color.White.copy(alpha = 0.3f)
+                                ),
+                        )
                     }
                 }
             }

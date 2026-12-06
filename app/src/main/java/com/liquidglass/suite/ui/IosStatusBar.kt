@@ -11,10 +11,13 @@ import android.os.Build
 import android.telephony.TelephonyManager
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -236,7 +239,9 @@ private fun CellGlyph(level: Int, tint: Color) {
 
 @Composable
 private fun BatteryGlyph(percent: Int, charging: Boolean, tint: Color) {
-    Canvas(Modifier.size(26.dp, 13.dp)) {
+    // iOS 16+: the charge percentage is drawn inside the battery itself.
+    Box(Modifier.size(26.dp, 13.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
         val bodyWidth = size.width * 0.88f
         val radius = size.height * 0.30f
         val stroke = Stroke(width = size.height * 0.10f)
@@ -278,6 +283,20 @@ private fun BatteryGlyph(percent: Int, charging: Boolean, tint: Color) {
                 end = Offset(cx + size.width * 0.01f, size.height * 0.52f),
                 strokeWidth = size.height * 0.14f,
                 cap = StrokeCap.Round,
+            )
+        }
+        }
+        // The bolt takes the number's place while charging, as on iOS.
+        if (!charging) {
+            Text(
+                text = "${percent.coerceIn(0, 100)}",
+                color = if (percent > 20) Color(0xFF0A0A0A) else Color.White,
+                fontSize = if (percent >= 100) 7.sp else 8.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.6).sp,
+                style = TextStyle(fontFamily = AppFont),
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-1).dp),
             )
         }
     }

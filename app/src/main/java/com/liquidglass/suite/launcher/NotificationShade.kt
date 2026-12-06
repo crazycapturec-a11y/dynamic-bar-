@@ -198,14 +198,18 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                 }
             } else {
                 // Same cards as the lock screen: the Cards colours, Hide text,
-                // grouping and Filter & Summary all apply here too.
+                // grouping and Filter & Summary all apply here too. iOS splits
+                // yesterday's notifications under an "Older Notifications" heading.
+                val dayAgo = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+                val recent = shown.filter { it.postedAt >= dayAgo }
+                val older = shown.filter { it.postedAt < dayAgo }
                 Column(
                     Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                 ) {
                     NoticeStacks(
-                        notices = shown,
+                        notices = recent,
                         style = cardStyle,
                         group = ios && groupByApp,
                         messengersFirst = ios && messengersFirst,
@@ -215,6 +219,27 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                             AppRepository.launchPackage(context, notice.packageName)
                         }
                         onDismiss()
+                    }
+                    if (older.isNotEmpty()) {
+                        Text(
+                            "Older Notifications",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 6.dp),
+                        )
+                        NoticeStacks(
+                            notices = older,
+                            style = cardStyle,
+                            group = ios && groupByApp,
+                            messengersFirst = ios && messengersFirst,
+                            limit = Int.MAX_VALUE,
+                        ) { notice ->
+                            runCatching { notice.contentIntent?.send() }.onFailure {
+                                AppRepository.launchPackage(context, notice.packageName)
+                            }
+                            onDismiss()
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }

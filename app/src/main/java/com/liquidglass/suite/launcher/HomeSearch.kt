@@ -248,8 +248,13 @@ internal fun SpotlightSearch(
                     }
                 } else {
                     if (results.isNotEmpty()) {
-                        SectionLabel("Apps")
-                        AppRows(results.take(8), style, ::launch) { keyboard?.hide(); onLongPress(it) }
+                        // iOS Spotlight leads with one "Top Hit", then the rest.
+                        SectionLabel("Top Hit")
+                        AppRows(results.take(1), style, ::launch) { keyboard?.hide(); onLongPress(it) }
+                        if (results.size > 1) {
+                            SectionLabel("Applications")
+                            AppRows(results.drop(1).take(7), style, ::launch) { keyboard?.hide(); onLongPress(it) }
+                        }
                         Divider()
                     }
                     aiApps.forEach { (pkg, name) ->

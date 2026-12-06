@@ -30,6 +30,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +77,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -123,14 +125,15 @@ private val Ink = Color(0xFF1C1C1E)
 private val SliderIcon = Color(0xFF8E8E93)
 
 /**
- * iOS 26 Control Centre: swipe down from the right of the home screen.
+ * iOS 18/26 Control Centre: swipe down from the right of the home screen.
  *
- * Top: + (settings) and power. A status row (signal, carrier, Wi-Fi, VPN,
- * rotation lock, battery), a wide now-playing card, then two columns of
- * glass pills (Bluetooth, Wi-Fi, VPN, Timer, Torch, Calculator) and a bottom
- * row with the tall brightness slider, Focus, rotation lock, aeroplane mode
- * and the tall volume slider. \u201cOn\u201d pills turn white like iOS. Switches
- * Android reserves for itself open the system panel that owns them.
+ * Paged like iOS: Favourites (the 2 × 2 connectivity block, the compact
+ * now-playing tile, the user's round controls and the tall brightness and
+ * volume sliders), Now Playing (the full player) and Connectivity (large
+ * labelled switches). The page icons sit down the right edge and a swipe
+ * up or down on empty space turns the page. \u201cOn\u201d controls turn white
+ * with a coloured glyph, as on iOS. Switches Android keeps for itself open
+ * the system panel that owns them.
  */
 @Composable
 fun ControlCenter(onDismiss: () -> Unit) {
@@ -204,6 +207,8 @@ fun ControlCenter(onDismiss: () -> Unit) {
     val tiles = remember(tilesRaw) { ControlCenterPrefs.tiles() }
     val showMusic by ControlCenterPrefs.showMusic.collectAsState()
     var editing by remember { mutableStateOf(false) }
+    // iOS 18 pages Control Centre: Favourites, Now Playing, Connectivity.
+    var page by remember { mutableIntStateOf(0) }
     BackHandler(enabled = editing && !playerOpen) { editing = false }
     // The big player covers the panel completely: fade and sink the controls
     // behind it so nothing shows through the glass.
@@ -247,11 +252,15 @@ fun ControlCenter(onDismiss: () -> Unit) {
             .background(Color.Black.copy(alpha = if (blurs) 0.34f else 0.74f))
             .nestedScroll(closeOnOverscroll)
             .pointerInput(Unit) {
+                // Swiping up or down on empty space turns the pages, as iOS does.
                 var pulled = 0f
                 detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
-                    onVerticalDrag = { _, delta -> pulled -= delta },
-                    onDragEnd = { if (pulled > 120f) onDismiss() },
+                    onVerticalDrag = { _, delta -> pulled += delta },
+                    onDragEnd = {
+                        if (pulled < -60f) page = (page + 1).coerceAtMost(2)
+                        else if (pulled > 60f) page = (page - 1).coerceAtLeast(0)
+                    },
                 )
             }
             .clickable(
@@ -268,12 +277,13 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 .padding(horizontal = 22.dp),
         ) {
             val gap = 14.dp
-            val byWidth = (maxWidth - gap * 3) / 4
-            // Rows of units: media (2), pills (2), round controls, sliders (2), plus the top rows.
+            // Room on the right for the iOS page icons.
+            val byWidth = (maxWidth - gap * 3 - 30.dp) / 4
+            // Top bar, the 2 × 2 media/connectivity row, the control row and the sliders.
             val tileRows = (tiles.size + 3) / 4
-            val rows = (if (showMusic) 2 else 0) + 2 + tileRows.coerceAtLeast(1) + 2
+            val rows = 2 + tileRows.coerceAtLeast(1) + 2
             val byHeight = (maxHeight - 120.dp - gap * rows) / rows
-            val unit = minOf(byWidth, byHeight).coerceIn(52.dp, 84.dp)
+            val unit = minOf(byWidth, byHeight).coerceIn(50.dp, 78.dp)
             val pill = unit * 2 + gap
             val tall = unit * 2 + gap
 
@@ -307,7 +317,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         size = 34.dp,
                         background = if (editing) Color.White else null,
                         tint = if (editing) Ink else Color.White,
-                    ) { editing = !editing }
+                    ) {
+                        editing = !editing
+                        if (editing) page = 0
+                    }
                     Spacer(Modifier.weight(1f))
                     if (editing) {
                         Text(
@@ -325,64 +338,35 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     }
                 }
 
-                StatusRow(net, state)
-                Spacer(Modifier.height(14.dp))
-
-                if (showMusic) {
-                    MediaCard(
-                        music = music,
-                        modifier = Modifier.fillMaxWidth().height(tall),
-                        onExpand = { if (!editing) playerOpen = true },
-                    ) { QuickSettings.openCast(context) }
-                    Spacer(Modifier.height(gap))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CcPill(
-                        icon = R.drawable.ic_cc_bluetooth,
-                        title = "Bluetooth",
-                        subtitle = if (state.bluetooth) net.btName ?: "On" else "Off",
-                        on = state.bluetooth,
-                        width = pill,
-                        height = unit,
-                    ) { toggleBluetooth() }
-                    CcPill(
-                        icon = R.drawable.ic_cc_wifi,
-                        title = "Wi-Fi",
-                        subtitle = when {
-                            state.wifi -> net.wifiName ?: "Connected"
-                            else -> "Off"
-                        },
-                        on = state.wifi,
-                        width = pill,
-                        height = unit,
-                    ) { QuickSettings.openWifiPanel(context) }
-                }
-                Spacer(Modifier.height(gap))
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    CcPill(
-                        icon = R.drawable.ic_cc_cellular,
-                        title = "Mobile Data",
-                        subtitle = when {
-                            state.airplane -> "Aeroplane Mode"
-                            state.mobileData -> net.carrier.ifBlank { "On" }
-                            else -> "Off"
-                        },
-                        on = state.mobileData && !state.airplane,
-                        width = pill,
-                        height = unit,
-                        onColor = IosGreen,
-                    ) { QuickSettings.openInternet(context) }
-                    CcPill(
-                        icon = R.drawable.ic_cc_vpn,
-                        title = if (net.vpn) "Turn off" else "VPN",
-                        subtitle = if (net.vpn) "VPN is on" else "Not Connected",
-                        on = net.vpn,
-                        width = pill,
-                        height = unit,
-                    ) { openVpnSettings(context) }
-                }
-                Spacer(Modifier.height(gap))
-                // iOS: the small round controls, chosen by the user.
+                Crossfade(targetState = page, animationSpec = tween(200), label = "ccPage") { current ->
+                    Column(Modifier.fillMaxWidth()) {
+                        if (current == 0) {
+                            // iOS Favourites: the connectivity block top-left, now
+                            // playing top-right.
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(gap),
+                            ) {
+                                ConnectivityModule(
+                                    state = state,
+                                    size = tall,
+                                    gap = gap,
+                                    onAirplane = { QuickSettings.openAirplane(context) },
+                                    onCellular = { QuickSettings.openInternet(context) },
+                                    onWifi = { QuickSettings.openWifiPanel(context) },
+                                    onBluetooth = { toggleBluetooth() },
+                                )
+                                if (showMusic) {
+                                    MediaTile(
+                                        music = music,
+                                        modifier = Modifier.weight(1f).height(tall),
+                                        onExpand = { if (!editing) playerOpen = true },
+                                        onOutput = { QuickSettings.openCast(context) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(gap))
+                // iOS Favourites: the small round controls, chosen by the user.
                 TileGrid(
                     tiles = tiles,
                     editing = editing,
@@ -483,8 +467,41 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             .padding(vertical = 6.dp),
                     )
                 }
-                // Room above the close bar.
-                Spacer(Modifier.height(CloseBarHeight + 8.dp))
+                        } else if (current == 1) {
+                            // iOS Now Playing page: the player owns the panel.
+                            MediaCard(
+                                music = music,
+                                modifier = Modifier.fillMaxWidth().height(tall * 2 + gap),
+                                onExpand = { if (!editing) playerOpen = true },
+                                onOutput = { QuickSettings.openCast(context) },
+                            )
+                        } else {
+                            // iOS Connectivity page: large labelled controls.
+                            ConnectivityPage(
+                                state = state,
+                                net = net,
+                                unit = unit,
+                                gap = gap,
+                                onAirplane = { QuickSettings.openAirplane(context) },
+                                onCellular = { QuickSettings.openInternet(context) },
+                                onWifi = { QuickSettings.openWifiPanel(context) },
+                                onBluetooth = { toggleBluetooth() },
+                                onVpn = { openVpnSettings(context) },
+                            )
+                        }
+                        // Room above the close bar.
+                        Spacer(Modifier.height(CloseBarHeight + 8.dp))
+                    }
+                }
+            }
+            // Page icons down the right edge, like iOS 18.
+            Column(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ControlCenterPages(page = page, onPage = { page = it })
             }
         }
 
@@ -809,6 +826,242 @@ private fun MediaCard(
                     .height(4.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.18f))
+            )
+        }
+    }
+}
+
+/**
+ * The iOS 2 × 2 connectivity block: aeroplane, mobile data, Wi-Fi and
+ * Bluetooth as four round switches inside one glass square.
+ */
+@Composable
+private fun ConnectivityModule(
+    state: QuickSettings.State,
+    size: Dp,
+    gap: Dp,
+    onAirplane: () -> Unit,
+    onCellular: () -> Unit,
+    onWifi: () -> Unit,
+    onBluetooth: () -> Unit,
+) {
+    val button = (size - gap * 2.5f) / 2
+    Column(
+        Modifier
+            .size(size)
+            .liquidGlass(RoundedCornerShape(size * 0.26f), fill = 0.05f, border = 0.35f, elevation = 8.dp)
+            .padding(gap),
+        verticalArrangement = Arrangement.spacedBy(gap / 2),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+            CircleButton(
+                icon = R.drawable.ic_cc_airplane,
+                label = "Aeroplane mode",
+                size = button,
+                background = if (state.airplane) IosOrange else null,
+                onClick = onAirplane,
+            )
+            CircleButton(
+                icon = R.drawable.ic_cc_cellular,
+                label = "Mobile data",
+                size = button,
+                background = if (state.mobileData && !state.airplane) IosGreen else null,
+                onClick = onCellular,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+            CircleButton(
+                icon = R.drawable.ic_cc_wifi,
+                label = "Wi-Fi",
+                size = button,
+                background = if (state.wifi) IosBlue else null,
+                onClick = onWifi,
+            )
+            CircleButton(
+                icon = R.drawable.ic_cc_bluetooth,
+                label = "Bluetooth",
+                size = button,
+                background = if (state.bluetooth) IosBlue else null,
+                onClick = onBluetooth,
+            )
+        }
+    }
+}
+
+/** The compact now-playing tile that shares the top row with connectivity. */
+@Composable
+private fun MediaTile(
+    music: IslandContent.Music?,
+    modifier: Modifier,
+    onExpand: () -> Unit,
+    onOutput: () -> Unit,
+) {
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier
+            .liquidGlass(shape, fill = 0.07f, border = 0.42f, elevation = 8.dp)
+            .clip(shape)
+            .clickable(onClickLabel = "Open player", onClick = onExpand)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Artwork(music?.artwork, 32.dp, 8.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    music?.title ?: "Not Playing",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    music?.artist?.takeIf { it.isNotBlank() } ?: "Music",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val enabled = music != null
+            val tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.35f)
+            PlainIcon(R.drawable.ic_cc_previous, "Previous", tint, 20.dp, enabled) { MediaActions.previous() }
+            PlainIcon(
+                if (music?.playing == true) R.drawable.ic_cc_pause else R.drawable.ic_cc_play,
+                if (music?.playing == true) "Pause" else "Play",
+                tint,
+                26.dp,
+                enabled,
+            ) { MediaActions.toggle() }
+            PlainIcon(R.drawable.ic_cc_next, "Next", tint, 20.dp, enabled) { MediaActions.next() }
+        }
+        Spacer(Modifier.height(6.dp))
+        val fraction = if (music != null && music.durationMs > 0) {
+            (rememberLivePosition(music).toFloat() / music.durationMs).coerceIn(0f, 1f)
+        } else 0f
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.18f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .background(Color.White.copy(alpha = 0.85f)),
+            )
+        }
+    }
+}
+
+/** iOS 18's Connectivity page: four large labelled switches and VPN. */
+@Composable
+private fun ConnectivityPage(
+    state: QuickSettings.State,
+    net: NetInfo,
+    unit: Dp,
+    gap: Dp,
+    onAirplane: () -> Unit,
+    onCellular: () -> Unit,
+    onWifi: () -> Unit,
+    onBluetooth: () -> Unit,
+    onVpn: () -> Unit,
+) {
+    val pill = unit * 2 + gap
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            CcPill(
+                icon = R.drawable.ic_cc_airplane,
+                title = "Aeroplane",
+                subtitle = if (state.airplane) "On" else "Off",
+                on = state.airplane,
+                width = pill,
+                height = unit,
+                onColor = IosOrange,
+                onClick = onAirplane,
+            )
+            CcPill(
+                icon = R.drawable.ic_cc_cellular,
+                title = "Mobile Data",
+                subtitle = when {
+                    state.airplane -> "Aeroplane Mode"
+                    state.mobileData -> net.carrier.ifBlank { "On" }
+                    else -> "Off"
+                },
+                on = state.mobileData && !state.airplane,
+                width = pill,
+                height = unit,
+                onColor = IosGreen,
+                onClick = onCellular,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            CcPill(
+                icon = R.drawable.ic_cc_wifi,
+                title = "Wi-Fi",
+                subtitle = if (state.wifi) net.wifiName ?: "Connected" else "Off",
+                on = state.wifi,
+                width = pill,
+                height = unit,
+                onClick = onWifi,
+            )
+            CcPill(
+                icon = R.drawable.ic_cc_bluetooth,
+                title = "Bluetooth",
+                subtitle = if (state.bluetooth) net.btName ?: "On" else "Off",
+                on = state.bluetooth,
+                width = pill,
+                height = unit,
+                onClick = onBluetooth,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            CcPill(
+                icon = R.drawable.ic_cc_vpn,
+                title = "VPN",
+                subtitle = if (net.vpn) "Connected" else "Not Connected",
+                on = net.vpn,
+                width = pill,
+                height = unit,
+                onClick = onVpn,
+            )
+        }
+    }
+}
+
+/** The iOS page icons down the right edge: Favourites, Now Playing, Connectivity. */
+@Composable
+private fun ControlCenterPages(page: Int, onPage: (Int) -> Unit) {
+    val icons = listOf(R.drawable.ic_cc_heart, R.drawable.ic_cc_note, R.drawable.ic_cc_wifi)
+    val labels = listOf("Favourites", "Now Playing", "Connectivity")
+    icons.forEachIndexed { index, icon ->
+        val selected = index == page
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(if (selected) Color.White else Color.White.copy(alpha = 0.16f))
+                .clickable(role = Role.Button, onClickLabel = labels[index]) { onPage(index) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = labels[index],
+                tint = if (selected) Ink else Color.White,
+                modifier = Modifier.size(15.dp),
             )
         }
     }

@@ -247,6 +247,12 @@ internal object LayoutOps {
             }
         }
 
+    /** Renames a folder; a blank name keeps the old one. */
+    fun renameFolder(folders: List<Folder>, folderId: String, name: String): List<Folder> =
+        folders.map {
+            if (it.id == folderId) it.copy(name = name.trim().ifEmpty { it.name }) else it
+        }
+
     fun deleteFolder(folders: List<Folder>, folderId: String): List<Folder> =
         folders.filterNot { it.id == folderId }
 }
@@ -433,7 +439,30 @@ object LayoutStore {
     }
 
     fun resizeWidget(id: String, size: WidgetSize) {
-        _widgets.value = _widgets.value.map { if (it.id == id && size in it.kind.sizes) it.copy(size = size) else it }
+        _widgets.value = _widgets.value.map {
+            // A stack can only take a size every widget in it supports.
+            if (it.id == id && it.kinds.all { kind -> size in kind.sizes }) it.copy(size = size) else it
+        }
+        save()
+    }
+
+    /**
+     * Drops one widget onto another of the same size, making an iOS Smart
+     * Stack: the target stays in front, the dropped widget joins behind it.
+     */
+    fun stackWidgets(targetId: String, sourceId: String) {
+        if (targetId == sourceId) return
+        val target = _widgets.value.firstOrNull { it.id == targetId } ?: return
+        val source = _widgets.value.firstOrNull { it.id == sourceId } ?: return
+        if (target.size != source.size) return
+        val merged = (target.kinds + source.kinds).distinct().filter { target.size in it.sizes }
+        if (merged.size < 2) return
+        _widgets.value = _widgets.value
+            .map {
+                if (it.id == targetId) it.copy(kind = merged.first(), stack = merged.drop(1)) else it
+            }
+            .filterNot { it.id == sourceId }
+        _order.value = _order.value - HomeGrid.widgetToken(sourceId)
         save()
     }
 
@@ -459,6 +488,11 @@ object LayoutStore {
 
     fun removeFromFolder(key: String, folderId: String) {
         _folders.value = LayoutOps.removeFromFolder(_folders.value, key, folderId)
+        save()
+    }
+
+    fun renameFolder(folderId: String, name: String) {
+        _folders.value = LayoutOps.renameFolder(_folders.value, folderId, name)
         save()
     }
 
