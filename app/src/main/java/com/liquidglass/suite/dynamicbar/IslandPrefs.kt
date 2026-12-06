@@ -62,7 +62,7 @@ object IslandPrefs {
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
     private val islandLookPref = IntPref("island_look", IslandLook.GLASS)
-    private val glassTintPref = IntPref("island_glass_tint", 55)
+    private val glassTintPref = IntPref("island_glass_tint", 60)
     private val pullActionPref = IntPref("island_pull", PullAction.SEARCH)
     private val slideFromLeftPref = BooleanPref("slide_from_left", true)
 
@@ -204,7 +204,7 @@ object IslandLook {
      * clear glass still keeps enough to read white text over any app.
      * Pure, for tests.
      */
-    fun glassAlpha(tint: Int): Float = 0.38f + 0.5f * (tint.coerceIn(0, 100) / 100f)
+    fun glassAlpha(tint: Int): Float = 0.62f + 0.33f * (tint.coerceIn(0, 100) / 100f)
 }
 
 /** Pull down on the island. */
