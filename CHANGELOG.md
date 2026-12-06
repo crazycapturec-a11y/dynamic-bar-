@@ -3,6 +3,29 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.22
+
+Installs over 1.21. Calls in the island: answer works, the caller's name shows, and long press does something.
+
+**Answering calls**
+
+- Answer in the island now presses the phone app's own Answer button (from its call notification), which works on Samsung without any extra permission. If that isn't there, it uses Android's answer call, and failing both it opens the incoming-call screen, never the dial pad as before.
+- Decline and hang up work the same way.
+
+**Caller name and photo**
+
+- Android only tells apps that the phone is ringing, not who is calling, so the island used to say "Incoming call". It now reads the caller's name (or number) and contact photo from the phone app's call notification.
+- Calls from WhatsApp, Telegram, Meet and other calling apps show in the island the same way, with their own Answer / Decline.
+- Tapping a call opens the call screen (or the calling app).
+
+**Tap and long press, like iOS**
+
+- **Long press** the island to open it into its card: music controls, Answer / Decline, timer, ride details. Long press again to close it.
+- **Tap** music, a call, a notification or a Live Activity to open its app, as on iPhone. Status pills (ringer, torch, …) still open their card on a tap.
+- Long press the resting island (when it is set to always show) to open the island settings.
+
+This needs Notification access (Settings → Permissions), which the island already uses for music and notifications.
+
 ## 1.21
 
 Installs over 1.20. The island only shows while something runs, a Bluetooth fix, and iOS motion for notification cards and the island.

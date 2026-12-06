@@ -19,6 +19,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -128,6 +130,12 @@ private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + 
     else -> activityKey(state.content)
 }
 
+/** Activities whose tap opens an app (iOS); the rest open their card on a tap. */
+private fun opensApp(content: IslandContent): Boolean = when (content) {
+    is IslandContent.Music, is IslandContent.Call, is IslandContent.Notice, is IslandContent.Live -> true
+    else -> false
+}
+
 private fun activityKey(content: IslandContent): String = when (content) {
     IslandContent.Idle -> "idle"
     is IslandContent.Music -> "music"
@@ -148,7 +156,7 @@ private fun activityKey(content: IslandContent): String = when (content) {
  * Every change is a spring on width and height with content that blurs and
  * scales in and out, modelled on the iOS Dynamic Island.
  */
-@OptIn(ExperimentalAnimationApi::class)
+@OptIn(ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DynamicIsland(
     content: IslandContent,
@@ -452,9 +460,33 @@ fun DynamicIsland(
                     ),
                     shape = shape,
                 )
-                .clickable(interactionSource = interaction, indication = null) {
-                    if (expandable) setExpanded(!expanded)
-                }
+                // iOS: a tap opens the app behind the activity, a long press opens
+                // the island into its card (controls, Answer / Decline, …).
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = {
+                        when {
+                            !expandable -> Unit
+                            expanded -> setExpanded(false)
+                            opensApp(content) -> onAction(IslandAction.OpenSource)
+                            else -> setExpanded(true)
+                        }
+                    },
+                    onLongClick = {
+                        if (expandable) {
+                            if (expanded) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                setExpanded(false)
+                            } else {
+                                setExpanded(true)
+                            }
+                        } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onAction(IslandAction.OpenSettings)
+                        }
+                    },
+                )
                 .pointerInput(expandable) {
                     if (!expandable) return@pointerInput
                     val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }
@@ -1115,17 +1147,22 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF4C8BFF), Color(0xFFB05BFF)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = content.name.take(1).uppercase(),
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+            val photo = content.photo
+            if (photo != null) {
+                PopIn(from = 0.6f) { Artwork(photo, 40.dp, 20.dp) }
+            } else {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF4C8BFF), Color(0xFFB05BFF)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = content.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
@@ -1159,7 +1196,8 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
                 Spacer(Modifier.width(46.dp))
                 PopIn(delayMs = 170L, from = 0.5f) {
                     RoundButton(GlyphKind.Answer, 42.dp, Green, iconColor = Color.White) {
-                        if (content.canAnswer) onAction(IslandAction.Answer) else onAction(IslandAction.OpenSource)
+                        // Answer tries the phone app's own button, then Android, then its call screen.
+                        onAction(IslandAction.Answer)
                     }
                 }
             } else {

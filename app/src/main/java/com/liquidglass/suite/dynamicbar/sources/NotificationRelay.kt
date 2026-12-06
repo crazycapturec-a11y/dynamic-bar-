@@ -146,7 +146,10 @@ class NotificationRelay : NotificationListenerService() {
             val posted = runCatching { activeNotifications?.toList() }.getOrNull().orEmpty()
             posted.filter { it.packageName != packageName }.forEach { sbn ->
                 runCatching {
-                    LiveActivities.onPosted(this@NotificationRelay, sbn, appLabel(sbn.packageName), appIcon(sbn.packageName, 96))
+                    val label = appLabel(sbn.packageName)
+                    if (!CallNotices.onPosted(this@NotificationRelay, sbn, label)) {
+                        LiveActivities.onPosted(this@NotificationRelay, sbn, label, appIcon(sbn.packageName, 96))
+                    }
                 }
             }
         }
@@ -154,6 +157,7 @@ class NotificationRelay : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         LiveActivities.clear()
+        CallNotices.clear()
         tearDown()
         IslandController.setMedia(null)
         NoticeStore.publish(emptyList())
@@ -212,6 +216,8 @@ class NotificationRelay : NotificationListenerService() {
             return
         }
         val appName = appLabel(posted.packageName)
+        // A call: the caller's name, photo and the phone app's own Answer / Decline.
+        if (CallNotices.onPosted(this, posted, appName)) return
         // Navigation, rides, deliveries, Clock timers: a live activity, not a popup.
         if (LiveActivities.onPosted(this, posted, appName, appIcon(posted.packageName, 96))) return
         // Notification History: everything that carries words, kept on this phone only.
@@ -293,6 +299,7 @@ class NotificationRelay : NotificationListenerService() {
         scheduleRefresh()
         if (sbn == null) return
         LiveActivities.onRemoved(sbn.key)
+        CallNotices.onRemoved(sbn.key)
         previewed.remove(sbn.key)
         // Dismissed elsewhere: its banner over apps goes too.
         com.liquidglass.suite.launcher.BannerQueue.remove(sbn.key)
