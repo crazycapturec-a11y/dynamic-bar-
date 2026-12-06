@@ -15,7 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NowPlaying.shared.start()
         PowerWatcher.shared.start()
         HUDWatcher.shared.start()
-        CalendarWatcher.shared.start()
         NotificationWatcher.shared.start()
 
         if !UserDefaults.standard.bool(forKey: "openedBefore") {

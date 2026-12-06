@@ -83,13 +83,6 @@ struct NoticeInfo: Equatable {
     static func == (a: NoticeInfo, b: NoticeInfo) -> Bool { a.id == b.id }
 }
 
-struct EventInfo: Equatable {
-    var title: String
-    var start: Date
-    var end: Date
-    var color: Color
-}
-
 enum Presentation: Hashable { case hidden, idle, music, charging, hud, notice, expanded }
 
 enum IslandTab: Hashable { case home, shelf }
@@ -109,7 +102,13 @@ final class IslandModel: ObservableObject {
     @Published var chargingFlash = false
     @Published var hud: HUDInfo?
     @Published var notice: NoticeInfo?
-    @Published var nextEvent: EventInfo?
+    /** Output volume 0...1 and mute, kept current by HUDWatcher. */
+    @Published var volume: Double = 0.5
+    @Published var muted = false
+    /** Built-in screen brightness 0...1; nil when it can't be read (desktop Macs, external screens). */
+    @Published var brightness: Double?
+    /** The slider being dragged ("brightness" / "volume"). */
+    @Published var dragging: String?
     @Published var shelf: [URL] = [] {
         didSet { UserDefaults.standard.set(shelf.map { $0.path }, forKey: "shelfPaths") }
     }

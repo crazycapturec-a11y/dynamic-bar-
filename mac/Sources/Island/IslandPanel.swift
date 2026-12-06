@@ -59,6 +59,17 @@ final class IslandPanel: NSPanel {
             if handleClick(event) { return }
         case .rightMouseDown:
             if handleRightClick(event) { return }
+        case .leftMouseDragged:
+            if let slider = activeSlider {
+                setSlider(slider, event)
+                return
+            }
+        case .leftMouseUp:
+            if activeSlider != nil {
+                activeSlider = nil
+                IslandModel.shared.dragging = nil
+                return
+            }
         default:
             break
         }
@@ -79,7 +90,13 @@ final class IslandPanel: NSPanel {
             return false // let SwiftUI start dragging the file out
         }
         if let target = hits.min(by: { distance($0.rect, point) < distance($1.rect, point) }) {
-            model.press(target)
+            if target.onValue != nil {
+                activeSlider = target
+                model.dragging = String(target.id.dropFirst("slider.".count))
+                setSlider(target, event)
+            } else {
+                model.press(target)
+            }
             return true
         }
         switch model.presentation {
@@ -92,6 +109,15 @@ final class IslandPanel: NSPanel {
             model.expand()
             return true
         }
+    }
+
+    /** The slider being dragged; it keeps the pointer until the button is released. */
+    private var activeSlider: HitTarget?
+
+    private func setSlider(_ target: HitTarget, _ event: NSEvent) {
+        let point = islandPoint(event)
+        let fraction = (point.x - target.rect.minX) / max(1, target.rect.width)
+        target.onValue?(Double(min(max(fraction, 0), 1)))
     }
 
     private func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
@@ -153,6 +179,8 @@ final class IslandPanel: NSPanel {
             }
         }
 
+        // Dragging a slider past the island's edge mustn't close it.
+        if activeSlider != nil { inside = true }
         if ignoresMouseEvents == inside { ignoresMouseEvents = !inside }
         model.setHovering(inside)
     }

@@ -467,12 +467,10 @@ struct HomeView: View {
         HStack(alignment: .center, spacing: 18) {
             MusicPanel()
                 .modifier(StaggerIn(index: 0))
-            if prefs.calendar {
-                Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 84)
-                CalendarPanel()
-                    .frame(width: 160)
-                    .modifier(StaggerIn(index: 1))
-            }
+            Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 84)
+            LevelsPanel()
+                .frame(width: 160)
+                .modifier(StaggerIn(index: 1))
         }
     }
 }
@@ -584,6 +582,8 @@ struct HitTarget: Equatable {
     let id: String
     let rect: CGRect
     let action: () -> Void
+    /** Sliders: called with 0...1 as you press and drag along the bar. */
+    var onValue: ((Double) -> Void)? = nil
 
     static func == (a: HitTarget, b: HitTarget) -> Bool { a.id == b.id && a.rect == b.rect }
 }
@@ -624,43 +624,87 @@ extension View {
     }
 }
 
-struct CalendarPanel: View {
+/** Brightness and volume, right in the open island. Drag or click along a bar to set it. */
+struct LevelsPanel: View {
     @ObservedObject private var model = IslandModel.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(Date().formatted(.dateTime.weekday(.wide).day()).uppercased())
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.red)
-            if let event = model.nextEvent {
-                HStack(alignment: .top, spacing: 7) {
-                    Capsule().fill(event.color).frame(width: 3, height: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(event.title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .lineLimit(2)
-                        Text(Self.when(event))
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.55))
-                    }
-                }
-            } else {
-                Text("No more events")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.55))
-            }
+        VStack(alignment: .leading, spacing: 18) {
+            LevelSlider(
+                id: "brightness",
+                symbol: (model.brightness ?? 1) < 0.4 ? "sun.min.fill" : "sun.max.fill",
+                value: model.brightness ?? 0,
+                enabled: model.brightness != nil,
+                onIcon: nil
+            ) { HUDWatcher.shared.setBrightness($0) }
+            LevelSlider(
+                id: "volume",
+                symbol: Self.speaker(model.muted ? 0 : model.volume),
+                value: model.muted ? 0 : model.volume,
+                enabled: true,
+                onIcon: { HUDWatcher.shared.toggleMute() }
+            ) { HUDWatcher.shared.setVolume($0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    static func when(_ event: EventInfo) -> String {
-        let now = Date()
-        if event.start <= now { return "Now · until " + event.end.formatted(date: .omitted, time: .shortened) }
-        let minutes = Int(event.start.timeIntervalSince(now) / 60)
-        if minutes < 60 { return "In \(max(1, minutes)) min" }
-        let day = Calendar.current.isDateInToday(event.start) ? "" : "Tomorrow "
-        return day + event.start.formatted(date: .omitted, time: .shortened)
+    static func speaker(_ value: Double) -> String {
+        if value <= 0.001 { return "speaker.slash.fill" }
+        if value < 0.34 { return "speaker.wave.1.fill" }
+        if value < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+}
+
+struct LevelSlider: View {
+    let id: String
+    let symbol: String
+    let value: Double
+    let enabled: Bool
+    let onIcon: (() -> Void)?
+    let onChange: (Double) -> Void
+    @ObservedObject private var model = IslandModel.shared
+
+    var body: some View {
+        let active = model.dragging == id
+        HStack(spacing: 10) {
+            icon
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.18))
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: max(active ? 10 : 7, geo.size.width * CGFloat(min(max(value, 0), 1))))
+                }
+                .frame(height: active ? 10 : 7)
+                .frame(maxHeight: .infinity)
+                .background(
+                    Color.clear.preference(
+                        key: HitTargetsKey.self,
+                        value: enabled
+                            ? [HitTarget(id: "slider." + id, rect: geo.frame(in: .named(IslandRoot.space)), action: {}, onValue: onChange)]
+                            : []
+                    )
+                )
+            }
+            .frame(height: 22)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: active)
+        }
+        .opacity(enabled ? 1 : 0.35)
+        .help(enabled ? "" : "Brightness can only be set on the Mac's own screen")
+    }
+
+    @ViewBuilder private var icon: some View {
+        let image = Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(.white.opacity(0.85))
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+        if let onIcon {
+            image.pressable("icon." + id, action: onIcon)
+        } else {
+            image
+        }
     }
 }
 

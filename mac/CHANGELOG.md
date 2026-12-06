@@ -1,5 +1,19 @@
 # Island for Mac
 
+## 1.4
+
+**Brightness and volume in the island, instead of the calendar.** Open the island and the right side now has:
+- ☀️ **Brightness**: drag or click along the bar. Works on the Mac's own screen (external monitors can't be dimmed this way, so the bar is greyed out there).
+- 🔊 **Volume**: drag or click along the bar. Click the speaker to mute or unmute.
+
+The bars follow the keyboard keys too, and while the island is open the separate volume/brightness pop-up stays away.
+
+The calendar is gone, and Island no longer asks for Calendar access.
+
+**Update:** capsule icon in the menu bar → Quit Island, then in Terminal:
+
+`curl -L -o /tmp/Island.zip https://github.com/crazycapturec-a11y/dynamic-bar-/releases/download/mac-v1.4/Island-mac.zip && rm -rf /Applications/Island.app && ditto -x -k /tmp/Island.zip /Applications && open /Applications/Island.app`
+
 ## 1.3
 
 **Island backgrounds:** put a picture, GIF or video inside the island, behind the song and buttons.
@@ -64,6 +78,5 @@ The Dynamic Island, now on your Mac.
 **Settings** (the capsule icon in the menu bar → Settings): General, Animations (Smooth / iOS / Bouncy, Slow / Normal / Fast, motion blur, Play preview) and Notifications, same as the phone.
 
 **Permissions macOS will ask for:**
-- **Calendar**, for your next event.
 - **Automation** (Spotify / Music), to read the song and control it.
 - **Accessibility**, for notifications in the island: Settings → Notifications → Allow, then switch Island on.
