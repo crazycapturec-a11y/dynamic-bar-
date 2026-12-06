@@ -3,6 +3,18 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.36
+
+Installs over 1.35 (or tap Install on the Software Update banner). The open island now looks like the iPhone.
+
+- **Compact iPhone card when the island opens:** it sits just inside the screen edges, with the camera inside it at the top. The island width setting no longer stretches it over the clock and battery.
+- **Every card is redone iPhone-style:** music, calls, timers, charging, notifications, navigation, rides and deliveries, buds, Silent Mode, torch, low battery and codes.
+- **Music card like the iPhone picture:** small rounded artwork, song and artist, a coloured waveform top right, a scrub bar with elapsed and remaining time ("2:10 … -2:35"), iPhone ⏪ ⏸ ⏩ buttons and AirPlay on the right.
+- **New: Open island size** (Settings → Position & Camera): Smaller, iPhone or Bigger, with a preview of the card at its real size on your phone.
+- **Island size is now automatic:** it is worked out from your real screen, like each iPhone size. Choose "By hand" to get the Width slider back.
+- **Island animations moved to Settings → Launcher → Motion:** style, speed and motion blur, with a live preview (a song starts, the island opens into the music card and folds back). Tap the preview to replay.
+- The rainbow beat ring still runs round the island while music plays (Settings → Dynamic Island → General to turn it off).
+
 ## 1.35
 
 Installs over 1.34 (or tap Install on the Software Update banner). Face ID in the island, like iPhone.

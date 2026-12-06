@@ -23,7 +23,7 @@ val renderEffectSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODE
 
 /** Blurs this layer by [amount] (0..1) of [max]; no blur (and no cost) once it is sharp. */
 fun GraphicsLayerScope.motionBlur(amount: Float, max: Dp = 14.dp) {
-    // Settings → Dynamic Island → Animations → Motion blur.
+    // Settings → Launcher → Motion → Motion blur.
     val on = com.liquidglass.suite.dynamicbar.IslandPrefs.motionBlur.value
     if (!on || !renderEffectSupported) {
         renderEffect = null
