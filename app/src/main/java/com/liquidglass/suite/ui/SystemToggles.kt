@@ -93,51 +93,63 @@ object SystemToggles {
     private suspend fun pressNow(switch: SystemSwitch): Boolean {
         val service: AccessibilityService = SwitchService.instance ?: return false
         DepthCaptureService.allowShade()
-        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) {
-            HelperLog.note(service, "${switch.name}: Android refused to open the quick panel")
-            return false
+        var lastTried = ""
+        var lastSeen = ""
+        // Two tries: Samsung sometimes opens a half-shown panel (a header and a
+        // dialog, no tiles). Closing it and opening it again gives the real
+        // panel, which is what the old single try never recovered from.
+        for (attempt in 0..1) {
+            if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) {
+                HelperLog.note(service, "${switch.name}: Android refused to open the quick panel")
+                return false
+            }
+            val found = searchAndPress(service, switch)
+            if (found.pressed) {
+                HelperLog.note(service, "${switch.name}: ${found.detail}")
+                delay(300L)
+                closePanel(service)
+                return true
+            }
+            lastTried = found.detail
+            lastSeen = found.seen
+            closePanel(service)
+            if (attempt == 0) delay(300L)
         }
-        var pressed = false
+        // Write down what happened and what the panel showed, for the helper report.
+        HelperLog.note(
+            service,
+            "${switch.name}: " + lastTried.ifEmpty { "not found" } +
+                ". Seen: " + lastSeen.ifEmpty { "panel not readable" },
+        )
+        return false
+    }
+
+    private class Attempt(val pressed: Boolean, val detail: String, val seen: String)
+
+    /** Looks for the switch in the open panel and presses it; one pass. */
+    private suspend fun searchAndPress(service: AccessibilityService, switch: SystemSwitch): Attempt {
         var tried = ""
         var turnedPage = false
         val started = android.os.SystemClock.uptimeMillis()
-        try {
-            delay(260L)
-            // The panel slides down; look for the switch as it arrives.
-            while (android.os.SystemClock.uptimeMillis() - started < 3_400L) {
-                val match = find(service, switch)
-                if (match != null) {
-                    val way = press(service, match)
-                    tried = "found \"${match.label}\" (visible=${match.node.isVisibleToUser}, " +
-                        "clickable=${match.node.isClickable}) \u2192 $way"
-                    if (way.startsWith("ok")) {
-                        pressed = true
-                        break
-                    }
-                    delay(220L)
-                } else {
-                    // Not on this page: turn it once, after the panel has settled.
-                    if (!turnedPage && android.os.SystemClock.uptimeMillis() - started > 1_300L) {
-                        turnedPage = nextPage(service)
-                    }
-                    delay(110L)
-                }
-            }
-            if (pressed) {
-                HelperLog.note(service, "${switch.name}: $tried")
-                delay(300L)
+        // The panel slides down; look for the switch as it arrives.
+        delay(260L)
+        while (android.os.SystemClock.uptimeMillis() - started < 3_200L) {
+            val match = find(service, switch)
+            if (match != null) {
+                val way = press(service, match)
+                tried = "found \"${match.label}\" (visible=${match.node.isVisibleToUser}, " +
+                    "clickable=${match.node.isClickable}) \u2192 $way"
+                if (way.startsWith("ok")) return Attempt(true, tried, "")
+                delay(220L)
             } else {
-                // Write down what happened and what the panel showed, for the helper report.
-                val seen = labels(service).take(40).joinToString(" | ").ifEmpty { "panel not readable" }
-                HelperLog.note(
-                    service,
-                    "${switch.name}: " + (if (tried.isEmpty()) "not found" else tried) + ". Seen: $seen",
-                )
+                // Not on this page: turn it once, after the panel has settled.
+                if (!turnedPage && android.os.SystemClock.uptimeMillis() - started > 1_300L) {
+                    turnedPage = nextPage(service)
+                }
+                delay(110L)
             }
-        } finally {
-            closePanel(service)
         }
-        return pressed
+        return Attempt(false, tried, labels(service).take(40).joinToString(" | "))
     }
 
     private class Match(val node: AccessibilityNodeInfo, val label: String, val score: Int)
@@ -152,10 +164,14 @@ object SystemToggles {
     }
 
     /**
-     * The best node naming [switch] (score 2+). Visible ones win, but hidden
-     * ones count too: covered by our panel, Android may call them not visible.
+     * The best node naming [switch] (score 2+) with a real tile around it.
+     * Visible nodes win by a wide margin, and a label with no small clickable
+     * ancestor is skipped \u2014 so the words in Samsung's own "Allow \u2026 to turn on
+     * Bluetooth?" dialog (or a panel header) are never mistaken for the tile
+     * and tapped at random coordinates.
      */
     private fun find(service: AccessibilityService, switch: SystemSwitch): Match? {
+        val screen = screenBounds(service)
         var best: Match? = null
         var bestRank = 0
         for (root in systemRoots(service)) {
@@ -165,14 +181,23 @@ object SystemToggles {
             while (queue.isNotEmpty() && seen < MAX_NODES) {
                 val node = queue.removeFirst()
                 seen++
+                // Never search a system dialog: it holds the same words but no tile.
+                if (node.className?.toString()?.contains(DIALOG, ignoreCase = true) == true) continue
                 val desc = node.contentDescription?.toString() ?: ""
                 val text = node.text?.toString() ?: ""
                 val score = maxOf(SwitchLabels.score(switch, desc), SwitchLabels.score(switch, text))
                 if (score >= 2) {
-                    val rank = score * 4 + (if (node.isVisibleToUser) 2 else 0) + (if (node.isClickable) 1 else 0)
-                    if (rank > bestRank) {
-                        bestRank = rank
-                        best = Match(node, desc.ifEmpty { text }, score)
+                    val bounds = android.graphics.Rect()
+                    node.getBoundsInScreen(bounds)
+                    val onScreen = !bounds.isEmpty &&
+                        screen.contains(bounds.centerX(), bounds.centerY())
+                    if (onScreen && tileAround(node, bounds)) {
+                        val rank = score * 4 + (if (node.isVisibleToUser) VISIBLE_BONUS else 0) +
+                            (if (node.isClickable) 1 else 0)
+                        if (rank > bestRank) {
+                            bestRank = rank
+                            best = Match(node, desc.ifEmpty { text }, score)
+                        }
                     }
                 }
                 for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
@@ -181,15 +206,50 @@ object SystemToggles {
         return best
     }
 
+    private fun screenBounds(service: AccessibilityService): android.graphics.Rect {
+        val metrics = service.resources.displayMetrics
+        return android.graphics.Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    /** True when [node] sits inside a clickable ancestor about the size of a tile. */
+    private fun tileAround(node: AccessibilityNodeInfo, label: android.graphics.Rect): Boolean {
+        val labelArea = area(label)
+        var current = if (node.isClickable) node else node.parent
+        var depth = 0
+        while (current != null && depth < 3) {
+            val canClick = current.isClickable ||
+                current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+            if (canClick) {
+                val bounds = android.graphics.Rect()
+                current.getBoundsInScreen(bounds)
+                val tile = area(bounds)
+                return tile > 0 && tile <= labelArea * MAX_TILE_GROWTH
+            }
+            current = current.parent
+            depth++
+        }
+        return false
+    }
+
+    private fun area(bounds: android.graphics.Rect): Long =
+        bounds.width().toLong() * bounds.height().toLong()
+
     /**
      * Presses the tile: an accessibility click on it or the tile around the
      * label; if Samsung ignores that, a real tap on its spot, with our panel
      * letting touches through for that moment. Returns what worked.
      */
     private suspend fun press(service: AccessibilityService, match: Match): String {
+        val labelBounds = android.graphics.Rect()
+        match.node.getBoundsInScreen(labelBounds)
+        val labelArea = area(labelBounds)
         var current: AccessibilityNodeInfo? = match.node
         var depth = 0
         while (current != null && depth < 5) {
+            val bounds = android.graphics.Rect()
+            current.getBoundsInScreen(bounds)
+            // A tile, not the panel or a dialog around it.
+            if (area(bounds) > labelArea * MAX_TILE_GROWTH) break
             val canClick = current.isClickable ||
                 current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
             if (canClick && current.isEnabled && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
@@ -198,11 +258,12 @@ object SystemToggles {
             current = current.parent
             depth++
         }
-        val bounds = android.graphics.Rect()
-        match.node.getBoundsInScreen(bounds)
-        if (bounds.isEmpty) return "click refused, no position to tap"
-        return if (tap(service, bounds.exactCenterX(), bounds.exactCenterY())) {
-            "ok (tap at ${bounds.centerX()},${bounds.centerY()})"
+        // Only a tap on something the user can actually see: a hidden node's
+        // position belongs to a panel that is not on screen.
+        if (!match.node.isVisibleToUser) return "click refused, tile not on screen"
+        if (labelBounds.isEmpty) return "click refused, no position to tap"
+        return if (tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
+            "ok (tap at ${labelBounds.centerX()},${labelBounds.centerY()})"
         } else {
             "click and tap refused"
         }
@@ -285,4 +346,9 @@ object SystemToggles {
 
     private const val SYSTEM_UI = "com.android.systemui"
     private const val MAX_NODES = 1500
+    /** Nodes that are not on screen still count, but visible ones win by this much. */
+    private const val VISIBLE_BONUS = 40
+    /** How much bigger than its label a clickable ancestor may be and still be a tile. */
+    private const val MAX_TILE_GROWTH = 30L
+    private const val DIALOG = "Dialog"
 }
