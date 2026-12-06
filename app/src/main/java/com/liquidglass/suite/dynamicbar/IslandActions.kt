@@ -27,6 +27,8 @@ enum class IslandAction {
     DismissStatus,
     PlaySuggested,
     CopyCode,
+    /** Long press on the idle island: its settings. */
+    OpenSettings,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -50,6 +52,11 @@ object IslandActions {
                     SecurityCodes.copy(context, status.title)
                     IslandController.clearStatus(StatusKind.Code)
                 }
+            }
+            IslandAction.OpenSettings -> runCatching {
+                context.startActivity(
+                    Intent(context, com.liquidglass.suite.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
             }
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
@@ -117,7 +124,14 @@ object IslandActions {
     private fun openSource(context: Context) {
         val content = IslandController.content.value
         if (content is IslandContent.Call) {
-            CallActions.openDialer(context)
+            val call = com.liquidglass.suite.dynamicbar.sources.CallNotices.current
+            val app = call?.takeIf { !it.telephony }?.packageName
+                ?.let { context.packageManager.getLaunchIntentForPackage(it) }
+            if (app != null) {
+                runCatching { context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            } else {
+                CallActions.openCallScreen(context)
+            }
             return
         }
         if (content is IslandContent.Live) {

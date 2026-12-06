@@ -47,6 +47,8 @@ sealed interface IslandContent {
         /** [SystemClock.elapsedRealtime] when the call went off-hook; 0 while ringing. */
         val startedAt: Long = 0L,
         val canAnswer: Boolean = false,
+        /** Contact photo from the phone app's call notification. */
+        val photo: ImageBitmap? = null,
     ) : IslandContent
 
     data class Charging(

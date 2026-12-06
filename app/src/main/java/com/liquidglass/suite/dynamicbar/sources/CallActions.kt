@@ -15,15 +15,31 @@ object CallActions {
 
     // The permission is checked on the line above each call; lint cannot see
     // through the helper.
+    /**
+     * Answers the ringing call: the phone app's own Answer button from its
+     * notification first (needs no permission and works on Samsung), then
+     * Android's answer call, and failing both the incoming-call screen itself
+     * — never the dial pad.
+     */
     @SuppressLint("MissingPermission")
     fun answer(context: Context) {
-        if (!hasAnswerPermission(context)) {
-            openDialer(context)
-            return
+        if (CallNotices.send(CallNotices.current?.answer)) return
+        if (hasAnswerPermission(context)) {
+            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            @Suppress("DEPRECATION")
+            val accepted = telecom != null && runCatching { telecom.acceptRingingCall() }.isSuccess
+            if (accepted) return
         }
+        openCallScreen(context)
+    }
+
+    /** The phone app's call screen (incoming or in a call); the dialer only as a last resort. */
+    @SuppressLint("MissingPermission")
+    fun openCallScreen(context: Context) {
         val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-        runCatching { telecom!!.acceptRingingCall() }
-            .onFailure { openDialer(context) }
+        val shown = telecom != null && PhoneWatcher.hasPermission(context) &&
+            runCatching { telecom.showInCallScreen(false) }.isSuccess
+        if (!shown) openDialer(context)
     }
 
     /**
@@ -34,10 +50,13 @@ object CallActions {
      */
     @SuppressLint("MissingPermission")
     fun decline(context: Context) {
+        val call = CallNotices.current
+        val button = if (call?.incoming == true) call.decline ?: call.hangUp else call?.hangUp ?: call?.decline
+        if (CallNotices.send(button)) return
         val ended = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             hasAnswerPermission(context) &&
             endCallApi28(context)
-        if (!ended) openDialer(context)
+        if (!ended) openCallScreen(context)
     }
 
     @SuppressLint("MissingPermission")

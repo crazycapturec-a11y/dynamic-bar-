@@ -86,7 +86,8 @@ object PhoneWatcher {
         callback = null
         manager = null
         startedAt = 0L
-        IslandController.setCall(null)
+        state = TelephonyManager.CALL_STATE_IDLE
+        publish()
     }
 
     /** Re-registers so a permission granted after the service started takes effect. */
@@ -95,37 +96,66 @@ object PhoneWatcher {
         start(context)
     }
 
-    private fun handle(state: Int) {
+    private var state = TelephonyManager.CALL_STATE_IDLE
+    private var info: CallInfo? = null
+    private var infoStartedAt = 0L
+
+    /** The phone app's call notification arrived, changed or went (see [CallNotices]). */
+    fun onCallInfo(value: CallInfo?) {
+        info = value
+        if (value == null || value.incoming) infoStartedAt = 0L
+        else if (infoStartedAt == 0L) infoStartedAt = SystemClock.elapsedRealtime()
+        publish()
+    }
+
+    private fun handle(newState: Int) {
+        state = newState
+        when (newState) {
+            TelephonyManager.CALL_STATE_RINGING -> startedAt = 0L
+            TelephonyManager.CALL_STATE_OFFHOOK -> if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
+            else -> startedAt = 0L
+        }
+        publish()
+    }
+
+    /**
+     * The phone's call state says whether a call is ringing or live; the call
+     * notification adds who it is, their photo and working Answer / Decline.
+     * Calls from WhatsApp and other apps come from the notification alone.
+     */
+    private fun publish() {
         // Read every time: the answer permission can be granted mid-session.
-        val answer = appContext?.let { canAnswer(it) } ?: false
-        when (state) {
-            TelephonyManager.CALL_STATE_RINGING -> {
-                startedAt = 0L
-                IslandController.setCall(
-                    IslandContent.Call(
-                        name = "Incoming call",
-                        incoming = true,
-                        canAnswer = answer,
-                    )
-                )
-            }
+        val permission = appContext?.let { canAnswer(it) } ?: false
+        val call = info
+        val content = when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> IslandContent.Call(
+                name = call?.name ?: "Incoming call",
+                incoming = true,
+                canAnswer = permission || call?.answer != null,
+                photo = call?.photo,
+            )
 
-            TelephonyManager.CALL_STATE_OFFHOOK -> {
-                if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
-                IslandController.setCall(
-                    IslandContent.Call(
-                        name = "On call",
-                        incoming = false,
-                        startedAt = startedAt,
-                        canAnswer = answer,
-                    )
-                )
-            }
+            TelephonyManager.CALL_STATE_OFFHOOK -> IslandContent.Call(
+                name = call?.name ?: "On call",
+                incoming = false,
+                startedAt = startedAt,
+                canAnswer = permission,
+                photo = call?.photo,
+            )
 
-            else -> {
-                startedAt = 0L
-                IslandController.setCall(null)
+            else -> when {
+                call == null || !IslandPrefs.calls.value -> null
+                // The phone call already ended; its notification is just slow to go.
+                call.telephony && callback != null -> null
+                else -> IslandContent.Call(
+                    name = call.name,
+                    incoming = call.incoming,
+                    startedAt = if (call.incoming) 0L else infoStartedAt,
+                    canAnswer = call.answer != null || (call.telephony && permission),
+                    photo = call.photo,
+                )
             }
         }
+        IslandController.setCall(content)
     }
 }
