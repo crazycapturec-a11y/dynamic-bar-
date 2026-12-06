@@ -16,6 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PowerWatcher.shared.start()
         HUDWatcher.shared.start()
         NotificationWatcher.shared.start()
+        PrivacyWatcher.shared.start()
+        HeadphonesWatcher.shared.start()
+        FocusWatcher.shared.start()
+        AuthWatcher.shared.start()
+        Updater.shared.start()
 
         if !UserDefaults.standard.bool(forKey: "openedBefore") {
             UserDefaults.standard.set(true, forKey: "openedBefore")
@@ -33,6 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let update = NSMenuItem(title: "Update to the Newest Version", action: #selector(update), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
+        let check = NSMenuItem(title: "Check for Updates", action: #selector(checkUpdates), keyEquivalent: "")
+        check.target = self
+        menu.addItem(check)
+        let timer = NSMenuItem(title: "Start a 5-Minute Timer", action: #selector(startTimer), keyEquivalent: "")
+        timer.target = self
+        menu.addItem(timer)
         let clear = NSMenuItem(title: "Clear Shelf", action: #selector(clearShelf), keyEquivalent: "")
         clear.target = self
         menu.addItem(clear)
@@ -78,6 +89,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             failed.informativeText = error.localizedDescription
             failed.runModal()
         }
+    }
+
+    @objc func checkUpdates() {
+        Updater.shared.check(manual: true)
+    }
+
+    @objc func startTimer() {
+        IslandModel.shared.startTimer(minutes: 5)
     }
 
     @objc func clearShelf() {

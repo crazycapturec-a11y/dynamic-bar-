@@ -33,10 +33,18 @@ final class NowPlaying {
     private typealias GetInfo = @convention(c) (DispatchQueue, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
     private typealias Register = @convention(c) (DispatchQueue) -> Void
     private typealias Send = @convention(c) (UInt32, CFDictionary?) -> Bool
+    private typealias SetElapsed = @convention(c) (Double) -> Void
+    private typealias GetPID = @convention(c) (DispatchQueue, @escaping @convention(block) (Int32) -> Void) -> Void
 
     private var getInfo: GetInfo?
     private var register: Register?
     private var send: Send?
+    private var setElapsed: SetElapsed?
+    private var getPID: GetPID?
+    /** The app MediaRemote says is playing, and its icon. */
+    private var clientPID: Int32 = 0
+    private var clientBundle: String?
+    private var clientIcon: NSImage?
     private var timer: Timer?
     private let scriptQueue = DispatchQueue(label: "island.applescript")
     private var lastScript = Date.distantPast
@@ -51,6 +59,8 @@ final class NowPlaying {
             if let s = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") { getInfo = unsafeBitCast(s, to: GetInfo.self) }
             if let s = dlsym(handle, "MRMediaRemoteRegisterForNowPlayingNotifications") { register = unsafeBitCast(s, to: Register.self) }
             if let s = dlsym(handle, "MRMediaRemoteSendCommand") { send = unsafeBitCast(s, to: Send.self) }
+            if let s = dlsym(handle, "MRMediaRemoteSetElapsedTime") { setElapsed = unsafeBitCast(s, to: SetElapsed.self) }
+            if let s = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationPID") { getPID = unsafeBitCast(s, to: GetPID.self) }
         }
         register?(DispatchQueue.main)
         let names = [
@@ -80,6 +90,7 @@ final class NowPlaying {
             readApps()
             return
         }
+        getPID?(DispatchQueue.main) { [weak self] pid in self?.setClient(pid) }
         getInfo(DispatchQueue.main) { [weak self] dict in
             guard let self else { return }
             let info = (dict as NSDictionary?) as? [String: Any] ?? [:]
@@ -98,13 +109,22 @@ final class NowPlaying {
                 self.setArtwork(NSImage(data: data), key: key)
             }
             self.lastSeen = Date()
-            IslandModel.shared.nowPlaying = NowPlayingInfo(
+            // Don't jump back while you are dragging the bar or just let go of it.
+            if IslandModel.shared.seekPreview != nil { return }
+            var liked = (info["kMRMediaRemoteNowPlayingInfoIsLiked"] as? NSNumber)?.boolValue
+            if liked == nil, let previous = IslandModel.shared.nowPlaying, previous.title == title { liked = previous.liked }
+            var track = NowPlayingInfo(
                 title: title, artist: artist, album: album,
                 artwork: key == self.artworkKey ? self.artwork : nil,
                 accent: key == self.artworkKey ? self.accent : defaultAccent,
                 duration: duration, elapsed: elapsed, timestamp: stamp, playing: rate > 0,
                 source: .mediaRemote
             )
+            track.appIcon = self.clientIcon
+            track.bundleID = self.clientBundle
+            track.liked = liked
+            IslandModel.shared.nowPlaying = track
+            if track.canLike, liked == nil { self.readMusicLiked() }
         }
     }
 
@@ -129,6 +149,111 @@ final class NowPlaying {
             self.lastScript = .distantPast
             self.refresh()
         }
+    }
+
+    // MARK: Seek, ☆ and the player's icon
+
+    /** Drag-to-skip: jumps the song to `seconds`. */
+    func seek(to seconds: Double) {
+        let model = IslandModel.shared
+        guard var current = model.nowPlaying else { return }
+        let target = max(0, current.duration > 0 ? min(seconds, current.duration - 0.5) : seconds)
+        current.elapsed = target
+        current.timestamp = Date()
+        model.nowPlaying = current
+        let position = String(format: "%.2f", target)
+        switch current.source {
+        case .mediaRemote:
+            if current.bundleID == "com.apple.Music" {
+                scriptQueue.async { _ = self.run("tell application \"Music\" to set player position to \(position)") }
+            } else if current.bundleID == "com.spotify.client" {
+                scriptQueue.async { _ = self.run("tell application \"Spotify\" to set player position to \(position)") }
+            } else {
+                setElapsed?(target)
+            }
+        case .spotify:
+            scriptQueue.async { _ = self.run("tell application \"Spotify\" to set player position to \(position)") }
+        case .music:
+            scriptQueue.async { _ = self.run("tell application \"Music\" to set player position to \(position)") }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            self.lastScript = .distantPast
+            self.refresh()
+        }
+    }
+
+    /** Called when you let go of the progress bar. */
+    func finishSeek() {
+        let model = IslandModel.shared
+        guard let target = model.seekPreview else { return }
+        seek(to: target)
+        // Keep the preview a moment so the bar doesn't flick back before the player catches up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.seekPreview = nil }
+    }
+
+    /** ☆: love / favourite the song in Apple Music. */
+    func toggleLike() {
+        let model = IslandModel.shared
+        guard var current = model.nowPlaying, current.canLike else { return }
+        let on = !(current.liked ?? false)
+        current.liked = on
+        model.nowPlaying = current
+        if Prefs.shared.haptics {
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        }
+        let value = on ? "true" : "false"
+        let script = """
+        tell application "Music"
+            try
+                set favorited of current track to \(value)
+            on error
+                try
+                    set loved of current track to \(value)
+                end try
+            end try
+        end tell
+        """
+        scriptQueue.async { _ = self.run(script) }
+    }
+
+    private func readMusicLiked() {
+        guard Date().timeIntervalSince(lastScript) > 1.5 else { return }
+        lastScript = Date()
+        scriptQueue.async {
+            let value = self.run(Self.musicLikedScript)?.stringValue
+            DispatchQueue.main.async {
+                guard let value, var current = IslandModel.shared.nowPlaying, current.canLike else { return }
+                current.liked = value == "true"
+                IslandModel.shared.nowPlaying = current
+            }
+        }
+    }
+
+    private static let musicLikedScript = """
+    tell application "Music"
+        set lv to "?"
+        try
+            set lv to (favorited of current track) as string
+        on error
+            try
+                set lv to (loved of current track) as string
+            end try
+        end try
+        return lv
+    end tell
+    """
+
+    private func setClient(_ pid: Int32) {
+        guard pid != clientPID else { return }
+        clientPID = pid
+        let app = pid > 0 ? NSRunningApplication(processIdentifier: pid) : nil
+        clientBundle = app?.bundleIdentifier
+        clientIcon = app?.icon
+    }
+
+    private func icon(forBundle id: String) -> NSImage? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
     }
 
     private func setArtwork(_ image: NSImage?, key: String) {
@@ -188,6 +313,7 @@ final class NowPlaying {
         var position: Double
         var playing: Bool
         var artworkURL: String
+        var liked: Bool? = nil
     }
 
     private func publish(_ track: AppTrack?) {
@@ -196,17 +322,23 @@ final class NowPlaying {
             return
         }
         lastSeen = Date()
+        if IslandModel.shared.seekPreview != nil { return }
         let key = track.title + "|" + track.artist
         if key != artworkKey {
             setArtwork(nil, key: key)
             loadArtwork(for: track, key: key)
         }
-        IslandModel.shared.nowPlaying = NowPlayingInfo(
+        let bundle = track.source == .spotify ? "com.spotify.client" : "com.apple.Music"
+        var info = NowPlayingInfo(
             title: track.title, artist: track.artist, album: track.album,
             artwork: artwork, accent: accent,
             duration: track.duration, elapsed: track.position, timestamp: Date(), playing: track.playing,
             source: track.source
         )
+        info.bundleID = bundle
+        info.appIcon = icon(forBundle: bundle)
+        info.liked = track.liked
+        IslandModel.shared.nowPlaying = info
     }
 
     private func loadArtwork(for track: AppTrack, key: String) {
@@ -255,14 +387,23 @@ final class NowPlaying {
         tell application "Music"
             if player state is stopped then return "stopped"
             set t to current track
-            return (player state as string) & linefeed & (name of t) & linefeed & (artist of t) & linefeed & (album of t) & linefeed & (duration of t) & linefeed & (player position)
+            set lv to "?"
+            try
+                set lv to (favorited of t) as string
+            on error
+                try
+                    set lv to (loved of t) as string
+                end try
+            end try
+            return (player state as string) & linefeed & (name of t) & linefeed & (artist of t) & linefeed & (album of t) & linefeed & (duration of t) & linefeed & (player position) & linefeed & lv
         end tell
         """
         guard let lines = run(script)?.stringValue?.components(separatedBy: "\n"), lines.count >= 6 else { return nil }
         return AppTrack(
             source: .music, title: lines[1], artist: lines[2], album: lines[3],
             duration: number(lines[4]), position: number(lines[5]),
-            playing: lines[0] == "playing", artworkURL: ""
+            playing: lines[0] == "playing", artworkURL: "",
+            liked: lines.count > 6 && lines[6] != "?" ? lines[6] == "true" : nil
         )
     }
 

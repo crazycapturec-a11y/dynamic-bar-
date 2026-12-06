@@ -11,16 +11,37 @@ struct SettingsView: View {
             NotificationsTab().tabItem { Label("Notifications", systemImage: "bell.badge") }
         }
         .padding(20)
-        .frame(width: 500, height: 470)
+        .frame(width: 520, height: 560)
     }
 }
 
 struct GeneralTab: View {
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var model = IslandModel.shared
+    @State private var updateStatus = Updater.shared.status
+    private let updates = NotificationCenter.default.publisher(for: Updater.statusChanged)
 
     var body: some View {
         Form {
+            Section {
+                Picker("Open island", selection: $prefs.islandLook) {
+                    ForEach(IslandLook.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if prefs.islandLook == .glass {
+                    HStack {
+                        Text("Ultra-Clear").font(.caption).foregroundColor(.secondary)
+                        Slider(value: $prefs.glassTint, in: 0...1)
+                        Text("Fully Tinted").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            } header: {
+                Text("Look")
+            } footer: {
+                Text("Glass: the open island and pop-ups are see-through Liquid Glass. The small island over the camera stays black.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
             Section {
                 Toggle("Now playing (Spotify, Music, browser)", isOn: $prefs.music)
                 Toggle("Charging", isOn: $prefs.charging)
@@ -30,6 +51,18 @@ struct GeneralTab: View {
                 Text("Live Pills")
             }
             Section {
+                Toggle("AirPods pop-up with battery", isOn: $prefs.headphones)
+                Toggle("Green / orange dot when the camera or mic is on", isOn: $prefs.privacyDots)
+                Toggle("Focus on / off", isOn: $prefs.focus)
+                Toggle("Touch ID and password prompts", isOn: $prefs.touchID)
+            } header: {
+                Text("Live Activities")
+            } footer: {
+                Text("Timer: open the island and pick the timer tab. Focus and the Touch ID Cancel button use the Accessibility permission (Notifications tab).")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Section {
                 Toggle("Also open when the pointer is over it (otherwise click to open)", isOn: $prefs.hoverToOpen)
                 Toggle("Hide when nothing is happening (no-notch screens)", isOn: $prefs.hideWhenIdle)
                 Toggle("Trackpad tap when it opens", isOn: $prefs.haptics)
@@ -37,16 +70,25 @@ struct GeneralTab: View {
                 Text("Behavior")
             }
             Section {
+                Toggle("Download updates automatically", isOn: $prefs.autoUpdate)
                 HStack {
-                    Button("Update to the Newest Version") { (NSApp.delegate as? AppDelegate)?.update() }
+                    if let version = model.updateReady {
+                        Button("Install \(version) Now") { Updater.shared.install() }
+                    } else {
+                        Button("Check for Updates") { Updater.shared.check(manual: true) }
+                    }
                     Spacer()
                     Button("Quit Island") { NSApp.terminate(nil) }
+                }
+                if !updateStatus.isEmpty {
+                    Text(updateStatus).font(.caption).foregroundColor(.secondary)
                 }
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
                     .foregroundColor(.secondary)
             } header: {
                 Text("Island")
             }
+            .onReceive(updates) { _ in updateStatus = Updater.shared.status }
             Section {
                 Text(model.geometry.hasNotch
                      ? "Notch found: the island lives around your camera."
