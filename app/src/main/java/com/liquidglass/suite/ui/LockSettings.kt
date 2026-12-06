@@ -701,6 +701,28 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         onCheckedChange = { NotifyPrefs.setBannersEverywhere(it) },
     )
 
+    SectionHeader("Notification Centre")
+    val centreGlass by NotifyPrefs.centreGlass.collectAsState()
+    IosSlider(
+        "Liquid Glass",
+        centreGlass,
+        { NotifyPrefs.setCentreGlass(it) },
+        when {
+            centreGlass < 0.2f -> "Transparent"
+            centreGlass > 0.7f -> "More Tinted"
+            else -> "Standard"
+        },
+    )
+    RowGap()
+    val compactClock by NotifyPrefs.centreCompactClock.collectAsState()
+    ToggleRow(
+        title = "Compact clock",
+        subtitle = "iOS 27: a small time next to the date, so the wallpaper gets the whole screen. Off: the big Liquid Glass clock.",
+        checked = compactClock,
+        onCheckedChange = { NotifyPrefs.setCentreCompactClock(it) },
+    )
+    Footnote("Swipe down from the top-left of the Liquid Glass home screen. Drag the slider left for clearer glass, right for more tint and easier reading.")
+
     SectionHeader("Show Previews")
     val previews by NotifyPrefs.showPreviews.collectAsState()
     SegmentedCard(com.liquidglass.suite.notify.ShowPreviews.labels, previews) { NotifyPrefs.setShowPreviews(it) }
