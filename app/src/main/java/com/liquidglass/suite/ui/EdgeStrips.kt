@@ -44,6 +44,7 @@ object EdgeStrips {
     private var host: Context? = null
     private var scope: CoroutineScope? = null
     private var receiver: BroadcastReceiver? = null
+    private var lastRetry = 0L
 
     /** Which strip was last touched and when (for the Samsung-panel catch). */
     @Volatile
@@ -55,6 +56,9 @@ object EdgeStrips {
         private set
 
     val attached: Boolean get() = strips.isNotEmpty()
+
+    /** How many of the two top-edge strips are really on screen (for the helper report). */
+    val stripsCount: Int get() = strips.size
 
     fun attach(service: Context) {
         if (strips.isNotEmpty()) return
@@ -103,6 +107,28 @@ object EdgeStrips {
     fun refresh() {
         val context = host ?: return
         val wm = manager ?: return
+        // Android sometimes refuses a window for a moment while the helper is
+        // still connecting: the strip that failed is put back on the next refresh,
+        // so half of the top edge never stays dead.
+        if (strips.size < 2) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastRetry > 1_500L) {
+                lastRetry = now
+                val added = listOf(PanelKind.Control, PanelKind.Notifications)
+                    .filter { kind -> strips.none { it.kind == kind } }
+                    .mapNotNull { kind ->
+                        add(
+                            context, wm,
+                            if (kind == PanelKind.Control) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START,
+                            kind,
+                        )
+                    }
+                if (added.isNotEmpty()) {
+                    strips = strips + added
+                    HelperLog.note(context, "Strips: put back ${added.size} (now ${strips.size})")
+                }
+            }
+        }
         val wanted = ControlCenterPrefs.handle.value && !locked(context)
         val paint = ControlCenterPrefs.showStrips.value
         val width = context.resources.displayMetrics.widthPixels

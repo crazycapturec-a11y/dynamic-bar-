@@ -143,6 +143,7 @@ class IslandService : Service() {
         // error). Then nothing works over other apps, so say so in our notification.
         coroutineScope.launch {
             var shown = false
+            var lastRepair = 0L
             while (true) {
                 val stopped = DepthCaptureService.status(this@IslandService) ==
                     com.liquidglass.suite.lockscreen.HelperStatus.Stopped
@@ -151,6 +152,30 @@ class IslandService : Service() {
                     runCatching {
                         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                             .notify(NOTIFICATION_ID, buildNotification(helperStopped = stopped))
+                    }
+                }
+                // Switched on but not running: put it back ourselves when Android
+                // lets the app write that list (secure settings, granted once over
+                // USB). Otherwise the notification keeps saying what to do.
+                val now = android.os.SystemClock.uptimeMillis()
+                if (stopped && com.liquidglass.suite.ui.HelperRepair.possible(this@IslandService) &&
+                    now - lastRepair > 60_000L
+                ) {
+                    lastRepair = now
+                    val fixed = com.liquidglass.suite.ui.HelperRepair.bounce(
+                        this@IslandService,
+                        DepthCaptureService::class.java,
+                    )
+                    com.liquidglass.suite.ui.HelperLog.note(
+                        this@IslandService,
+                        if (fixed) "Depth helper: put back by the app" else "Depth helper: put back failed",
+                    )
+                    if (fixed) {
+                        shown = false
+                        runCatching {
+                            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                                .notify(NOTIFICATION_ID, buildNotification(helperStopped = false))
+                        }
                     }
                 }
                 kotlinx.coroutines.delay(5_000L)

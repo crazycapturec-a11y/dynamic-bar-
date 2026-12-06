@@ -88,6 +88,7 @@ import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.standby.StandByPrefs
 import com.liquidglass.suite.standby.StandByTrigger
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The pages of the settings app. */
@@ -1207,14 +1208,40 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     when (helper) {
         com.liquidglass.suite.lockscreen.HelperStatus.Running ->
             SetRow("Accessibility helper", value = "Running \u2713")
-        com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> SetRow(
-            "Helper has stopped",
-            subtitle = "Android shows it ON, but it is not running (Android stops it after an error). " +
-                "Open it, turn \u201cLiquid Glass lock screen depth\u201d OFF, then ON again.",
-            action = "Fix",
-            titleColor = Color(0xFFFF453A),
-            onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
-        )
+        com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> {
+            val repairScope = androidx.compose.runtime.rememberCoroutineScope()
+            val canRepair = com.liquidglass.suite.ui.HelperRepair.possible(context)
+            SetRow(
+                "Helper has stopped",
+                subtitle = if (canRepair) {
+                    "Android shows it ON, but it is not running (Android stops it after an error). " +
+                        "Tap Fix and the app switches it off and on again for you."
+                } else {
+                    "Android shows it ON, but it is not running (Android stops it after an error). " +
+                        "Open it, turn \u201cLidox lock screen depth\u201d OFF, then ON again."
+                },
+                action = "Fix",
+                titleColor = Color(0xFFFF453A),
+                onClick = {
+                    if (!canRepair) {
+                        com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
+                    } else {
+                        repairScope.launch {
+                            val fixed = com.liquidglass.suite.ui.HelperRepair.bounce(
+                                context, com.liquidglass.suite.lockscreen.DepthCaptureService::class.java,
+                            )
+                            HelperLog.note(
+                                context,
+                                if (fixed) "Depth helper: put back from Settings" else "Depth helper: put back failed from Settings",
+                            )
+                            actions.toast(
+                                if (fixed) "Helper is running again" else "Could not put it back — open Accessibility and toggle it",
+                            )
+                        }
+                    }
+                },
+            )
+        }
         com.liquidglass.suite.lockscreen.HelperStatus.Off -> SetRow(
             "Needs the accessibility helper",
             subtitle = "Only the helper can sit above the status bar to catch the swipe.",
