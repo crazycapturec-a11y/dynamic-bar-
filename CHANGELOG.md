@@ -3,6 +3,14 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.22.3
+
+Installs over 1.22.2. Fix: app notifications didn't show in the island.
+
+- New notifications from apps (WhatsApp, messages, email, …) now come out of the Dynamic Island everywhere: over any app and on the home screen. Tap one to open that chat.
+- Before, while the phone was unlocked, "Banners over every app" and "Banners on the home screen" (both on by default) showed them as banners at the top instead, so the island only got them on the lock screen. Both are now off by default.
+- If you prefer iOS banners, turn them back on in Settings → Notifications.
+
 ## 1.22.2
 
 Installs over 1.22.1. Fix: Answer in the island still didn't pick up phone calls.
