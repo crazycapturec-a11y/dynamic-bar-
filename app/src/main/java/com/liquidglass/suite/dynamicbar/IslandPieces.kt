@@ -106,6 +106,8 @@ internal enum class GlyphKind {
     /** ☆ Favourite (outline) and ★ (filled, already liked). */
     Star,
     StarFilled,
+    /** ✕ (timer cancel, like iPhone). */
+    Close,
 }
 
 @Composable
@@ -375,6 +377,14 @@ internal fun Glyph(kind: GlyphKind, color: Color, size: Dp, modifier: Modifier =
                     strokeWidth = w * 0.11f,
                     cap = StrokeCap.Round,
                 )
+            }
+
+            GlyphKind.Close -> {
+                val stroke = w * 0.11f
+                val a = w * 0.3f
+                val b = w * 0.7f
+                drawLine(color, Offset(a, a), Offset(b, b), stroke, StrokeCap.Round)
+                drawLine(color, Offset(b, a), Offset(a, b), stroke, StrokeCap.Round)
             }
 
             GlyphKind.Answer, GlyphKind.Decline -> {

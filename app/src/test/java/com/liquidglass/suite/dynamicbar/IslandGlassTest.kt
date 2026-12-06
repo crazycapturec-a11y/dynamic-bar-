@@ -10,9 +10,9 @@ class IslandGlassTest {
 
     @Test
     fun clearGlassStillReadable() {
-        assertEquals(0.38f, IslandLook.glassAlpha(0), 0.001f)
-        assertEquals(0.88f, IslandLook.glassAlpha(100), 0.001f)
-        assertTrue(IslandLook.glassAlpha(55) in 0.38f..0.88f)
+        assertEquals(0.62f, IslandLook.glassAlpha(0), 0.001f)
+        assertEquals(0.95f, IslandLook.glassAlpha(100), 0.001f)
+        assertTrue(IslandLook.glassAlpha(60) in 0.62f..0.95f)
         assertEquals(IslandLook.glassAlpha(100), IslandLook.glassAlpha(250), 0.001f)
     }
 

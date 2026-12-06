@@ -249,14 +249,26 @@ class IslandService : Service() {
             // power saving (and "Remove animations") set Android's animation scale
             // to 0, which froze the waveform and skipped the Face ID animation.
             setParentCompositionContext(islandRecomposer())
-            setContent { IslandOverlay(onHidden = { hidden -> setIslandTouchable(!hidden) }) }
+            setContent {
+                IslandOverlay(
+                    onHidden = { hidden -> setIslandTouchable(!hidden) },
+                    onWindowWidth = { px -> setIslandWidth(px) },
+                )
+            }
         }
         // A tap anywhere outside the island folds it back to the resting pill.
         val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(
+                compose,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL or Gravity.TOP,
+                ),
+            )
         }
 
         // The window is only as wide as the island itself: a full-width window
@@ -455,6 +467,21 @@ class IslandService : Service() {
 
     private fun handleWanted(badge: LockBadge): Boolean =
         badge != LockBadge.Locked && badge != LockBadge.Scanning
+
+    /**
+     * Sizes the island window to what the island needs. It used to wrap its
+     * content, but Android caps a wrap-content window at its dialog width
+     * (about 320 dp), so the open card was cut off at both sides.
+     */
+    private fun setIslandWidth(widthPx: Int) {
+        val view = composeView ?: return
+        val layout = params ?: return
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val width = widthPx.coerceIn(dp(40), screenWidth)
+        if (layout.width == width) return
+        layout.width = width
+        runCatching { windowManager?.updateViewLayout(view, layout) }
+    }
 
     /** While the idle island is hidden, taps go straight to the app underneath. */
     private fun setIslandTouchable(touchable: Boolean) {
@@ -680,7 +707,7 @@ class IslandService : Service() {
 }
 
 @Composable
-private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
+private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}, onWindowWidth: (Int) -> Unit = {}) {
     val context = LocalContext.current
     val content by IslandController.content.collectAsState()
     val geometry by IslandPrefs.geometry.collectAsState()
@@ -726,6 +753,7 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
                 onSeek = { position -> MediaActions.seekTo(position) },
                 hideWhenIdle = hideIdle,
                 onHiddenChange = onHidden,
+                onWindowWidth = onWindowWidth,
             )
         }
     }

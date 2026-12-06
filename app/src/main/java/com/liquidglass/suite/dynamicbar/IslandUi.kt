@@ -191,6 +191,12 @@ fun DynamicIsland(
     onHiddenChange: (Boolean) -> Unit = {},
     /** Settings previews: show the open card without a tap. */
     forceExpanded: Boolean = false,
+    /**
+     * The overlay window's width in px, so the service can size the window
+     * to fit. A WRAP_CONTENT window is capped by Android at its "dialog
+     * width" (about 320 dp), which cut the open card off on both sides.
+     */
+    onWindowWidth: (Int) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -435,7 +441,7 @@ fun DynamicIsland(
             abs(widthAnim.value - targetWidth.value) < 0.6f &&
                 abs(heightAnim.value - targetHeight.value) < 0.6f
         }.first { it }
-        frameWidth = targetWidth + 12.dp
+        frameWidth = targetWidth + FrameSettleWidth
         frameHeight = targetHeight + 4.dp
     }
 
@@ -512,6 +518,11 @@ fun DynamicIsland(
         dotOutside || dotOutAlpha > 0.01f -> PrivacyDotRoom + 6.dp
         else -> 0.dp
     }
+
+    // Window width: the settled frame (two changes per animation, not one a
+    // frame), the bubbles' room on both sides and the shadow room.
+    val windowWidthPx = with(density) { (frameWidth + reserve * 2 + EdgeRoom * 2).roundToPx() }
+    LaunchedEffect(windowWidthPx) { onWindowWidth(windowWidthPx) }
 
     fun setExpanded(value: Boolean) {
         if (value == expanded) return
@@ -991,6 +1002,9 @@ private fun PlaySuggestion(content: IslandContent.Status, onAction: (IslandActio
 /** Extra room the window keeps while the island springs open (covers the overshoot). */
 private val FrameSlackWidth = 28.dp
 private val FrameSlackHeight = 22.dp
+
+/** Room kept round the settled island for the press swell and a pull (window never clips them). */
+private val FrameSettleWidth = 22.dp
 
 /** iOS-style rubber band: follows the finger at first, then resists. */
 private fun rubberBand(distance: Dp, limit: Dp): Dp {
@@ -1750,7 +1764,7 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
         }
         Spacer(Modifier.width(12.dp))
         PopIn(delayMs = 130L, from = 0.5f) {
-            RoundButton(GlyphKind.Decline, 50.dp, Color.White.copy(alpha = 0.18f), iconColor = Color.White) {
+            RoundButton(GlyphKind.Close, 50.dp, Color.White.copy(alpha = 0.2f), iconColor = Color.White) {
                 onAction(IslandAction.CancelTimer)
             }
         }

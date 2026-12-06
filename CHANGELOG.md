@@ -3,6 +3,14 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.38
+
+Installs over 1.37 (or tap Install on the Software Update banner). Fixes the open island being cut off.
+
+- **The open island is no longer cut off at the sides.** Android was limiting the island's window to about 320 dp, so the artwork, the times, the timer buttons and "Timer 4:34" were chopped off. The window now grows to fit the whole card.
+- **Glass is easier to read:** the open island lets less of the screen behind show through, so text under it no longer mixes with the song name. Settings → Position & Camera → Open island look → Glass slider still goes from Clear to Tinted.
+- **The timer's grey button is now an ✕**, like iPhone (it showed a phone hang-up icon).
+
 ## 1.37
 
 Installs over 1.36 (or tap Install on the Software Update banner). The island looks like your iOS 27 pictures.
