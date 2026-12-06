@@ -63,12 +63,17 @@ object NotifyPrefs {
     private val opacityPref = FloatPref("card_opacity", 1f)
     private val raisePref = IntPref("raise_dp", 0)
 
+    // Notification Centre (home screen), iOS 26 / 27
+    private val centreGlassPref = FloatPref("centre_glass", 0.35f)
+    private val centreCompactPref = BooleanPref("centre_compact_clock", false)
+
     private val all = listOf(
         iosPref.asPref(), groupPref.asPref(), messengersFirstPref.asPref(), hideTextPref.asPref(),
         playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), alwaysOnLockPref.asPref(), homeBannersPref.asPref(), bannersEverywherePref.asPref(), stayAfterUnlockPref.asPref(), showPreviewsPref, adsPref.asPref(), screenshotsPref.asPref(),
         systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
         keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
         presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
+        centreGlassPref, centreCompactPref.asPref(),
     )
 
     val iosNotifications: StateFlow<Boolean> = iosPref.state
@@ -109,6 +114,11 @@ object NotifyPrefs {
     val cardBrightness: StateFlow<Float> = brightnessPref.state
     val cardOpacity: StateFlow<Float> = opacityPref.state
     val raiseDp: StateFlow<Int> = raisePref.state
+
+    /** iOS 27 Liquid Glass slider for Notification Centre: 0 = Transparent, 1 = More Tinted. */
+    val centreGlass: StateFlow<Float> = centreGlassPref.state
+    /** iOS 27 compact clock: a small time beside the date instead of the big clock. */
+    val centreCompactClock: StateFlow<Boolean> = centreCompactPref.state
 
     /** Graphite, black, blue, purple, wine, green, olive, white, like the reference. */
     val Presets = listOf(
@@ -151,6 +161,8 @@ object NotifyPrefs {
     fun setSummaryApps(value: Set<String>) = summaryAppsPref.set(prefs, value)
     fun setRaiseDp(value: Int) = raisePref.set(prefs, value.coerceIn(0, 80))
     fun setCardOpacity(value: Float) = opacityPref.set(prefs, value.coerceIn(0.2f, 1f))
+    fun setCentreGlass(value: Float) = centreGlassPref.set(prefs, value.coerceIn(0f, 1f))
+    fun setCentreCompactClock(value: Boolean) = centreCompactPref.set(prefs, value)
 
     fun addKeyword(word: String) {
         val clean = word.trim()

@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,12 +22,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,65 +49,75 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.liquidglass.suite.R
+import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.QuickSettings
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeStore
 import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
 import com.liquidglass.suite.lockscreen.CardStyle
+import com.liquidglass.suite.lockscreen.LockClock
+import com.liquidglass.suite.lockscreen.LockPlayer
 import com.liquidglass.suite.lockscreen.NoticeStacks
-import com.liquidglass.suite.lockscreen.cardTextColor
 import com.liquidglass.suite.lockscreen.rememberCardColor
+import com.liquidglass.suite.lockscreen.rememberClockLook
+import com.liquidglass.suite.lockscreen.swipeToClear
 import com.liquidglass.suite.notify.NotifyPrefs
 import com.liquidglass.suite.notify.Verdict
 import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.LocalBackdrop
-import com.liquidglass.suite.ui.liquidGlass
+import com.liquidglass.suite.ui.glass
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * iOS 17 / 18 Notification Centre, pulled down from the left of the home screen.
+ * iOS 26 / 27 Notification Centre, pulled down from the top-left of the home screen.
  *
- * It is the lock screen over the blurred wallpaper: the date and a big clock
- * at the top, then the notifications, grouped into one stack per app (tap a
- * stack to fan it out, swipe a card or a stack sideways to clear it), the
- * torch and camera buttons in the bottom corners, and a swipe up to put it
- * away.
+ * Like iPhone it is the Lock Screen sliding down over everything: your
+ * wallpaper (sharp, not frosted), the date and the big Liquid Glass clock (or
+ * the iOS 27 compact clock), and the notifications resting at the bottom on
+ * clear Liquid Glass cards, one stack per app. Tap a stack to fan it out,
+ * swipe a card sideways to clear it, swipe the player away (iOS 27), and
+ * swipe up to put it all back. How clear or tinted the glass is follows the
+ * Liquid Glass slider in Settings → Lock Screen → Notifications.
  */
 @Composable
 fun NotificationCentre(onDismiss: () -> Unit) {
     val all by NoticeStore.items.collectAsState()
     val messengersFirst by NotifyPrefs.messengersFirst.collectAsState()
     val hideText by NotifyPrefs.hideText.collectAsState()
-    val cardBrightness by NotifyPrefs.cardBrightness.collectAsState()
-    val cardSaturation by NotifyPrefs.cardSaturation.collectAsState()
+    val tint by NotifyPrefs.centreGlass.collectAsState()
+    val compactClock by NotifyPrefs.centreCompactClock.collectAsState()
+    val music by IslandController.nowPlaying.collectAsState()
     val cardFill = rememberCardColor()
+    // iOS 27 slider: Transparent shows the wallpaper bending through clear
+    // glass; More Tinted fills the card for easy reading.
     val cardStyle = CardStyle(
-        fill = cardFill,
-        text = cardTextColor(cardBrightness, cardSaturation),
+        fill = cardFill.copy(alpha = (cardFill.alpha * (0.14f + 0.86f * tint)).coerceIn(0.06f, 0.95f)),
+        text = Color.White,
         glass = true,
         hideText = hideText,
+        clearGlass = tint < 0.6f,
     )
-    // Filter & Summary: hidden and held-back notifications stay out; the player
-    // is in Control Centre, so media notifications do not repeat here.
+    // Filter & Summary: hidden and held-back notifications stay out; the
+    // player has its own card, so media notifications do not repeat.
     val shown = remember(all) {
         all.filter { it.verdict.inCenter && it.verdict != Verdict.Summary && !it.isMedia }
             .sortedByDescending { it.postedAt }
@@ -123,6 +137,10 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     val clockPattern = remember { if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm" }
     val clock = remember(now, clockPattern) { SimpleDateFormat(clockPattern, Locale.getDefault()).format(now) }
     val date = remember(now) { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(now) }
+
+    // iOS 27: the player can be swiped away here without stopping the music.
+    var hiddenTrack by remember { mutableStateOf<String?>(null) }
+    val player = music?.takeIf { it.title.isNotBlank() && "${it.title}|${it.artist}" != hiddenTrack }
 
     val open: (ActiveNotice) -> Unit = { notice ->
         runCatching { notice.contentIntent?.send() }.onFailure {
@@ -149,88 +167,87 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                 onClick = {},
             )
     ) {
-        BlurredWallpaper()
+        Wallpaper()
 
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 12.dp)
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // The real status bar stays visible above.
             Spacer(Modifier.statusBarsPadding())
 
-            // iOS: the date sits above the big clock, both centred.
-            Text(
-                text = date,
-                color = Color.White.copy(alpha = 0.92f),
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 18.dp),
-            )
-            Text(
-                text = clock,
-                color = Color.White.copy(alpha = 0.96f),
-                fontSize = 96.sp,
-                lineHeight = 100.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-2).sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(18.dp))
-
-            if (shown.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    Text(
-                        text = "No Older Notifications",
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 26.dp),
-                    )
-                }
+            if (compactClock) {
+                CompactClock(date, clock)
             } else {
-                // iOS: the newest sit right under the clock; the rest go under a
-                // "Notification Centre" heading with its clear (×) button.
-                val dayAgo = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-                val recent = shown.filter { it.postedAt >= dayAgo }
-                val older = shown.filter { it.postedAt < dayAgo }
+                BigClock(date, clock)
+            }
+
+            // Notifications rest at the bottom, like the iOS 16+ stack; scroll up for more.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val room = maxHeight
                 Column(
                     Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = room),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
                 ) {
-                    CentreHeading("Notification Centre")
-                    if (recent.isNotEmpty()) {
-                        NoticeStacks(
-                            notices = recent,
-                            style = cardStyle,
-                            group = true,
-                            messengersFirst = messengersFirst,
-                            limit = Int.MAX_VALUE,
-                            onOpen = open,
-                        )
+                    if (player != null) {
+                        Box(Modifier.swipeToClear(true) { hiddenTrack = "${player.title}|${player.artist}" }) {
+                            LockPlayer(
+                                music = player,
+                                style = cardStyle,
+                                showArt = true,
+                                onOutput = { QuickSettings.openCast(context) },
+                            )
+                        }
                     }
-                    if (older.isNotEmpty()) {
-                        Text(
-                            "Earlier",
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 8.dp),
-                        )
-                        NoticeStacks(
-                            notices = older,
-                            style = cardStyle,
-                            group = true,
-                            messengersFirst = messengersFirst,
-                            limit = Int.MAX_VALUE,
-                            onOpen = open,
-                        )
+                    if (shown.isEmpty()) {
+                        if (player == null) {
+                            Text(
+                                text = "No Older Notifications",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 18.dp),
+                            )
+                        }
+                    } else {
+                        // iOS: the newest stacks sit right above the torch and
+                        // camera; anything older than a day goes under "Earlier".
+                        val dayAgo = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+                        val recent = shown.filter { it.postedAt >= dayAgo }
+                        val older = shown.filter { it.postedAt < dayAgo }
+                        CentreHeading()
+                        if (older.isNotEmpty()) {
+                            SectionLabel("Earlier")
+                            NoticeStacks(
+                                notices = older,
+                                style = cardStyle,
+                                group = true,
+                                messengersFirst = messengersFirst,
+                                limit = Int.MAX_VALUE,
+                                onOpen = open,
+                            )
+                            if (recent.isNotEmpty()) SectionLabel("Today")
+                        }
+                        if (recent.isNotEmpty()) {
+                            NoticeStacks(
+                                notices = recent,
+                                style = cardStyle,
+                                group = true,
+                                messengersFirst = messengersFirst,
+                                limit = Int.MAX_VALUE,
+                                onOpen = open,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(4.dp))
                 }
             }
 
@@ -240,13 +257,18 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     }
 }
 
-/** The home wallpaper, blurred and dimmed a little, like iOS behind its Notification Centre. */
+/**
+ * The wallpaper, sharp like the iOS 26 Lock Screen (the frosted one only while
+ * the sharp one loads), with a light shade at the bottom for the cards.
+ */
 @Composable
-private fun BlurredWallpaper() {
-    val picture = LocalBackdrop.current?.images?.frostedImage ?: FrostedBackdrop.image
-    if (picture != null) {
+private fun Wallpaper() {
+    val picture = rememberHomeGlassPicture()
+    val sharp = remember(picture) { picture?.asImageBitmap() }
+    val image = sharp ?: LocalBackdrop.current?.images?.clearImage ?: FrostedBackdrop.image
+    if (image != null) {
         Image(
-            bitmap = picture,
+            bitmap = image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -256,23 +278,91 @@ private fun BlurredWallpaper() {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.10f),
-                        0.5f to Color.Black.copy(alpha = 0.18f),
-                        1f to Color.Black.copy(alpha = 0.32f),
+                        0f to Color.Black.copy(alpha = 0.16f),
+                        0.45f to Color.Black.copy(alpha = 0.06f),
+                        1f to Color.Black.copy(alpha = 0.34f),
                     )
                 )
         )
     } else {
-        Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E).copy(alpha = 0.92f)))
+        Box(Modifier.fillMaxSize().background(Color(0xFF101014)))
     }
 }
 
+/** iOS 26: the date over the big Liquid Glass clock, in your lock screen's font and material. */
+@Composable
+private fun BigClock(date: String, clock: String) {
+    val look = rememberClockLook()
+    val screen = LocalConfiguration.current.screenHeightDp.dp
+    Text(
+        text = date,
+        color = Color.White.copy(alpha = 0.92f),
+        fontSize = 19.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 14.dp),
+    )
+    Spacer(Modifier.height(4.dp))
+    LockClock(
+        time = clock,
+        look = look,
+        modifier = Modifier
+            .fillMaxWidth(0.82f)
+            .height(screen * 0.19f),
+    )
+    Spacer(Modifier.height(14.dp))
+}
+
+/** iOS 27 compact clock: a small time in the top row beside the date. */
+@Composable
+private fun CompactClock(date: String, clock: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 18.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = date.substringBefore(' '),
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = date.substringAfter(' '),
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Text(
+            text = clock,
+            color = Color.White.copy(alpha = 0.96f),
+            fontSize = 50.sp,
+            lineHeight = 52.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-1).sp,
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        color = Color.White.copy(alpha = 0.8f),
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 8.dp, top = 6.dp),
+    )
+}
+
 /**
- * "Notification Centre" with the iOS clear button: tap × and it widens into
- * "Clear", tap again to clear everything.
+ * "Notification Centre" with the iOS 26 glass clear button: tap × and it
+ * stretches into "Clear", tap again to clear everything.
  */
 @Composable
-private fun CentreHeading(title: String) {
+private fun CentreHeading() {
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(confirm) {
         if (confirm) {
@@ -281,11 +371,11 @@ private fun CentreHeading(title: String) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            title,
+            "Notification Centre",
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
@@ -293,30 +383,28 @@ private fun CentreHeading(title: String) {
         )
         AnimatedContent(
             targetState = confirm,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.8f))
+            },
             label = "clearAll",
         ) { asking ->
             if (asking) {
-                Text(
-                    "Clear",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
+                Box(
+                    Modifier
+                        .glass(corner = 17.dp, tint = Color.White.copy(alpha = 0.16f), clear = true)
                         .clickable {
                             confirm = false
                             NotificationRelay.clearAll()
                         }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                ) {
+                    Text("Clear", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             } else {
                 Box(
                     Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .size(34.dp)
+                        .glass(circle = true, tint = Color.White.copy(alpha = 0.12f), clear = true)
                         .clickable { confirm = true },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -324,7 +412,7 @@ private fun CentreHeading(title: String) {
                         painterResource(R.drawable.ic_cc_close),
                         contentDescription = "Clear all notifications",
                         tint = Color.White,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
@@ -338,26 +426,25 @@ private fun BottomBar(context: Context) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 30.dp, vertical = 10.dp),
+            .padding(start = 30.dp, end = 30.dp, top = 12.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CornerButton(R.drawable.ic_cc_torch, "Torch", active = torchOn) {
+        GlassButton(R.drawable.ic_cc_torch, "Torch", active = torchOn) {
             if (!QuickSettings.hasTorch(context)) {
                 Toast.makeText(context, "Flashlight is not available", Toast.LENGTH_SHORT).show()
             } else {
                 torchOn = QuickSettings.toggleTorch(context)
             }
         }
-        // The home bar: a hint that a swipe up closes it.
+        // The home bar: a swipe up closes it.
         Box(
             Modifier
                 .width(134.dp)
                 .height(5.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.85f))
+                .background(Color.White.copy(alpha = 0.85f), CircleShape)
         )
-        CornerButton(R.drawable.ic_cc_camera, "Camera") {
+        GlassButton(R.drawable.ic_cc_camera, "Camera") {
             runCatching {
                 context.startActivity(
                     Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -367,11 +454,12 @@ private fun BottomBar(context: Context) {
     }
 }
 
+/** iOS 26 lock-screen button: a clear glass lens that swells under the finger. */
 @Composable
-private fun CornerButton(@DrawableRes icon: Int, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun GlassButton(@DrawableRes icon: Int, label: String, active: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 1.12f else 1f, spring(0.55f, 500f), label = "corner")
+    val scale by animateFloatAsState(if (pressed) 1.15f else 1f, spring(0.55f, 500f), label = "glassButton")
     val base = Modifier
         .size(50.dp)
         .graphicsLayer {
@@ -379,14 +467,12 @@ private fun CornerButton(@DrawableRes icon: Int, label: String, active: Boolean 
             scaleY = scale
         }
     val styled = if (active) {
-        base.clip(CircleShape).background(Color.White)
+        base.background(Color.White, CircleShape)
     } else {
-        base.liquidGlass(CircleShape, fill = 0.10f, border = 0.50f, elevation = 8.dp)
-            .background(Color.Black.copy(alpha = 0.25f), CircleShape)
+        base.glass(circle = true, tint = Color.Black.copy(alpha = 0.10f), clear = true)
     }
     Box(
-        styled
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        styled.clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

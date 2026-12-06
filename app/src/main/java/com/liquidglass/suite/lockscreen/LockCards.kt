@@ -71,6 +71,8 @@ data class CardStyle(
     val glass: Boolean = true,
     /** "Hide text": only the app and the sender are shown. */
     val hideText: Boolean = false,
+    /** iOS 26 clear Liquid Glass: the sharp wallpaper bends through the card instead of a frosted one. */
+    val clearGlass: Boolean = false,
 )
 
 /** Groups and orders lock-screen notifications like iOS. Pure, unit tested. */
@@ -203,7 +205,7 @@ private fun NoticeStack(stack: List<ActiveNotice>, style: CardStyle, onLongClick
 private fun Modifier.cardSurface(style: CardStyle, alphaScale: Float = 1f): Modifier {
     val fill = style.fill.copy(alpha = style.fill.alpha * alphaScale)
     return if (style.glass) {
-        this.glass(corner = CardCorner, tint = fill)
+        this.glass(corner = CardCorner, tint = fill, clear = style.clearGlass)
     } else {
         this
             .clip(CardShape)

@@ -3,6 +3,17 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.31
+
+Installs over 1.30. Notification Centre rebuilt again, this time like **iOS 26 / 27** (Liquid Glass).
+
+- **The Lock Screen slides down:** your wallpaper stays sharp (not frosted), with the date and the big **Liquid Glass clock** in your lock screen's own font and glass at the top.
+- **Compact clock (iOS 27):** turn it on to get a small time next to the date, so the wallpaper gets the whole screen.
+- **Clear Liquid Glass cards:** the wallpaper bends through each notification like real glass. Notifications rest at the **bottom** of the screen, one stack per app. Tap a stack to open it, swipe sideways to clear, scroll up for older ones ("Earlier").
+- **Liquid Glass slider (iOS 27):** Settings → Lock Screen → Notifications → Notification Centre. Drag left for Transparent, right for More Tinted (easier to read).
+- **Now Playing card** with the song, scrub bar and controls; swipe it away (iOS 27) and the music keeps playing.
+- **Glass × button** that stretches into "Clear", and glass torch / camera lenses in the bottom corners that swell when pressed.
+
 ## 1.30
 
 Installs over 1.29. Seven fixes for the phone, all in one update.
