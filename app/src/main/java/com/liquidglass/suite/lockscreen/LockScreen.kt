@@ -634,18 +634,19 @@ private fun DateLine(weather: WeatherSnapshot?, fahrenheit: Boolean) {
         Text(
             text = text,
             color = Color.White.copy(alpha = 0.95f),
-            fontSize = 20.sp,
+            // iOS lock-screen date: ~17 pt semibold above the clock.
+            fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             style = ShadowedText,
         )
         if (weather != null) {
             Spacer(Modifier.width(10.dp))
-            WeatherGlyph(weather.sky, weather.isDay, 18.dp)
+            WeatherGlyph(weather.sky, weather.isDay, 16.dp)
             Spacer(Modifier.width(4.dp))
             Text(
                 text = WeatherCodes.degrees(weather.temperatureC, fahrenheit),
                 color = Color.White.copy(alpha = 0.95f),
-                fontSize = 20.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = ShadowedText,
             )

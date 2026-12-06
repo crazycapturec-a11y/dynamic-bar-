@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import com.liquidglass.suite.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -137,64 +141,58 @@ fun NotificationCentre(onDismiss: () -> Unit) {
             // The real status bar stays visible above the panel.
             Spacer(Modifier.statusBarsPadding())
 
-            Text(
-                text = clock,
-                color = Color.White,
-                fontSize = 54.sp,
-                lineHeight = 58.sp,
-                fontWeight = FontWeight.Light,
-                letterSpacing = (-2).sp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                text = date,
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
-
+            // iOS notification centre is the lock screen: the date sits above
+            // the big thin clock, and clearing everything is an × in a circle.
             Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Notification Centre",
-                    color = Color.White,
+                    text = date,
+                    color = Color.White.copy(alpha = 0.92f),
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
                 if (notices.isNotEmpty()) {
-                    Text(
-                        text = "Clear",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable { NotificationRelay.clearAll() }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickable { NotificationRelay.clearAll() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_cc_close),
+                            contentDescription = "Clear all notifications",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
             }
+            Text(
+                text = clock,
+                color = Color.White,
+                fontSize = 76.sp,
+                lineHeight = 78.sp,
+                fontWeight = FontWeight.Light,
+                letterSpacing = (-3).sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(8.dp))
 
             if (notices.isEmpty()) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(30.dp))
                         Text(
-                            text = "No new notifications",
+                            text = "No New Notifications",
                             color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = "Messages, reminders and app alerts show up here.",
-                            color = Color.White.copy(alpha = 0.4f),
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
                 }
@@ -222,14 +220,7 @@ fun NotificationCentre(onDismiss: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Swipe up or tap outside to close",
-                color = Color.White.copy(alpha = 0.4f),
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            )
+            Spacer(Modifier.height(14.dp))
         }
     }
 }

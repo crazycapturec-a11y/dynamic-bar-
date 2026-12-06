@@ -199,9 +199,9 @@ private fun LibraryTile(
         Spacer(Modifier.height(6.dp))
         Text(
             folder.title,
-            color = Color.White.copy(alpha = 0.85f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -259,7 +259,7 @@ private fun LibraryFolderSheet(
                 Text(
                     folder.title,
                     color = Color.White,
-                    fontSize = 30.sp,
+                    fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

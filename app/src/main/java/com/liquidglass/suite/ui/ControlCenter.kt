@@ -1291,14 +1291,15 @@ private fun TileGrid(
                                         .size(22.dp)
                                         .shadow(3.dp, CircleShape)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF48484A)),
+                                        // iOS edit badge: a light circle with a grey minus.
+                                        .background(Color(0xFFF4F4F6)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         painterResource(R.drawable.ic_cc_minus),
                                         contentDescription = "Remove ${tile.label}",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp),
+                                        tint = Color(0xFF6C6C70),
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
                             }

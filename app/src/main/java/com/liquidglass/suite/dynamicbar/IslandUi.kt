@@ -936,10 +936,12 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
             )
         }
 
+        // iOS shows only the app's icon in the compact island for a
+        // notification; the words wait for the expanded card.
         is IslandContent.Notice -> Split(
             emerge,
             leading = { PopIn { Artwork(content.icon, 22.dp, 11.dp) } },
-            trailing = { SmallLabel(content.title) },
+            trailing = {},
         )
 
         is IslandContent.Status -> Split(

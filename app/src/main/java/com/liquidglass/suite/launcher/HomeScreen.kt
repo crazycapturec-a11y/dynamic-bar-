@@ -61,6 +61,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -96,6 +99,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -554,7 +559,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                         SearchPill { if (onHomePages) openSearch() }
                     }
                 }
-                if (dotsLevel > 0.01f) {
+                // iOS hides the dots when there is only one Home Screen page.
+                if (dotsLevel > 0.01f && pageCount > 1) {
                     Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
                         PageDots(page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1), count = pageCount)
                     }
@@ -746,7 +752,6 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     progress = folderOpen,
                     onDismiss = { openFolder = null },
                     onLaunch = { AppRepository.launch(context, it) },
-                    onDelete = { LayoutStore.deleteFolder(folder.id); openFolder = null },
                 )
             }
         }
@@ -950,11 +955,13 @@ private fun GridItem(
                     .padding(start = if (isWidget) 2.dp else 6.dp, top = if (isWidget) 2.dp else 4.dp)
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF5A5A60).copy(alpha = 0.92f))
+                    .background(Color(0xFFF4F4F6))
+                    .shadow(2.dp, CircleShape)
                     .clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color.White, modifier = Modifier.size(15.dp))
+                // iOS badge: a light circle with a grey minus.
+                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color(0xFF6C6C70), modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -999,8 +1006,8 @@ private fun WidgetCell(
         Text(
             text = widgetLabel(widget.kind),
             color = Color.White,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
         )
     }
@@ -1061,8 +1068,8 @@ internal fun AppCell(
             Text(
                 text = app.label,
                 color = Color.White,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -1108,8 +1115,8 @@ private fun FolderCell(
         Text(
             text = folder.name,
             color = Color.White,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1241,8 +1248,8 @@ private fun PageDots(page: Int, count: Int) {
         repeat(count) { index ->
             Box(
                 Modifier
-                    .padding(horizontal = 3.dp)
-                    .size(6.dp)
+                    .padding(horizontal = 3.5.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
                     .background(
                         if (index == page) Color.White.copy(alpha = 0.92f)
@@ -1253,20 +1260,19 @@ private fun PageDots(page: Int, count: Int) {
     }
 }
 
-/** iOS 26 Search pill: a small Liquid Glass capsule above the dock. */
+/** iOS 26 Search pill: a small Liquid Glass capsule with just the magnifier. */
 @Composable
 private fun SearchPill(onClick: () -> Unit) {
-    Row(
+    Box(
         Modifier
             .height(32.dp)
+            .width(46.dp)
             .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics { contentDescription = "Search" },
+        contentAlignment = Alignment.Center,
     ) {
-        MagnifyingGlass(Color.White.copy(alpha = 0.9f), 13.dp)
-        Spacer(Modifier.width(6.dp))
-        Text("Search", color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        MagnifyingGlass(Color.White.copy(alpha = 0.92f), 15.dp)
     }
 }
 
@@ -1478,7 +1484,6 @@ private fun FolderDialog(
     style: IconStyle,
     onDismiss: () -> Unit,
     onLaunch: (AppEntry) -> Unit,
-    onDelete: () -> Unit,
     progress: Float = 1f,
 ) {
     BackHandler(onBack = onDismiss)
@@ -1505,51 +1510,52 @@ private fun FolderDialog(
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(folder.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            for (row in 0 until 3) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    for (col in 0 until 3) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            members.getOrNull(row * 3 + col)?.let { app ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .padding(vertical = 6.dp)
-                                        .pointerInput(app.key) {
-                                            detectTapGestures(onTap = { onLaunch(app) })
-                                        },
-                                ) {
-                                    AppIcon(app, 48.dp, style)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = app.label,
-                                        color = Color.White,
-                                        fontSize = 9.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.width(70.dp),
-                                    )
+            Text(folder.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(18.dp))
+            // An opened iOS folder lays its apps out four across, like a page.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 430.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                val rows = (members.size + 3) / 4
+                for (row in 0 until rows) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        for (col in 0 until 4) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                members.getOrNull(row * 4 + col)?.let { app ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .padding(vertical = 7.dp)
+                                            .pointerInput(app.key) {
+                                                detectTapGestures(onTap = { onLaunch(app) })
+                                            },
+                                    ) {
+                                        AppIcon(app, 58.dp, style)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = app.label,
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            style = LabelStyle,
+                                            modifier = Modifier.width(72.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Delete folder",
-                color = Color(0xFFFF6B6B),
-                fontSize = 12.5.sp,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onDelete)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
         }
     }
 }

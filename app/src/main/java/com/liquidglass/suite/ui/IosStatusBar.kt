@@ -172,12 +172,13 @@ fun IosStatusBar(
 
         Spacer(Modifier.weight(1f))
 
-        if (snapshot.wifi) {
-            WifiGlyph(tint)
-            Spacer(Modifier.width(7.dp))
-        }
+        // iOS puts the signal bars first, then Wi-Fi, then the battery.
         if (snapshot.hasSim && snapshot.cellLevel >= 0) {
             CellGlyph(snapshot.cellLevel, tint)
+            Spacer(Modifier.width(7.dp))
+        }
+        if (snapshot.wifi) {
+            WifiGlyph(tint)
             Spacer(Modifier.width(7.dp))
         }
         BatteryGlyph(snapshot.batteryPercent, snapshot.charging, tint)

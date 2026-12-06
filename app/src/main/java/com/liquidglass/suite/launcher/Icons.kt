@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -200,7 +201,12 @@ fun FolderIcon(
     style: IconStyle,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(size * 0.265f)
+    // iOS folders are the same squircle as an app icon, holding a 3 × 3 grid
+    // of mini icons (nine show; the rest wait inside).
+    val shape = RoundedCornerShape(size * 0.2237f)
+    val inset = size * 0.085f
+    val gap = size * 0.030f
+    val mini = (size - inset * 2 - gap * 2) / 3f
     Box(
         modifier
             .size(size)
@@ -211,18 +217,18 @@ fun FolderIcon(
                 )
             )
             .border(0.8.dp, Color.White.copy(alpha = 0.26f), shape)
-            .padding(size * 0.1f),
+            .padding(inset),
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(size * 0.05f)) {
-            for (row in 0 until 2) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            for (row in 0 until 3) {
                 Row(
-                    Modifier.fillMaxSize().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(size * 0.05f),
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                 ) {
-                    for (col in 0 until 2) {
-                        Box(Modifier.weight(1f).fillMaxSize()) {
-                            members.getOrNull(row * 2 + col)?.let { app ->
-                                AppIcon(app, size * 0.36f, style)
+                    for (col in 0 until 3) {
+                        Box(Modifier.size(mini)) {
+                            members.getOrNull(row * 3 + col)?.let { app ->
+                                AppIcon(app, mini, style)
                             }
                         }
                     }
@@ -237,8 +243,8 @@ fun AppLabel(text: String, width: Dp, color: Color = Color.White) {
     Text(
         text = text,
         color = color,
-        fontSize = 10.5.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Normal,
         maxLines = 1,
         softWrap = false,
         modifier = Modifier.width(width),
