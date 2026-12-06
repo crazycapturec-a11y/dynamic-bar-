@@ -1,0 +1,276 @@
+package com.liquidglass.suite.update
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import com.liquidglass.suite.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** One phone release on GitHub (tag `v1.32`, asset `LiquidGlass.apk`). */
+data class Release(
+    val version: String,
+    val notes: String,
+    val apkUrl: String,
+    val apkSize: Long,
+    val page: String,
+)
+
+/** What the Settings banner shows. */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Downloading(val release: Release, val progress: Float) : UpdateState
+    data class Ready(val release: Release, val file: File) : UpdateState
+    data class Failed(val message: String, val release: Release? = null) : UpdateState
+}
+
+/** Pure release logic, unit tested. */
+object UpdateLogic {
+    private val PHONE_TAG = Regex("^v(\\d+(?:\\.\\d+)*)$")
+
+    /** "v1.32" → [1, 32]; Mac tags (`mac-v1.5`) and anything else → null. */
+    fun versionOf(tag: String): List<Int>? =
+        PHONE_TAG.matchEntire(tag.trim())?.groupValues?.get(1)?.split('.')?.map { it.toInt() }
+
+    fun parse(name: String): List<Int> =
+        name.trim().removePrefix("v").split('.').map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
+
+    /** True when [candidate] is a later version than [current] ("1.4" < "1.31" < "1.32"). */
+    fun isNewer(candidate: List<Int>, current: List<Int>): Boolean {
+        for (i in 0 until maxOf(candidate.size, current.size)) {
+            val a = candidate.getOrElse(i) { 0 }
+            val b = current.getOrElse(i) { 0 }
+            if (a != b) return a > b
+        }
+        return false
+    }
+
+    /** The newest published phone release with an APK, from the GitHub releases list. */
+    fun latest(json: String): Release? {
+        val list = JSONArray(json)
+        var best: Release? = null
+        var bestVersion: List<Int>? = null
+        for (i in 0 until list.length()) {
+            val item = list.getJSONObject(i)
+            if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue
+            val tag = item.optString("tag_name")
+            val version = versionOf(tag) ?: continue
+            val assets = item.optJSONArray("assets") ?: continue
+            var url: String? = null
+            var size = 0L
+            for (j in 0 until assets.length()) {
+                val asset = assets.getJSONObject(j)
+                val name = asset.optString("name")
+                if (name.endsWith(".apk", ignoreCase = true) && (url == null || name == APK_NAME)) {
+                    url = asset.optString("browser_download_url")
+                    size = asset.optLong("size")
+                }
+            }
+            if (url.isNullOrBlank()) continue
+            if (bestVersion == null || isNewer(version, bestVersion)) {
+                bestVersion = version
+                best = Release(
+                    version = version.joinToString("."),
+                    notes = shortNotes(item.optString("body")),
+                    apkUrl = url,
+                    apkSize = size,
+                    page = item.optString("html_url"),
+                )
+            }
+        }
+        return best
+    }
+
+    /** The first few bullet points of the release notes, without Markdown. */
+    fun shortNotes(body: String, lines: Int = 4): String =
+        body.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("**Full") }
+            .map { line ->
+                line.removePrefix("- ").removePrefix("* ").replace("**", "").replace("`", "")
+                    .replace(Regex("\\[([^]]*)]\\([^)]*\\)"), "$1")
+            }
+            .take(lines)
+            .joinToString("\n")
+
+    const val APK_NAME = "LiquidGlass.apk"
+}
+
+/**
+ * Updates without going to GitHub, like the Mac app: every time the app opens
+ * it asks GitHub for the newest phone release, downloads the APK in the
+ * background and shows a banner at the top of Settings. One tap on Install
+ * opens Android's own installer.
+ */
+object AppUpdater {
+    private const val RELEASES = "https://api.github.com/repos/crazycapturec-a11y/dynamic-bar-/releases?per_page=30"
+    private const val DIR = "updates"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    /** Set while the user is away allowing "Install unknown apps"; install on return. */
+    @Volatile
+    private var installWhenAllowed = false
+
+    /** Looks for an update and downloads it. [manual] shows "Up to date" / errors. */
+    fun check(context: Context, manual: Boolean = false) {
+        val app = context.applicationContext
+        if (job?.isActive == true) return
+        val current = _state.value
+        if (!manual && (current is UpdateState.Ready || current is UpdateState.Downloading)) return
+        job = scope.launch {
+            if (manual || current !is UpdateState.Ready) _state.value = UpdateState.Checking
+            val release = runCatching { fetchLatest() }.getOrElse {
+                _state.value = if (manual) UpdateState.Failed("Couldn\u2019t reach GitHub. Check your internet.") else UpdateState.Idle
+                return@launch
+            }
+            if (release == null ||
+                !UpdateLogic.isNewer(UpdateLogic.parse(release.version), UpdateLogic.parse(BuildConfig.VERSION_NAME))
+            ) {
+                clearDownloads(app, keep = null)
+                _state.value = if (manual) UpdateState.UpToDate else UpdateState.Idle
+                return@launch
+            }
+            download(app, release)
+        }
+    }
+
+    private fun fetchLatest(): Release? {
+        val connection = (URL(RELEASES).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "LiquidGlass/${BuildConfig.VERSION_NAME}")
+        }
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) error("HTTP ${connection.responseCode}")
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            return UpdateLogic.latest(body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun download(context: Context, release: Release) {
+        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
+        val target = File(dir, "LiquidGlass-${release.version}.apk")
+        clearDownloads(context, keep = target)
+        if (target.exists() && (release.apkSize <= 0 || target.length() == release.apkSize) && isValid(context, target)) {
+            _state.value = UpdateState.Ready(release, target)
+            return
+        }
+        _state.value = UpdateState.Downloading(release, 0f)
+        val part = File(dir, target.name + ".part")
+        val result = runCatching {
+            val connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "LiquidGlass/${BuildConfig.VERSION_NAME}")
+            }
+            try {
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) error("HTTP ${connection.responseCode}")
+                val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.apkSize
+                connection.inputStream.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var done = 0L
+                        var shown = -1
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            done += read
+                            if (total > 0) {
+                                val percent = (done * 100 / total).toInt()
+                                if (percent != shown) {
+                                    shown = percent
+                                    _state.value = UpdateState.Downloading(release, (done.toFloat() / total).coerceIn(0f, 1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+            target.delete()
+            if (!part.renameTo(target)) error("rename")
+            if (!isValid(context, target)) {
+                target.delete()
+                error("The download was damaged")
+            }
+        }
+        _state.value = if (result.isSuccess) {
+            UpdateState.Ready(release, target)
+        } else {
+            part.delete()
+            UpdateState.Failed("Download failed. Tap to try again.", release)
+        }
+    }
+
+    /** The APK must be ours and newer than what is installed. */
+    private fun isValid(context: Context, file: File): Boolean {
+        val pm = context.packageManager
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val archive = pm.getPackageArchiveInfo(file.path, 0)
+            @Suppress("DEPRECATION")
+            val installed = pm.getPackageInfo(context.packageName, 0)
+            archive != null && archive.packageName == context.packageName &&
+                PackageInfoCompat.getLongVersionCode(archive) > PackageInfoCompat.getLongVersionCode(installed)
+        }.getOrDefault(false)
+    }
+
+    private fun clearDownloads(context: Context, keep: File?) {
+        File(context.cacheDir, DIR).listFiles()?.forEach { if (it != keep) it.delete() }
+    }
+
+    /**
+     * Opens Android's installer for the downloaded APK. The first time Android
+     * asks the user to allow "Install unknown apps" for Liquid Glass; the
+     * installer then opens by itself when they come back ([onResume]).
+     */
+    fun install(context: Context) {
+        val ready = _state.value as? UpdateState.Ready ?: return
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            installWhenAllowed = true
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+            return
+        }
+        installWhenAllowed = false
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", ready.file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure {
+            _state.value = UpdateState.Failed("Couldn\u2019t open the installer.", ready.release)
+        }
+    }
+
+    /** The app came back to the front: finish an install the user just allowed. */
+    fun onResume(context: Context) {
+        if (installWhenAllowed && context.packageManager.canRequestPackageInstalls()) install(context)
+    }
+}

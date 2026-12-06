@@ -185,6 +185,12 @@ class DepthCaptureService : AccessibilityService() {
             return instance?.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) == true
         }
 
+        /** Takes a normal Android screenshot (saved to Gallery, with the phone's own preview). */
+        fun systemScreenshot(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            return instance?.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) == true
+        }
+
         /** Pulls down the system Quick Settings (screen recorder, cast, rotation tiles). */
         fun openQuickSettings(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true

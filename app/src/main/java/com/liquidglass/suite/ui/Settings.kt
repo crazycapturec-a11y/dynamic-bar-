@@ -302,6 +302,9 @@ private fun MainPage(
     ) {
         LargeTitle("Settings")
 
+        // A new version downloaded in the background: one tap to install.
+        UpdateBanner()
+
         // App card with the master switch.
         Row(
             Modifier
@@ -408,6 +411,8 @@ private fun MainPage(
         ) { open(Page.Permissions) }
         RowGap()
         NavRow("Tips", R.drawable.ic_set_bulb, SetUi.Orange) { open(Page.Tips) }
+        RowGap()
+        SoftwareUpdateRow()
 
         Spacer(Modifier.height(26.dp))
         Text(
@@ -578,6 +583,20 @@ private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int
             )
         }
         Footnote("The pills slide out of the island for a moment. The torch pill stays until you switch the light off.")
+
+        SectionHeader("Screenshots")
+        val hideShots by IslandPrefs.hideInScreenshots.collectAsState()
+        ToggleRow(
+            "Hide island in screenshots",
+            hideShots,
+            { IslandPrefs.setHideInScreenshots(it) },
+            subtitle = "Keeps the island out of every screenshot and screen recording. Some phones show a black " +
+                "patch in its place \u2014 turn this off if yours does.",
+        )
+        Footnote(
+            "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
+                "taken, and it comes back. These need the accessibility helper.",
+        )
     } else if (tab == 1) {
         IslandAnimationsTab()
     } else {

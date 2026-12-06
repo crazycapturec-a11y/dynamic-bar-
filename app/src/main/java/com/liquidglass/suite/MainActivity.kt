@@ -8,6 +8,7 @@ import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
 import com.liquidglass.suite.ui.LiquidGlassApp
 import com.liquidglass.suite.ui.LiquidGlassTheme
+import com.liquidglass.suite.update.AppUpdater
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,5 +23,17 @@ class MainActivity : ComponentActivity() {
                 LiquidGlassApp()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Software Update: look for a new version every time the app opens.
+        AppUpdater.check(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from "Install unknown apps": open the installer straight away.
+        AppUpdater.onResume(this)
     }
 }

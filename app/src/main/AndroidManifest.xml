@@ -35,6 +35,8 @@
     <!-- Lock screen widgets. Weather comes from the free Open-Meteo service using a
          rough (city-level) location; nothing else is sent anywhere. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Software Update: opens Android's installer for the APK downloaded from GitHub releases. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Devices / Batteries widgets: connected Bluetooth headphones and watches. -->
     <uses-permission android:name="android.permission.BLUETOOTH"
@@ -54,6 +56,17 @@
         android:roundIcon="@drawable/ic_glass"
         android:supportsRtl="true"
         android:theme="@style/Theme.LiquidGlass">
+
+        <!-- Software Update: hands the downloaded APK to Android's installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

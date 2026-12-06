@@ -131,6 +131,15 @@ class IslandService : Service() {
             }
         }
 
+        // "Hide in screenshots": FLAG_SECURE keeps the island out of every
+        // screenshot and screen recording, switched live.
+        coroutineScope.launch {
+            IslandPrefs.hideInScreenshots.drop(1).collect { hide ->
+                setSecure(composeView, params, hide)
+                setSecure(bannerView, bannerParams, hide)
+            }
+        }
+
         // The Control Centre corner switch adds or removes the handle live.
         coroutineScope.launch {
             ControlCenterPrefs.handle.drop(1).collect {
@@ -283,6 +292,7 @@ class IslandService : Service() {
 
             x = anchorOffsetX(cutout)
             y = restingY(IslandPrefs.geometry.value, cutout)
+            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
 
         val added = runCatching { manager.addView(view, layout) }.isSuccess
@@ -331,6 +341,7 @@ class IslandService : Service() {
             }
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             y = statusBarHeight() + dp(4).toInt()
+            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
         if (runCatching { manager.addView(compose, layout) }.isSuccess) {
             bannerView = compose
@@ -453,6 +464,19 @@ class IslandService : Service() {
             layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
             layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (flags == layout.flags) return
+        layout.flags = flags
+        runCatching { windowManager?.updateViewLayout(view, layout) }
+    }
+
+    private fun setSecure(view: android.view.View?, layout: WindowManager.LayoutParams?, secure: Boolean) {
+        view ?: return
+        layout ?: return
+        val flags = if (secure) {
+            layout.flags or WindowManager.LayoutParams.FLAG_SECURE
+        } else {
+            layout.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
         }
         if (flags == layout.flags) return
         layout.flags = flags
