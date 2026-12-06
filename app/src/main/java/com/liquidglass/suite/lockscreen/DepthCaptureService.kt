@@ -58,6 +58,8 @@ class DepthCaptureService : AccessibilityService() {
         AuthWatcher.onWindow(this, pkg, event.className?.toString(), packageName, keyboard)
         // A swipe in the Control Centre corner that Samsung's own panel caught
         // anyway: close that panel and open ours instead.
+        // An app came to the front (opened, or Home pressed): put our panel away.
+        if (!keyboard) com.liquidglass.suite.ui.PanelOverlay.onAppChanged(pkg, packageName)
         val caught = cornerAction
         if (pkg == SYSTEM_UI && caught != null && SystemClock.uptimeMillis() - cornerSwipeAt < CORNER_CATCH_MS) {
             disarmCornerCatch()

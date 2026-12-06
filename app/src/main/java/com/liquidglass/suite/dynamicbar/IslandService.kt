@@ -56,7 +56,9 @@ import com.liquidglass.suite.launcher.HomeSignals
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
-import com.liquidglass.suite.ui.ControlCenterActivity
+import com.liquidglass.suite.ui.FrostedBackdrop
+import com.liquidglass.suite.ui.PanelKind
+import com.liquidglass.suite.ui.PanelOverlay
 import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.LiquidGlassTheme
 import com.liquidglass.suite.ui.NormalMotion
@@ -371,74 +373,100 @@ class IslandService : Service() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun attachHandle(manager: WindowManager) {
         if (!ControlCenterPrefs.handle.value) return
-        // Right: Control Centre, wherever you are.
-        addHandle(manager, Gravity.TOP or Gravity.END, HANDLE_WIDTH) {
-            DepthCaptureService.dismissShade()
-            ControlCenterActivity.open(this@IslandService)
-        }?.let { (view, layout) ->
+        // Right half of the top edge: Control Centre, in every app.
+        addHandle(manager, Gravity.TOP or Gravity.END, HANDLE_WIDTH, PanelKind.Control)?.let { (view, layout) ->
             handleView = view
             handleParams = layout
         }
-        // Left: our iOS 27 Notification Centre in every app (TikTok too). On the
-        // Liquid Glass home screen it opens inside the home screen.
-        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH, frost = false) {
-            DepthCaptureService.dismissShade()
-            if (HomeSignals.visible.value) {
-                HomeSignals.pullNotifications()
-            } else {
-                com.liquidglass.suite.launcher.NotificationCentreActivity.open(this@IslandService)
-            }
-        }?.let { (view, layout) ->
+        // Left half: our iOS 27 Notification Centre, in every app (TikTok too).
+        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH, PanelKind.Notifications)?.let { (view, layout) ->
             leftHandleView = view
             leftHandleParams = layout
         }
         updateHandles()
     }
 
+    private fun keyguardLocked(): Boolean =
+        (getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isKeyguardLocked == true
+
     /**
      * A strip over the top edge (and a little below the status bar) that
-     * catches a swipe down before Samsung's own panel does.
+     * catches a swipe down before Samsung's own panel does. The panel then
+     * follows the finger (see [PanelOverlay]).
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun addHandle(
         manager: WindowManager,
         gravity: Int,
         widthFraction: Float,
-        frost: Boolean = true,
-        onPull: () -> Unit,
+        kind: PanelKind,
     ): Pair<android.view.View, WindowManager.LayoutParams>? {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
-        // A short pull is enough: the sooner ours opens, the less chance
-        // Samsung's own panel has to start.
+        // A short pull is enough to start: the sooner ours takes over, the
+        // less chance Samsung's own panel has.
         val threshold = dp(8).toFloat()
+        val openFully = { PanelOverlay.show(this@IslandService, kind) }
         val view = android.view.View(this).apply {
             var downY = 0f
-            var fired = false
+            var started = false
+            var tracker: android.view.VelocityTracker? = null
+            fun velocity(): Float = tracker?.let {
+                it.computeCurrentVelocity(1000)
+                it.yVelocity
+            } ?: 0f
+            fun done() {
+                tracker?.recycle()
+                tracker = null
+            }
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downY = event.rawY
-                        fired = false
+                        started = false
+                        tracker?.recycle()
+                        tracker = android.view.VelocityTracker.obtain().also { it.addMovement(event) }
                         // If Samsung's panel opens from this swipe anyway, the helper
                         // closes it and opens ours instead (see DepthCaptureService).
-                        DepthCaptureService.armCornerCatch(onPull)
+                        DepthCaptureService.armCornerCatch(openFully)
                         // Control Centre: start the frosted snapshot as the finger
-                        // lands, so it is ready (or nearly) when the pull opens it.
-                        if (frost) {
-                            com.liquidglass.suite.ui.FrostedBackdrop.prepare(this@IslandService)
+                        // lands, so the blur is ready when the panel comes down.
+                        if (kind == PanelKind.Control) FrostedBackdrop.prepare(this@IslandService)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        tracker?.addMovement(event)
+                        val pulled = event.rawY - downY
+                        if (!started && pulled > threshold) {
+                            DepthCaptureService.disarmCornerCatch()
+                            if (keyguardLocked()) return@setOnTouchListener true
+                            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            started = PanelOverlay.begin(kind)
+                            // No accessibility helper: open the old way.
+                            if (!started) openFully()
                         }
+                        if (started) PanelOverlay.drag(pulled - threshold)
                     }
-                    MotionEvent.ACTION_MOVE -> if (!fired && event.rawY - downY > threshold) {
-                        fired = true
-                        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                        if (keyguard?.isKeyguardLocked == true) return@setOnTouchListener true
-                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    MotionEvent.ACTION_UP -> {
+                        tracker?.addMovement(event)
+                        if (started) {
+                            PanelOverlay.release(event.rawY - downY - threshold, velocity())
+                        } else {
+                            // A plain tap: Samsung's panel did not take it.
+                            DepthCaptureService.disarmCornerCatch()
+                        }
+                        done()
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        // The system took the touch: that is Samsung's panel
+                        // grabbing the swipe. Close it and show ours.
                         DepthCaptureService.disarmCornerCatch()
-                        onPull()
+                        if (started) {
+                            PanelOverlay.release(Float.MAX_VALUE / 4f, 0f)
+                        } else if (!keyguardLocked()) {
+                            DepthCaptureService.dismissShade()
+                            openFully()
+                        }
+                        done()
                     }
-                    // A plain tap that ended here: Samsung's panel did not take it.
-                    // (A cancel means the system took the swipe, so stay armed.)
-                    MotionEvent.ACTION_UP -> DepthCaptureService.disarmCornerCatch()
                 }
                 true
             }
@@ -468,7 +496,7 @@ class IslandService : Service() {
         return if (runCatching { manager.addView(view, layout) }.isSuccess) view to layout else null
     }
 
-    /** Right strip: whenever unlocked. Left strip: only over the Liquid Glass home screen. */
+    /** Both strips: whenever unlocked. */
     private fun updateHandles() {
         val unlocked = handleWanted(IslandController.lockBadge.value)
         setTouchable(handleView, handleParams, unlocked)
@@ -769,9 +797,9 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}, onWindowWidth: (Int)
     }
 }
 
-private const val HANDLE_WIDTH = 0.40f
+private const val HANDLE_WIDTH = 0.50f
 private const val HANDLE_EXTRA_DP = 10
-private const val LEFT_HANDLE_WIDTH = 0.40f
+private const val LEFT_HANDLE_WIDTH = 0.50f
 
 /** Root of the overlay window; reports taps that land outside it (FLAG_WATCH_OUTSIDE_TOUCH). */
 private class OverlayRoot(
