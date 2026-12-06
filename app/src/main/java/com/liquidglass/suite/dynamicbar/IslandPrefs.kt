@@ -46,6 +46,7 @@ object IslandPrefs {
     private val headsetPillPref = BooleanPref("headset_pill", true)
     private val autoAnchorPref = BooleanPref("auto_anchor", true)
     private val aiGlowPref = BooleanPref("ai_glow", true)
+    private val hideInShotsPref = BooleanPref("hide_in_screenshots", true)
     private val playSuggestionPref = BooleanPref("play_suggestion", true)
     private val beatRingPref = BooleanPref("beat_ring", true)
     private val unlockAnimationPref = BooleanPref("unlock_animation", true)
@@ -59,7 +60,7 @@ object IslandPrefs {
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
-        aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
+        aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
         hideWhenIdlePref, motionBlurPref,
     )
     private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref)
@@ -78,6 +79,8 @@ object IslandPrefs {
     val autoAnchor: StateFlow<Boolean> = autoAnchorPref.state
     /** Siri-style rainbow glow while an assistant or AI app is on screen. */
     val aiGlow: StateFlow<Boolean> = aiGlowPref.state
+    /** Keep the island out of every screenshot and screen recording (FLAG_SECURE). */
+    val hideInScreenshots: StateFlow<Boolean> = hideInShotsPref.state
     /** Headphones / buds / speaker connect: the island offers the last song with a Play button. */
     val playSuggestion: StateFlow<Boolean> = playSuggestionPref.state
     /** A rainbow ring runs around the island to the beat while music plays. */
@@ -133,6 +136,7 @@ object IslandPrefs {
     fun setHeadsetPill(value: Boolean) = headsetPillPref.set(prefs, value)
     fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
     fun setAiGlow(value: Boolean) = aiGlowPref.set(prefs, value)
+    fun setHideInScreenshots(value: Boolean) = hideInShotsPref.set(prefs, value)
     fun setPlaySuggestion(value: Boolean) = playSuggestionPref.set(prefs, value)
     fun setBeatRing(value: Boolean) = beatRingPref.set(prefs, value)
     fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)

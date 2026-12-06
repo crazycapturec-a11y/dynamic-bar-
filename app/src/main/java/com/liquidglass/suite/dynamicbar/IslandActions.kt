@@ -31,6 +31,8 @@ enum class IslandAction {
     OpenSettings,
     /** Pull the island down: Control Centre. */
     OpenControlCenter,
+    /** Double-tap the island: a screenshot without the island in it. */
+    Screenshot,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -58,6 +60,7 @@ object IslandActions {
             IslandAction.OpenSettings -> {
                 AppLaunch.start(context, Intent(context, com.liquidglass.suite.MainActivity::class.java))
             }
+            IslandAction.Screenshot -> IslandScreenshot.take(context)
             IslandAction.OpenControlCenter -> com.liquidglass.suite.ui.ControlCenterActivity.open(context)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)

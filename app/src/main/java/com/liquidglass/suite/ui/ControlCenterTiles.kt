@@ -36,6 +36,7 @@ enum class CcTile(val id: String, val label: String, @DrawableRes val icon: Int)
     VoiceMemo("voice_memo", "Voice Memos", R.drawable.ic_cc_mic),
     CodeScanner("code_scanner", "Code Scanner", R.drawable.ic_cc_qr),
     ScreenRecord("screen_record", "Screen Recording", R.drawable.ic_cc_screen_record),
+    Screenshot("screenshot", "Screenshot", R.drawable.ic_cc_screenshot),
     ;
 
     companion object {
@@ -45,7 +46,7 @@ enum class CcTile(val id: String, val label: String, @DrawableRes val icon: Int)
 
 /** Pure list edits for the Control Centre controls (unit tested). */
 object CcLayout {
-    val DEFAULT = listOf(CcTile.Torch, CcTile.Timer, CcTile.Calculator, CcTile.Camera)
+    val DEFAULT = listOf(CcTile.Torch, CcTile.Timer, CcTile.Calculator, CcTile.Camera, CcTile.Screenshot)
 
     fun decode(raw: String): List<CcTile> {
         if (raw.isBlank()) return DEFAULT
@@ -175,6 +176,8 @@ object CcTileActions {
             Intent("com.google.android.gms.vision.barcode.SCAN"),
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
         )
+        // Control Centre closes first, the island steps aside, then the shot.
+        CcTile.Screenshot -> com.liquidglass.suite.dynamicbar.IslandScreenshot.take(context, delayMs = 550L)
         CcTile.ScreenRecord -> {
             // Android has no public "start recording" call: open the phone's
             // own Quick Settings, where Screen recorder lives.

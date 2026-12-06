@@ -28,8 +28,8 @@ android {
         applicationId = "com.liquidglass.suite"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.31"
+        versionCode = 37
+        versionName = "1.32"
     }
 
     signingConfigs {

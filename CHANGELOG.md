@@ -3,6 +3,15 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.32
+
+Installs over 1.31. Screenshots without the island, and updates right inside the app.
+
+- **Software Update (like the Mac app):** every time you open Liquid Glass it checks for a new version and downloads it in the background. A blue banner appears at the top of Settings: tap **Install**, then Install on Android's popup. There is also a **Check** button under Settings → General → Software Update. The first time, Android asks you to allow "Install unknown apps" for Liquid Glass.
+- **Hide island in screenshots** (on by default): the island is left out of screenshots and screen recordings. Some phones show a black patch instead; turn it off in Settings → Dynamic Island → General → Screenshots.
+- **Double-tap the island** to take a screenshot: the island steps aside, the screenshot is taken, and it comes back.
+- **Screenshot button in Control Centre** that does the same. It is in the default layout; if you changed your controls, add it in Settings → Control Center.
+
 ## 1.31
 
 Installs over 1.30. Notification Centre rebuilt again, this time like **iOS 26 / 27** (Liquid Glass).

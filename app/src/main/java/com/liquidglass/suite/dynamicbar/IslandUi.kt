@@ -529,6 +529,11 @@ fun DynamicIsland(
                             else -> setExpanded(true)
                         }
                     },
+                    // Double-tap: the island steps aside, the screenshot is taken, it comes back.
+                    onDoubleClick = {
+                        setExpanded(false)
+                        onAction(IslandAction.Screenshot)
+                    },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         when {
