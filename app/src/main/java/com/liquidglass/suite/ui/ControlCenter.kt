@@ -164,6 +164,32 @@ fun ControlCenter(onDismiss: () -> Unit) {
         state = QuickSettings.read(context)
     }
 
+    // Real switches: the helper presses the same switch in the phone's own
+    // panel, hidden behind ours, and our panel stays open. Without the helper
+    // (or if the switch can't be found) the old screens open instead.
+    fun flip(switch: SystemSwitch, fallback: () -> Unit) {
+        if (SystemToggles.available()) {
+            SystemToggles.press(switch) { ok ->
+                if (ok) {
+                    refresh()
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Couldn't reach the phone's switch. Turn the Liquid Glass helper off and on in Accessibility.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    fallback()
+                }
+            }
+        } else {
+            fallback()
+        }
+    }
+    fun hasDndAccess(): Boolean = runCatching {
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+            .isNotificationPolicyAccessGranted
+    }.getOrDefault(false)
+
     // Bluetooth: Android's one-tap “Allow” popup turns it on or off for real.
     val bluetoothRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refresh()
@@ -239,6 +265,8 @@ fun ControlCenter(onDismiss: () -> Unit) {
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 pulled = 0f
+                // A quick flick up past the end closes too.
+                if (available.y < -1500f) dismissNow()
                 return Velocity.Zero
             }
         }
@@ -252,15 +280,13 @@ fun ControlCenter(onDismiss: () -> Unit) {
             .background(Color.Black.copy(alpha = if (blurs) 0.34f else 0.74f))
             .nestedScroll(closeOnOverscroll)
             .pointerInput(Unit) {
-                // Swiping up or down on empty space turns the pages, as iOS does.
+                // iOS: swipe up anywhere puts Control Centre away. (Pages turn
+                // with the dots on the right.)
                 var pulled = 0f
                 detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
                     onVerticalDrag = { _, delta -> pulled += delta },
-                    onDragEnd = {
-                        if (pulled < -60f) page = (page + 1).coerceAtMost(2)
-                        else if (pulled > 60f) page = (page - 1).coerceAtLeast(0)
-                    },
+                    onDragEnd = { if (pulled < -70f) dismissNow() },
                 )
             }
             .clickable(
@@ -298,11 +324,12 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         scaleY = shrink
                     }
                     .verticalScroll(rememberScrollState())
-                    // Taps between buttons should not close the panel.
+                    // iOS: a tap on empty space between the controls closes too
+                    // (or leaves edit mode).
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {},
+                        onClick = { if (editing) editing = false else dismissNow() },
                     ),
             ) {
                 Row(
@@ -351,10 +378,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                     state = state,
                                     size = tall,
                                     gap = gap,
-                                    onAirplane = { QuickSettings.openAirplane(context) },
-                                    onCellular = { QuickSettings.openInternet(context) },
-                                    onWifi = { QuickSettings.openWifiPanel(context) },
-                                    onBluetooth = { toggleBluetooth() },
+                                    onAirplane = { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } },
+                                    onCellular = { flip(SystemSwitch.MobileData) { QuickSettings.openInternet(context) } },
+                                    onWifi = { flip(SystemSwitch.Wifi) { QuickSettings.openWifiPanel(context) } },
+                                    onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
                                 )
                                 if (showMusic) {
                                     MediaTile(
@@ -376,9 +403,23 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     onRemove = { tile -> ControlCenterPrefs.setTiles(CcLayout.remove(tiles, tile)) },
                     onLongPress = { editing = true },
                 ) { tile ->
-                    val close = CcTileActions.perform(context, tile, state) { toast(context, it) }
-                    refresh()
-                    if (close) onDismiss()
+                    val viaPanel = when (tile) {
+                        CcTile.LowPower -> SystemSwitch.PowerSaving
+                        CcTile.Hotspot -> SystemSwitch.Hotspot
+                        CcTile.Location -> SystemSwitch.Location
+                        CcTile.DarkMode -> SystemSwitch.DarkMode
+                        CcTile.DndHour -> if (hasDndAccess()) null else SystemSwitch.DoNotDisturb
+                        else -> null
+                    }
+                    if (viaPanel != null && SystemToggles.available()) {
+                        flip(viaPanel) {
+                            if (CcTileActions.perform(context, tile, state) { toast(context, it) }) onDismiss()
+                        }
+                    } else {
+                        val close = CcTileActions.perform(context, tile, state) { toast(context, it) }
+                        refresh()
+                        if (close) onDismiss()
+                    }
                 }
                 if (editing) {
                     Spacer(Modifier.height(gap))
@@ -417,8 +458,12 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             onColor = IosPurple,
                             trailing = R.drawable.ic_cc_unfold,
                         ) {
-                            QuickSettings.setSilent(context, !state.silent)
-                            refresh()
+                            if (hasDndAccess()) {
+                                QuickSettings.setSilent(context, !state.silent)
+                                refresh()
+                            } else {
+                                flip(SystemSwitch.DoNotDisturb) { QuickSettings.setSilent(context, !state.silent) }
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                             CircleButton(
@@ -428,15 +473,19 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 background = if (state.rotationLocked) Color.White else null,
                                 tint = if (state.rotationLocked) IosRed else Color.White,
                             ) {
-                                QuickSettings.setRotationLocked(context, !state.rotationLocked)
-                                refresh()
+                                if (QuickSettings.canWriteSettings(context)) {
+                                    QuickSettings.setRotationLocked(context, !state.rotationLocked)
+                                    refresh()
+                                } else {
+                                    flip(SystemSwitch.Rotation) { QuickSettings.setRotationLocked(context, !state.rotationLocked) }
+                                }
                             }
                             CircleButton(
                                 icon = R.drawable.ic_cc_airplane,
                                 label = "Aeroplane mode",
                                 size = unit,
                                 background = if (state.airplane) IosOrange else null,
-                            ) { QuickSettings.openAirplane(context) }
+                            ) { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } }
                         }
                     }
                     VerticalSlider(
@@ -482,10 +531,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 net = net,
                                 unit = unit,
                                 gap = gap,
-                                onAirplane = { QuickSettings.openAirplane(context) },
-                                onCellular = { QuickSettings.openInternet(context) },
-                                onWifi = { QuickSettings.openWifiPanel(context) },
-                                onBluetooth = { toggleBluetooth() },
+                                onAirplane = { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } },
+                                onCellular = { flip(SystemSwitch.MobileData) { QuickSettings.openInternet(context) } },
+                                onWifi = { flip(SystemSwitch.Wifi) { QuickSettings.openWifiPanel(context) } },
+                                onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
                                 onVpn = { openVpnSettings(context) },
                             )
                         }

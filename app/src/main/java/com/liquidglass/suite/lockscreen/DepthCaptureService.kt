@@ -69,7 +69,9 @@ class DepthCaptureService : AccessibilityService() {
         // An app came to the front (opened, or Home pressed): put our panel away.
         if (!keyboard) com.liquidglass.suite.ui.PanelOverlay.onAppChanged(pkg, packageName)
         val caught = cornerAction
-        if (pkg == SYSTEM_UI && caught != null && SystemClock.uptimeMillis() - cornerSwipeAt < CORNER_CATCH_MS) {
+        if (com.liquidglass.suite.ui.SystemToggles.pressing) {
+            // Our Control Centre is pressing a switch in Samsung's panel: leave it be.
+        } else if (pkg == SYSTEM_UI && caught != null && SystemClock.uptimeMillis() - cornerSwipeAt < CORNER_CATCH_MS) {
             disarmCornerCatch()
             dismissShade()
             caught()

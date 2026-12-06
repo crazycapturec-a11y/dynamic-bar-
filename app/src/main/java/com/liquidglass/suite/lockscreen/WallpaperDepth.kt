@@ -112,6 +112,8 @@ object WallpaperDepth {
     fun cachedCapture(context: Context): Layers? {
         val prefs = capturePrefs(context)
         if (prefs.getString(KEY_WALLPAPER, null) != lockWallpaperKey(context)) return null
+        // Saved before v1.42 without the plain picture Notification Centre needs: take it once more.
+        if (prefs.getString(KEY_PLAIN, null) == null) return null
         if (prefs.getBoolean(KEY_NO_SUBJECT, false)) return Layers(null, null, screenAligned = true)
         val file = subjectFile(context)
         val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() ?: return null
@@ -127,6 +129,13 @@ object WallpaperDepth {
     fun fromCapture(context: Context, screenshot: Bitmap): Layers {
         val key = lockWallpaperKey(context)
         val scaled = downscale(screenshot, CAPTURE_EDGE)
+        // The bare lock wallpaper itself, small: Notification Centre shows it blurred, like iOS.
+        runCatching {
+            val plain = lockPlainFile(context)
+            plain.parentFile?.mkdirs()
+            plain.outputStream().use { downscale(scaled, PLAIN_EDGE).compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            capturePrefs(context).edit().putString(KEY_PLAIN, key).apply()
+        }
         val result = runCatching { cutSubject(scaled) }
         if (result.isFailure) return Layers(null, null, screenAligned = true)
         val subject = result.getOrNull()
@@ -185,8 +194,21 @@ object WallpaperDepth {
 
     private fun subjectFile(context: Context) = File(File(context.filesDir, "depth"), "subject.png")
 
+    private fun lockPlainFile(context: Context) = File(File(context.filesDir, "depth"), "lock_plain.jpg")
+
+    /**
+     * The lock screen wallpaper as the helper last saw it (for Notification
+     * Centre's background), or null when there is none for the current one. Blocking.
+     */
+    fun lockWallpaper(context: Context): Bitmap? {
+        if (capturePrefs(context).getString(KEY_PLAIN, null) != lockWallpaperKey(context)) return null
+        return runCatching { BitmapFactory.decodeFile(lockPlainFile(context).path) }.getOrNull()
+    }
+
     private const val KEY_WALLPAPER = "wallpaper"
     private const val KEY_NO_SUBJECT = "no_subject"
+    private const val KEY_PLAIN = "plain_wallpaper"
+    private const val PLAIN_EDGE = 720
     private const val CAPTURE_EDGE = 1600
 
     /* ---------------- Direct route (storage permission) ---------------- */

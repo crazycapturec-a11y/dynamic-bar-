@@ -42,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.blur
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,22 +153,59 @@ fun NotificationCentre(onDismiss: () -> Unit) {
         onDismiss()
     }
 
+    // iOS: a swipe up anywhere puts it away, also over the notification
+    // list (the part of the swipe the list doesn't use closes it).
+    val dismissNow by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    val closeOnSwipeUp = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y < 0f) {
+                    pulled -= available.y
+                    if (pulled > 160f) {
+                        pulled = 0f
+                        dismissNow()
+                    }
+                } else if (consumed.y != 0f || available.y > 0f) {
+                    pulled = 0f
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+
+            override suspend fun onPostFling(
+                consumed: androidx.compose.ui.unit.Velocity,
+                available: androidx.compose.ui.unit.Velocity,
+            ): androidx.compose.ui.unit.Velocity {
+                pulled = 0f
+                if (available.y < -1500f) dismissNow()
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
+            .nestedScroll(closeOnSwipeUp)
             .pointerInput(Unit) {
                 // Swipe up anywhere to put it away.
                 var pulled = 0f
                 detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
                     onVerticalDrag = { _, delta -> pulled -= delta },
-                    onDragEnd = { if (pulled > 120f) onDismiss() },
+                    onDragEnd = { if (pulled > 120f) dismissNow() },
                 )
             }
+            // iOS: a tap on empty space (not on a notification) closes it.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {},
+                onClick = { dismissNow() },
             )
     ) {
         Wallpaper()
@@ -260,29 +299,56 @@ fun NotificationCentre(onDismiss: () -> Unit) {
 }
 
 /**
- * The wallpaper, sharp like the iOS 26 Lock Screen (the frosted one only while
- * the sharp one loads), with a light shade at the bottom for the cards.
+ * iOS Notification Centre background: your lock screen wallpaper, blurred and
+ * dimmed a little so the cards read well. Falls back to the home wallpaper,
+ * then to a blurred picture of the screen.
  */
 @Composable
 private fun Wallpaper() {
-    val picture = rememberHomeGlassPicture()
-    val sharp = remember(picture) { picture?.asImageBitmap() }
-    val image = sharp ?: LocalBackdrop.current?.images?.clearImage ?: FrostedBackdrop.image
+    val context = LocalContext.current
+    val home = rememberHomeGlassPicture()
+    var lock by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(Unit) {
+        lock = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.liquidglass.suite.lockscreen.WallpaperDepth.lockWallpaper(context) }.getOrNull()
+        }
+    }
+    val picture = lock ?: home
+    val image = remember(picture) {
+        picture?.let { bmp ->
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                bmp.asImageBitmap()
+            } else {
+                // No live blur before Android 12: shrink it right down; drawn
+                // back at full size it comes out soft, like a blur.
+                val w = 36
+                val h = (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
+                android.graphics.Bitmap.createScaledBitmap(bmp, w, h, true).asImageBitmap()
+            }
+        }
+    } ?: FrostedBackdrop.image
     if (image != null) {
         Image(
             bitmap = image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // A touch larger, so the blur never shows soft edges.
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                }
+                .blur(34.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
         )
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.16f),
-                        0.45f to Color.Black.copy(alpha = 0.06f),
-                        1f to Color.Black.copy(alpha = 0.34f),
+                        0f to Color.Black.copy(alpha = 0.26f),
+                        0.45f to Color.Black.copy(alpha = 0.16f),
+                        1f to Color.Black.copy(alpha = 0.40f),
                     )
                 )
         )

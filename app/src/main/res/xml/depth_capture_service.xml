@@ -2,12 +2,15 @@
 <!-- Screenshots (for the lock-screen depth effect and home blur), the power-menu
      and Quick Settings global actions, window-change events (which app is in
      front, for the island's AI glow and Face ID square) and button taps (only
-     to see "Cancel" on Android's fingerprint box). No window content, no key events. -->
+     to see "Cancel" on Android's fingerprint box). Window content is read only in
+     the phone's own quick panel (com.android.systemui), to press the switch you
+     tapped in our Control Centre. No key events. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:accessibilityEventTypes="typeWindowStateChanged|typeViewClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:canTakeScreenshot="true"
     android:description="@string/depth_service_description"
     android:notificationTimeout="150"
