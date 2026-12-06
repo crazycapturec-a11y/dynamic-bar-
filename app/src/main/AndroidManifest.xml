@@ -107,6 +107,15 @@
             android:theme="@style/Theme.LiquidGlass.StandBy" />
 
         <activity
+            android:name=".dynamicbar.AnswerCallActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
+        <activity
             android:name=".ui.ControlCenterActivity"
             android:exported="false"
             android:taskAffinity=""
