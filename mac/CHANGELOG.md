@@ -1,5 +1,24 @@
 # Island for Mac
 
+## 1.6
+
+**Liquid Glass look (iOS 27).** The open island and its pop-ups are now see-through frosted glass with a bright edge. The small island over the camera stays black. Settings → General → Look: Glass or Black, plus an Ultra-Clear ↔ Fully Tinted slider.
+
+**Better music card.**
+- ☆ **Favourite** the song (Apple Music; Spotify doesn't let other apps do this, so the star is hidden there).
+- **AirPlay button**: pick which speaker plays the sound (Mac speakers, AirPods, AirPlay, …).
+- **Drag the progress bar to skip** to any part of the song. Both times (0:15 … -3:04) are shown.
+- When a song has no cover, the player's **app icon** shows instead.
+
+**Live activities.**
+- ⏱ **Timer**: open the island → timer tab → pick 1–60 min (or menu bar icon → Start a 5-Minute Timer). The countdown sits in the island with an orange ⏸ and a grey ✕. A sound plays when it ends.
+- 🎧 **AirPods pop-up** when they connect, with the left, right and case battery.
+- 🟢🟠 **Camera / mic dots** next to the island while an app uses them.
+- 🌙 **Focus On / Off** pill when you turn a Focus on or off.
+- **Touch ID in the island**: when the Mac asks for Touch ID or your password, the island shows scanning → checking → a green unlocked lock. Nothing shows if you cancel.
+
+**Auto update, like the phone app.** Island checks for a new version when it opens (and every 6 hours), downloads it quietly and shows **"Island 1.x is ready"** in the island. Click it (or the green Install button in the open island) and Island updates and reopens by itself. You can turn this off in Settings → General.
+
 ## 1.5
 
 **Easier to quit and update.**

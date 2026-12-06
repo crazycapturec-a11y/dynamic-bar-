@@ -37,6 +37,13 @@ enum Outline: Int, CaseIterable, Identifiable {
     var label: String { self == .glow ? "Glow" : "Glass" }
 }
 
+/** The open island: see-through Liquid Glass (iOS 27) or solid black. */
+enum IslandLook: Int, CaseIterable, Identifiable {
+    case glass, black
+    var id: Int { rawValue }
+    var label: String { self == .glass ? "Glass" : "Black" }
+}
+
 /** Settings, saved in UserDefaults; every change applies straight away. */
 final class Prefs: ObservableObject {
     static let shared = Prefs()
@@ -58,6 +65,14 @@ final class Prefs: ObservableObject {
     @Published var backgroundPath: String { didSet { defaults.set(backgroundPath, forKey: "backgroundPath") } }
     @Published var backgroundDim: Double { didSet { defaults.set(backgroundDim, forKey: "backgroundDim") } }
     @Published var backgroundWhen: BackgroundWhen { didSet { defaults.set(backgroundWhen.rawValue, forKey: "backgroundWhen") } }
+    @Published var islandLook: IslandLook { didSet { defaults.set(islandLook.rawValue, forKey: "islandLook") } }
+    @Published var headphones: Bool { didSet { defaults.set(headphones, forKey: "headphones") } }
+    @Published var privacyDots: Bool { didSet { defaults.set(privacyDots, forKey: "privacyDots") } }
+    @Published var focus: Bool { didSet { defaults.set(focus, forKey: "focus") } }
+    @Published var touchID: Bool { didSet { defaults.set(touchID, forKey: "touchID") } }
+    @Published var autoUpdate: Bool { didSet { defaults.set(autoUpdate, forKey: "autoUpdate") } }
+    /** Liquid Glass: 0 = Ultra-Clear … 1 = Fully Tinted. */
+    @Published var glassTint: Double { didSet { defaults.set(glassTint, forKey: "glassTint") } }
 
     private init() {
         defaults.register(defaults: [
@@ -67,6 +82,8 @@ final class Prefs: ObservableObject {
             "motionSpeed": MotionSpeed.normal.rawValue, "outline": Outline.glass.rawValue,
             "backgroundKind": BackgroundKind.off.rawValue, "backgroundPath": "", "backgroundDim": 0.4,
             "backgroundWhen": BackgroundWhen.open.rawValue,
+            "islandLook": IslandLook.glass.rawValue, "headphones": true, "privacyDots": true,
+            "focus": true, "touchID": true, "autoUpdate": true, "glassTint": 0.35,
         ])
         music = defaults.bool(forKey: "music")
         charging = defaults.bool(forKey: "charging")
@@ -85,6 +102,13 @@ final class Prefs: ObservableObject {
         backgroundPath = defaults.string(forKey: "backgroundPath") ?? ""
         backgroundDim = defaults.double(forKey: "backgroundDim")
         backgroundWhen = BackgroundWhen(rawValue: defaults.integer(forKey: "backgroundWhen")) ?? .open
+        islandLook = IslandLook(rawValue: defaults.integer(forKey: "islandLook")) ?? .glass
+        headphones = defaults.bool(forKey: "headphones")
+        privacyDots = defaults.bool(forKey: "privacyDots")
+        focus = defaults.bool(forKey: "focus")
+        touchID = defaults.bool(forKey: "touchID")
+        autoUpdate = defaults.bool(forKey: "autoUpdate")
+        glassTint = defaults.double(forKey: "glassTint")
     }
 
     /** The island's spring, from Settings → Animations. */

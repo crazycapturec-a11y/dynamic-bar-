@@ -24,6 +24,8 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Island shows your AirPods and their battery in the island when they connect.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Island reads the song playing in Spotify and Music and controls playback.</string>
 </dict>

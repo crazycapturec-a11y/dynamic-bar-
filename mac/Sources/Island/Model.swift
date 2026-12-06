@@ -49,6 +49,15 @@ struct NowPlayingInfo: Equatable {
     var timestamp: Date
     var playing: Bool
     var source: NowPlayingSource
+    /** The player's own icon, shown when the song has no artwork. */
+    var appIcon: NSImage? = nil
+    /** ☆ Loved / favourite (Music reports it; nil when unknown). */
+    var liked: Bool? = nil
+    /** The player app, e.g. com.apple.Music (nil when unknown). */
+    var bundleID: String? = nil
+
+    /** ☆ only works where the player lets Island set it: Apple Music. */
+    var canLike: Bool { source == .music || bundleID == "com.apple.Music" }
 
     func position(at date: Date) -> Double {
         let p = elapsed + (playing ? date.timeIntervalSince(timestamp) : 0)
@@ -79,15 +88,76 @@ struct NoticeInfo: Equatable {
     var accent: Color
     /** The macOS banner it came from: clicking the island presses it. */
     var element: AXUIElement?
+    /** Island's own notices (timer done, update ready): what a click does. */
+    var action: (() -> Void)? = nil
+    /** SF Symbol drawn on the accent circle when there is no icon. */
+    var symbol: String? = nil
 
     static func == (a: NoticeInfo, b: NoticeInfo) -> Bool { a.id == b.id }
 }
 
-enum Presentation: Hashable { case hidden, idle, music, charging, hud, notice, expanded }
+enum Presentation: Hashable {
+    case hidden, idle, privacy, music, timer, charging, hud, notice, headphones, focus, auth, expanded
+}
 
-enum IslandTab: Hashable { case home, shelf }
+enum IslandTab: Hashable { case home, timer, shelf }
+
+/** A countdown started from the island (iPhone-style timer). */
+struct TimerState: Equatable {
+    var endsAt: Date
+    var total: Double
+    /** Seconds left while paused; nil while running. */
+    var pausedLeft: Double?
+
+    var paused: Bool { pausedLeft != nil }
+
+    func left(at date: Date) -> Double {
+        pausedLeft ?? max(0, endsAt.timeIntervalSince(date))
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded(.up))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+/** AirPods or other Bluetooth headphones that just connected. */
+struct HeadphonesInfo: Equatable {
+    struct Part: Equatable {
+        var label: String
+        var level: Int
+    }
+    var name: String
+    var parts: [Part]
+
+    var symbol: String {
+        let n = name.lowercased()
+        if n.contains("airpods max") { return "airpodsmax" }
+        if n.contains("airpods pro") { return "airpodspro" }
+        if n.contains("airpods") { return "airpods" }
+        if n.contains("beats") { return "beats.headphones" }
+        return "headphones"
+    }
+}
+
+/** Touch ID / password prompt, shown in the island like the phone's Face ID square. */
+enum AuthPhase: Equatable { case scanning, processing, done }
+
+/** Camera and microphone in use: the green and orange dots. */
+struct PrivacyState: Equatable {
+    var camera = false
+    var mic = false
+    var any: Bool { camera || mic }
+}
 
 let defaultAccent = Color(red: 0.72, green: 0.61, blue: 0.96)
+/** iOS timer orange. */
+let timerOrange = Color(red: 1.0, green: 0.62, blue: 0.04)
+/** Touch ID green, like the phone's Face ID. */
+let authGreen = Color(red: 0.2, green: 0.84, blue: 0.42)
 
 /** Everything the island shows, and what it is showing right now. */
 final class IslandModel: ObservableObject {
@@ -109,6 +179,18 @@ final class IslandModel: ObservableObject {
     @Published var brightness: Double?
     /** The slider being dragged ("brightness" / "volume"). */
     @Published var dragging: String?
+    @Published var timer: TimerState?
+    @Published var headphones: HeadphonesInfo?
+    /** "Focus On" / "Focus Off" pill for a moment after it changes. */
+    @Published var focusFlash: Bool?
+    @Published var auth: AuthPhase?
+    @Published var privacy = PrivacyState()
+    /** Where the song is being dragged to (seconds), while you drag the bar. */
+    @Published var seekPreview: Double?
+    /** A newer Island that is downloaded and ready to install (its version). */
+    @Published var updateReady: String?
+    /** ☆ state for players that don't report it (Spotify), per song. */
+    var likedLocal: [String: Bool] = [:]
     @Published var shelf: [URL] = [] {
         didSet { UserDefaults.standard.set(shelf.map { $0.path }, forKey: "shelfPaths") }
     }
@@ -124,6 +206,9 @@ final class IslandModel: ObservableObject {
     private var chargeWork: DispatchWorkItem?
     private var hoverWork: DispatchWorkItem?
     private var leaveWork: DispatchWorkItem?
+    private var timerWork: DispatchWorkItem?
+    private var headphonesWork: DispatchWorkItem?
+    private var focusWork: DispatchWorkItem?
 
     private init() {
         let paths = UserDefaults.standard.stringArray(forKey: "shelfPaths") ?? []
@@ -133,11 +218,18 @@ final class IslandModel: ObservableObject {
     var presentation: Presentation {
         let prefs = Prefs.shared
         if expanded { return .expanded }
+        if auth != nil { return .auth }
         if hud != nil { return .hud }
         if notice != nil { return .notice }
+        if headphones != nil { return .headphones }
+        if focusFlash != nil { return .focus }
         if chargingFlash { return .charging }
+        // Playing music wins over a timer (the timer shows in the music pill too).
+        if prefs.music, nowPlaying?.playing == true { return .music }
+        if timer != nil { return .timer }
         // Paused music stays in the island (with a pause sign) instead of disappearing.
         if prefs.music, nowPlaying != nil { return .music }
+        if prefs.privacyDots, privacy.any { return .privacy }
         if !geometry.hasNotch && prefs.hideWhenIdle { return .hidden }
         return .idle
     }
@@ -148,7 +240,12 @@ final class IslandModel: ObservableObject {
         switch presentation {
         case .hidden: return CGSize(width: w * 0.7, height: 0)
         case .idle: return CGSize(width: w, height: h)
-        case .music: return CGSize(width: w + 84, height: h)
+        case .privacy: return CGSize(width: w + 40, height: h)
+        case .music: return CGSize(width: w + (timer != nil ? 124 : 84), height: h)
+        case .timer: return CGSize(width: w + 124, height: h)
+        case .headphones: return CGSize(width: max(w + 190, 390), height: h + 62)
+        case .focus: return CGSize(width: w + 150, height: h)
+        case .auth: return CGSize(width: max(w + 10, 160), height: h + 100)
         case .charging: return CGSize(width: w + 130, height: h)
         case .hud: return CGSize(width: w + 200, height: h)
         case .notice: return CGSize(width: max(w + 170, 390), height: h + 66)
@@ -185,6 +282,11 @@ final class IslandModel: ObservableObject {
 
     func openNotice() {
         guard let current = notice else { return }
+        if let action = current.action {
+            notice = nil
+            action()
+            return
+        }
         if let element = current.element {
             AXUIElementPerformAction(element, kAXPressAction as CFString)
         }
@@ -198,6 +300,80 @@ final class IslandModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.pressed = nil }
         pressWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+    }
+
+    // MARK: Timer
+
+    func startTimer(minutes: Double) {
+        let total = minutes * 60
+        timer = TimerState(endsAt: Date().addingTimeInterval(total), total: total, pausedLeft: nil)
+        scheduleTimerEnd()
+    }
+
+    func toggleTimerPause() {
+        guard var t = timer else { return }
+        if let left = t.pausedLeft {
+            t.endsAt = Date().addingTimeInterval(left)
+            t.pausedLeft = nil
+        } else {
+            t.pausedLeft = t.left(at: Date())
+        }
+        timer = t
+        scheduleTimerEnd()
+    }
+
+    func cancelTimer() {
+        timerWork?.cancel()
+        timer = nil
+    }
+
+    private func scheduleTimerEnd() {
+        timerWork?.cancel()
+        guard let t = timer, !t.paused else { return }
+        let work = DispatchWorkItem { [weak self] in self?.timerDone() }
+        timerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + t.left(at: Date()), execute: work)
+    }
+
+    private func timerDone() {
+        timer = nil
+        NSSound(named: "Glass")?.play()
+        if Prefs.shared.haptics {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
+        showNotice(NoticeInfo(
+            app: "Timer", title: "Timer", body: "Time's up.",
+            icon: nil, accent: timerOrange, element: nil, symbol: "timer"
+        ))
+    }
+
+    // MARK: Headphones, Focus, Touch ID
+
+    func showHeadphones(_ info: HeadphonesInfo) {
+        guard Prefs.shared.headphones else { return }
+        let fresh = headphones?.name != info.name
+        headphones = info
+        guard fresh else { return }
+        headphonesWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.headphones = nil }
+        headphonesWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+    }
+
+    /** Batteries arrive a moment after the connect pop-up (system_profiler is slow). */
+    func updateHeadphoneBatteries(name: String, parts: [HeadphonesInfo.Part]) {
+        guard var current = headphones, current.name == name else { return }
+        current.parts = parts
+        headphones = current
+    }
+
+    func flashFocus(_ on: Bool) {
+        guard Prefs.shared.focus else { return }
+        focusFlash = on
+        focusWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.focusFlash = nil }
+        focusWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
     }
 
     func flashCharging() {

@@ -83,7 +83,15 @@ struct IslandBody: View {
     @ObservedObject private var prefs = Prefs.shared
     @State private var dropTargeted = false
 
-    private var large: Bool { presentation == .expanded || presentation == .notice }
+    private var large: Bool {
+        presentation == .expanded || presentation == .notice || presentation == .headphones || presentation == .auth
+    }
+
+    /** Settings → Look: the open island and cards are Liquid Glass; the small island stays black. */
+    private var glassy: Bool {
+        prefs.islandLook == .glass
+            && (presentation == .expanded || presentation == .notice || presentation == .headphones)
+    }
 
     /** Settings → Background: behind the open island, or behind every pill. */
     private var showsBackdrop: Bool {
@@ -98,7 +106,11 @@ struct IslandBody: View {
     var body: some View {
         let shape = NotchShape(topRadius: large ? 10 : 6, bottomRadius: large ? 28 : 12)
         ZStack(alignment: .top) {
-            shape.fill(Color.black)
+            shape.fill(Color.black).opacity(glassy ? 0 : 1)
+            if glassy {
+                LiquidGlass()
+                    .transition(.opacity)
+            }
             if showsBackdrop {
                 IslandBackdrop()
                     .transition(.opacity)
@@ -108,6 +120,7 @@ struct IslandBody: View {
                 .transition(.islandBlur(prefs.motionBlur))
         }
         .clipShape(shape)
+        .overlay(glassy && presentation != .notice ? AnyView(GlassEdge(shape: shape)) : AnyView(EmptyView()))
         .overlay(outline(shape))
         .shadow(color: Color.black.opacity(large ? 0.45 : 0), radius: 16, x: 0, y: 6)
         .contentShape(shape)
@@ -123,8 +136,18 @@ struct IslandBody: View {
         switch presentation {
         case .hidden, .idle:
             Color.clear
+        case .privacy:
+            PrivacyCompact()
         case .music:
             MusicCompact()
+        case .timer:
+            TimerCompact()
+        case .headphones:
+            HeadphonesView()
+        case .focus:
+            FocusCompact()
+        case .auth:
+            AuthView()
         case .charging:
             ChargingCompact()
         case .hud:
@@ -187,11 +210,21 @@ struct Artwork: View {
     var image: NSImage?
     var size: CGFloat
     var corner: CGFloat
+    /** The player's icon, used when the song has no artwork. */
+    var appIcon: NSImage? = nil
 
     var body: some View {
         Group {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else if let appIcon {
+                ZStack {
+                    LinearGradient(colors: [Color(white: 0.22), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .padding(size * 0.14)
+                }
             } else {
                 ZStack {
                     LinearGradient(colors: [Color(white: 0.25), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
@@ -239,14 +272,24 @@ struct MusicCompact: View {
     var body: some View {
         let track = model.nowPlaying
         Wings {
-            Artwork(image: track?.artwork, size: 20, corner: 5)
+            Artwork(image: track?.artwork, size: 20, corner: 5, appIcon: track?.appIcon)
         } right: {
-            if track?.playing ?? false {
-                Bars(color: track?.accent ?? defaultAccent, playing: true)
-            } else {
-                Image(systemName: "pause.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor((track?.accent ?? defaultAccent).opacity(0.85))
+            HStack(spacing: 5) {
+                if let timer = model.timer {
+                    TimelineView(.periodic(from: Date(), by: 1)) { context in
+                        Text(TimerState.clock(timer.left(at: context.date)))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundColor(timerOrange)
+                    }
+                }
+                if track?.playing ?? false {
+                    Bars(color: track?.accent ?? defaultAccent, playing: true)
+                } else {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor((track?.accent ?? defaultAccent).opacity(0.85))
+                }
+                PrivacyDots()
             }
         }
     }
@@ -333,7 +376,7 @@ struct NoticeView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notchHeight)
             HStack(spacing: 12) {
-                NoticeIcon(icon: notice?.icon, accent: notice?.accent ?? defaultAccent, letter: notice?.title.first)
+                NoticeIcon(icon: notice?.icon, accent: notice?.accent ?? defaultAccent, letter: notice?.title.first, symbol: notice?.symbol)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(notice?.title ?? "")
@@ -363,6 +406,7 @@ struct NoticeIcon: View {
     var icon: NSImage?
     var accent: Color
     var letter: Character?
+    var symbol: String? = nil
 
     var body: some View {
         if let icon {
@@ -370,9 +414,15 @@ struct NoticeIcon: View {
         } else {
             ZStack {
                 Circle().fill(accent)
-                Text(letter.map { String($0).uppercased() } ?? "•")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.white)
+                } else {
+                    Text(letter.map { String($0).uppercased() } ?? "•")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                }
             }
             .frame(width: 36, height: 36)
         }
@@ -405,12 +455,25 @@ struct ExpandedView: View {
             Wings {
                 HStack(spacing: 6) {
                     TabButton(symbol: "house.fill", selected: model.tab == .home) { model.tab = .home }
+                    TabButton(symbol: "timer", selected: model.tab == .timer) { model.tab = .timer }
                     if prefs.shelf {
                         TabButton(symbol: "tray.fill", selected: model.tab == .shelf) { model.tab = .shelf }
                     }
                 }
             } right: {
                 HStack(spacing: 8) {
+                    if let version = model.updateReady {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("Install \(version)")
+                        }
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
+                        .background(Capsule().fill(authGreen))
+                        .pressable("installUpdate") { Updater.shared.install() }
+                    }
                     if let battery = model.battery {
                         HStack(spacing: 5) {
                         Text("\(battery.level)%")
@@ -432,6 +495,8 @@ struct ExpandedView: View {
             Group {
                 if model.tab == .shelf && prefs.shelf {
                     ShelfView()
+                } else if model.tab == .timer {
+                    TimerPanel()
                 } else {
                     HomeView()
                 }
@@ -481,7 +546,7 @@ struct MusicPanel: View {
     var body: some View {
         if let track = model.nowPlaying {
             HStack(spacing: 14) {
-                Artwork(image: track.artwork, size: 78, corner: 14)
+                Artwork(image: track.artwork, size: 78, corner: 14, appIcon: track.appIcon)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
@@ -498,10 +563,25 @@ struct MusicPanel: View {
                         Bars(color: track.accent, playing: track.playing)
                     }
                     TrackProgress(track: track)
-                    HStack(spacing: 26) {
-                        ControlButton(symbol: "backward.fill", size: 15) { NowPlaying.shared.command(.previous) }
-                        ControlButton(symbol: track.playing ? "pause.fill" : "play.fill", size: 21, id: "playPause") { NowPlaying.shared.command(.playPause) }
-                        ControlButton(symbol: "forward.fill", size: 15) { NowPlaying.shared.command(.next) }
+                    HStack(spacing: 0) {
+                        if track.canLike {
+                            ControlButton(symbol: track.liked == true ? "star.fill" : "star", size: 13, id: "like",
+                                          color: track.liked == true ? track.accent : .white.opacity(0.75)) {
+                                NowPlaying.shared.toggleLike()
+                            }
+                        } else {
+                            Color.clear.frame(width: 30, height: 26)
+                        }
+                        Spacer(minLength: 4)
+                        HStack(spacing: 22) {
+                            ControlButton(symbol: "backward.fill", size: 15) { NowPlaying.shared.command(.previous) }
+                            ControlButton(symbol: track.playing ? "pause.fill" : "play.fill", size: 21, id: "playPause") { NowPlaying.shared.command(.playPause) }
+                            ControlButton(symbol: "forward.fill", size: 15) { NowPlaying.shared.command(.next) }
+                        }
+                        Spacer(minLength: 4)
+                        ControlButton(symbol: "airplayaudio", size: 13, id: "airplay", color: .white.opacity(0.75)) {
+                            AudioOutputs.showPicker()
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -524,21 +604,37 @@ struct MusicPanel: View {
     }
 }
 
+/** Song position with both times; press and drag along the bar to skip. */
 struct TrackProgress: View {
     var track: NowPlayingInfo
+    @ObservedObject private var model = IslandModel.shared
 
     var body: some View {
+        let dragging = model.dragging == "seek"
         TimelineView(.periodic(from: Date(), by: 0.5)) { context in
-            let position = track.position(at: context.date)
+            let position = model.seekPreview ?? track.position(at: context.date)
             let fraction = track.duration > 0 ? min(1, position / track.duration) : 0
             VStack(spacing: 3) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.2))
-                        Capsule().fill(Color.white).frame(width: geo.size.width * CGFloat(fraction))
+                        Capsule().fill(Color.white).frame(width: max(dragging ? 8 : 0, geo.size.width * CGFloat(fraction)))
                     }
+                    .frame(height: dragging ? 8 : 4)
+                    .frame(maxHeight: .infinity)
+                    .background(
+                        Color.clear.preference(
+                            key: HitTargetsKey.self,
+                            value: track.duration > 0
+                                ? [HitTarget(id: "slider.seek", rect: geo.frame(in: .named(IslandRoot.space)).insetBy(dx: 0, dy: -4), action: {}, onValue: { f in
+                                    IslandModel.shared.seekPreview = f * track.duration
+                                })]
+                                : []
+                        )
+                    )
                 }
-                .frame(height: 4)
+                .frame(height: 10)
+                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: dragging)
                 HStack {
                     Text(Self.clock(position))
                     Spacer()
@@ -561,12 +657,13 @@ struct ControlButton: View {
     var size: CGFloat
     /** Stays the same when the symbol changes (play ↔ pause). */
     var id: String? = nil
+    var color: Color = .white
     var action: () -> Void
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: size, weight: .semibold))
-            .foregroundColor(.white)
+            .foregroundColor(color)
             .frame(width: 30, height: 26)
             .contentShape(Rectangle())
             .pressable(id ?? symbol, action: action)

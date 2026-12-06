@@ -67,6 +67,7 @@ final class IslandPanel: NSPanel {
         case .leftMouseUp:
             if activeSlider != nil {
                 activeSlider = nil
+                if IslandModel.shared.dragging == "seek" { NowPlaying.shared.finishSeek() }
                 IslandModel.shared.dragging = nil
                 return
             }
