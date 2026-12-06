@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.22.2
+
+Installs over 1.22.1. Fix: Answer in the island still didn't pick up phone calls.
+
+- Android only lets an app answer a phone call if you allow it to "make and manage phone calls". The first time you press Answer without that, the island now shows Android's Allow popup right there, and **the call is answered as soon as you tap Allow**. After that, Answer works straight away every time.
+- With the permission, the island uses Android's own answer first, which works on every phone (Samsung's call notification button didn't always answer).
+- If you choose Don't allow, the phone's own incoming-call screen opens so you can still answer.
+- Decline / hang up also use Android's own end call first when allowed.
+- WhatsApp, Telegram and other app calls still use that app's own Answer button.
+
 ## 1.22.1
 
 Installs over 1.22. Fix: tapping a notification in the island didn't open anything.

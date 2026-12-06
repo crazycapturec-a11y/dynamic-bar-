@@ -97,6 +97,20 @@ object PhoneWatcher {
     }
 
     private var state = TelephonyManager.CALL_STATE_IDLE
+
+    /**
+     * A call is ringing right now: the phone's call state, or (without the
+     * phone-state permission) the call notification still offering Answer.
+     */
+    val isRinging: Boolean
+        get() = state == TelephonyManager.CALL_STATE_RINGING ||
+            (callback == null && CallNotices.current?.incoming == true)
+
+    /** The phone network says a call is ringing (needs the phone-state permission). */
+    val isPhoneRinging: Boolean get() = state == TelephonyManager.CALL_STATE_RINGING
+
+    /** A phone call is live. */
+    val isOffHook: Boolean get() = state == TelephonyManager.CALL_STATE_OFFHOOK
     private var info: CallInfo? = null
     private var infoStartedAt = 0L
 

@@ -7,31 +7,60 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
+import com.liquidglass.suite.dynamicbar.AnswerCallActivity
+import com.liquidglass.suite.dynamicbar.AppLaunch
 
 /** Answer / decline, with a dialer fallback when the permission or API is missing. */
 object CallActions {
 
-    // The permission is checked on the line above each call; lint cannot see
-    // through the helper.
+    private val main = Handler(Looper.getMainLooper())
+
     /**
-     * Answers the ringing call: the phone app's own Answer button from its
-     * notification first (needs no permission and works on Samsung), then
-     * Android's answer call, and failing both the incoming-call screen itself
-     * — never the dial pad.
+     * Answers the ringing call.
+     *
+     * Phone calls: Android's own answer when the island may manage calls
+     * (the only way that works on every phone); otherwise the phone app's
+     * Answer button from its notification, and if the phone is still ringing
+     * a moment later, the one-time "Allow … to manage phone calls?" popup,
+     * which answers the call as soon as you allow it.
+     *
+     * WhatsApp, Telegram and other app calls: that app's own Answer button.
      */
-    @SuppressLint("MissingPermission")
     fun answer(context: Context) {
-        if (CallNotices.send(CallNotices.current?.answer)) return
-        if (hasAnswerPermission(context)) {
-            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-            @Suppress("DEPRECATION")
-            val accepted = telecom != null && runCatching { telecom.acceptRingingCall() }.isSuccess
-            if (accepted) return
+        val app = context.applicationContext
+        val call = CallNotices.current
+        if (call != null && !call.telephony && !PhoneWatcher.isPhoneRinging) {
+            if (!CallNotices.send(call.answer)) openCallApp(app, call.packageName)
+            return
         }
-        openCallScreen(context)
+        if (acceptByTelecom(app)) return
+
+        val sent = CallNotices.send(call?.answer)
+        if (!sent) {
+            AnswerCallActivity.start(app)
+            return
+        }
+        main.postDelayed({ if (PhoneWatcher.isRinging) AnswerCallActivity.start(app) }, CHECK_MS)
     }
+
+    /** TelecomManager.acceptRingingCall: needs ANSWER_PHONE_CALLS. */
+    @SuppressLint("MissingPermission") // Checked on the first line.
+    fun acceptByTelecom(context: Context): Boolean {
+        if (!hasAnswerPermission(context)) return false
+        val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
+        @Suppress("DEPRECATION")
+        return runCatching { telecom.acceptRingingCall() }.isSuccess
+    }
+
+    private fun openCallApp(context: Context, packageName: String) {
+        if (!AppLaunch.app(context, packageName)) openCallScreen(context)
+    }
+
+    private const val CHECK_MS = 1_200L
 
     /** The phone app's call screen (incoming or in a call); the dialer only as a last resort. */
     @SuppressLint("MissingPermission")
@@ -51,12 +80,13 @@ object CallActions {
     @SuppressLint("MissingPermission")
     fun decline(context: Context) {
         val call = CallNotices.current
+        val phoneCall = call == null || call.telephony || PhoneWatcher.isPhoneRinging || PhoneWatcher.isOffHook
+        if (phoneCall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            hasAnswerPermission(context) && endCallApi28(context)
+        ) return
         val button = if (call?.incoming == true) call.decline ?: call.hangUp else call?.hangUp ?: call?.decline
         if (CallNotices.send(button)) return
-        val ended = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            hasAnswerPermission(context) &&
-            endCallApi28(context)
-        if (!ended) openCallScreen(context)
+        openCallScreen(context)
     }
 
     @SuppressLint("MissingPermission")
@@ -69,12 +99,7 @@ object CallActions {
     }
 
     fun openDialer(context: Context) {
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
+        AppLaunch.start(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
     }
 
     private fun hasAnswerPermission(context: Context): Boolean =
