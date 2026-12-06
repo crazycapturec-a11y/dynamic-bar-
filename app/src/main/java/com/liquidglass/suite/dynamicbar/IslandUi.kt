@@ -124,7 +124,7 @@ private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + 
     else -> activityKey(state.content)
 }
 
-/** Activities whose tap opens an app (iOS); the rest open their card on a tap. */
+/** Activities whose long press opens an app; a tap always opens the card. */
 private fun opensApp(content: IslandContent): Boolean = when (content) {
     is IslandContent.Music, is IslandContent.Call, is IslandContent.Notice, is IslandContent.Live -> true
     else -> false
@@ -192,18 +192,41 @@ fun DynamicIsland(
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(content::class) { expanded = false }
     LaunchedEffect(collapseKey) { expanded = false }
-    // A ringing call opens the island by itself, like iOS.
+    // A ringing call opens the island by itself, like iOS, and folds it back
+    // into the small call pill once it is answered (or stops ringing), so the
+    // island never stays stuck open on a card that no longer applies.
     val ringing = content is IslandContent.Call && content.incoming
-    LaunchedEffect(ringing) { if (ringing) expanded = true }
+    var wasRinging by remember { mutableStateOf(false) }
+    LaunchedEffect(ringing) {
+        if (ringing) expanded = true else if (wasRinging) expanded = false
+        wasRinging = ringing
+    }
 
     // System events pop the island open for a moment (see IslandAlerts.kt).
     val alert = alertFor(content)
     var shownAlert by remember { mutableStateOf<String?>(null) }
+    // Charging alerts already played this plug-in: the card coming back after a
+    // notification (or a flaky reading while unplugging) stays a quiet pill.
+    val playedCharging = remember { mutableSetOf<String>() }
     LaunchedEffect(alert?.key) {
         val current = alert
         if (current == null) {
             shownAlert = null
             return@LaunchedEffect
+        }
+        if (current.key.startsWith("charging")) {
+            // "charging:<since>" plays once per plug-in, and not at all if the
+            // session already opened as "Charged" (a full phone being unplugged
+            // reports "not charging" for a moment before the cable reads out).
+            val since = current.key.substringAfterLast(':')
+            val repeat = current.key in playedCharging ||
+                (!current.key.startsWith("charging:full") && "charging:full:$since" in playedCharging)
+            playedCharging.add(current.key)
+            if (playedCharging.size > 16) playedCharging.remove(playedCharging.first())
+            if (repeat) {
+                shownAlert = null
+                return@LaunchedEffect
+            }
         }
         shownAlert = current.key
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -493,8 +516,9 @@ fun DynamicIsland(
                     ),
                     shape = shape,
                 )
-                // iOS: a tap opens the app behind the activity, a long press opens
-                // the island into its card (controls, Answer / Decline, …).
+                // A tap opens the island into its card (controls, Answer /
+                // Decline, …) and a second tap folds it; a long press opens the
+                // app behind the activity (Music, the call, the chat, the trip).
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
@@ -502,31 +526,33 @@ fun DynamicIsland(
                         when {
                             !expandable -> Unit
                             expanded -> setExpanded(false)
-                            opensApp(content) -> onAction(IslandAction.OpenSource)
                             else -> setExpanded(true)
                         }
                     },
                     onLongClick = {
-                        if (expandable) {
-                            if (expanded) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        when {
+                            !expandable -> onAction(IslandAction.OpenSettings)
+                            opensApp(content) -> {
                                 setExpanded(false)
-                            } else {
-                                setExpanded(true)
+                                onAction(IslandAction.OpenSource)
                             }
-                        } else {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onAction(IslandAction.OpenSettings)
+                            else -> setExpanded(!expanded)
                         }
                     },
                 )
-                .pointerInput(expandable) {
-                    if (!expandable) return@pointerInput
+                // Pull the island down: Control Centre (the tap already opens the
+                // card). Push it up: fold the card away.
+                .pointerInput(Unit) {
                     val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }
                     detectVerticalDragGestures(
                         onDragEnd = {
                             val p = pull.value
-                            if (p > 34.dp.toPx()) setExpanded(true)
+                            if (p > 34.dp.toPx()) {
+                                setExpanded(false)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAction(IslandAction.OpenControlCenter)
+                            }
                             if (p < -22.dp.toPx()) setExpanded(false)
                             settle()
                         },
@@ -1092,6 +1118,27 @@ private fun WideAlertBody(content: IslandContent, emerge: Float) {
                 )
             }
 
+            // Charger pulled out: a short pill with the charge left, never the charging animation.
+            StatusKind.Unplugged -> {
+                val percent = leadingPercent(content.detail)
+                Split(
+                    emerge,
+                    leading = { AlertLabel("Unplugged", Color.White) },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (percent != null) {
+                                val colour = if (percent <= 20) IosRed else Color.White
+                                AlertLabel("$percent%", colour)
+                                Spacer(Modifier.width(6.dp))
+                                FillingBattery(percent, colour, 13.dp, bolt = false)
+                            } else {
+                                Glyph(GlyphKind.Battery, Color.White, 18.dp)
+                            }
+                        }
+                    },
+                )
+            }
+
             // Buds with their charge, like AirPods: name on the left, ring on the right.
             StatusKind.Headset -> {
                 val percent = leadingPercent(content.detail)
@@ -1522,6 +1569,7 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
     StatusKind.TimerDone -> GlyphKind.Clock
     StatusKind.Code -> GlyphKind.Key
     StatusKind.Focus -> GlyphKind.Moon
+    StatusKind.Unplugged -> GlyphKind.Battery
 }
 
 /* ------------------------------------------------------------------ */

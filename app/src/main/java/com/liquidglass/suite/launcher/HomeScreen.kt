@@ -305,6 +305,20 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         openFolder = null
     }
 
+    // Swipe down from the very top-left edge: the island's corner strip catches
+    // it before Samsung's panel and asks for our Notification Centre.
+    val notificationPulls by HomeSignals.notificationPulls.collectAsState()
+    LaunchedEffect(notificationPulls) {
+        if (notificationPulls == 0) return@LaunchedEffect
+        if (editing || panel == HomePanel.Notification) return@LaunchedEffect
+        menuApp = null
+        searching = false
+        openFolder = null
+        shownPanel = HomePanel.Notification
+        panel = HomePanel.Notification
+        panelProgress.animateTo(1f, panelSpring)
+    }
+
     BackHandler(enabled = editing) { editing = false }
     BackHandler(enabled = todayEditing) { todayEditing = false }
     BackHandler(enabled = panel != HomePanel.None) { panel = HomePanel.None }

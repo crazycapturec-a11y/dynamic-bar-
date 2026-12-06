@@ -1,5 +1,11 @@
 package com.liquidglass.suite.dynamicbar
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import android.util.Log
+import android.os.SystemClock
+import android.os.Looper
+import android.os.Handler
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -46,6 +52,7 @@ import com.liquidglass.suite.dynamicbar.sources.PhoneWatcher
 import com.liquidglass.suite.dynamicbar.sources.StatusPills
 import com.liquidglass.suite.launcher.BannerQueue
 import com.liquidglass.suite.launcher.OverlayBanners
+import com.liquidglass.suite.launcher.HomeSignals
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
@@ -81,6 +88,8 @@ class IslandService : Service() {
     private var recomposerJob: Job? = null
     private var handleView: android.view.View? = null
     private var handleParams: WindowManager.LayoutParams? = null
+    private var leftHandleView: android.view.View? = null
+    private var leftHandleParams: WindowManager.LayoutParams? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
@@ -131,7 +140,8 @@ class IslandService : Service() {
         }
 
         coroutineScope.launch {
-            IslandController.lockBadge.collect { badge -> setHandleTouchable(handleWanted(badge)) }
+            combine(IslandController.lockBadge, HomeSignals.visible) { _, _ -> Unit }
+                .collect { updateHandles() }
         }
 
         // Inline Reply on a banner needs the keyboard, so its window takes focus
@@ -338,8 +348,41 @@ class IslandService : Service() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun attachHandle(manager: WindowManager) {
         if (!ControlCenterPrefs.handle.value) return
+        // Right: Control Centre, wherever you are.
+        addHandle(manager, Gravity.TOP or Gravity.END, HANDLE_WIDTH) {
+            DepthCaptureService.dismissShade()
+            ControlCenterActivity.open(this@IslandService)
+        }?.let { (view, layout) ->
+            handleView = view
+            handleParams = layout
+        }
+        // Left: Notification Centre, only while the Liquid Glass home screen is up
+        // (in other apps that corner stays Samsung's).
+        addHandle(manager, Gravity.TOP or Gravity.START, LEFT_HANDLE_WIDTH) {
+            DepthCaptureService.dismissShade()
+            HomeSignals.pullNotifications()
+        }?.let { (view, layout) ->
+            leftHandleView = view
+            leftHandleParams = layout
+        }
+        updateHandles()
+    }
+
+    /**
+     * A strip over the top edge (and a little below the status bar) that
+     * catches a swipe down before Samsung's own panel does.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun addHandle(
+        manager: WindowManager,
+        gravity: Int,
+        widthFraction: Float,
+        onPull: () -> Unit,
+    ): Pair<android.view.View, WindowManager.LayoutParams>? {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
-        val threshold = dp(14).toFloat()
+        // A short pull is enough: the sooner ours opens, the less chance
+        // Samsung's own panel has to start.
+        val threshold = dp(8).toFloat()
         val view = android.view.View(this).apply {
             var downY = 0f
             var fired = false
@@ -348,28 +391,37 @@ class IslandService : Service() {
                     MotionEvent.ACTION_DOWN -> {
                         downY = event.rawY
                         fired = false
+                        // If Samsung's panel opens from this swipe anyway, the helper
+                        // closes it and opens ours instead (see DepthCaptureService).
+                        DepthCaptureService.armCornerCatch(onPull)
                     }
                     MotionEvent.ACTION_MOVE -> if (!fired && event.rawY - downY > threshold) {
                         fired = true
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         if (keyguard?.isKeyguardLocked == true) return@setOnTouchListener true
                         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        ControlCenterActivity.open(this@IslandService)
+                        DepthCaptureService.disarmCornerCatch()
+                        onPull()
                     }
+                    // A plain tap that ended here: Samsung's panel did not take it.
+                    // (A cancel means the system took the swipe, so stay armed.)
+                    MotionEvent.ACTION_UP -> DepthCaptureService.disarmCornerCatch()
                 }
                 true
             }
         }
         val layout = WindowManager.LayoutParams(
-            (screenWidth * HANDLE_WIDTH).toInt(),
-            statusBarHeight() + dp(6),
+            (screenWidth * widthFraction).toInt(),
+            // A little below the status bar too, so a swipe that starts just
+            // under the clock / battery icons still lands on ours.
+            statusBarHeight() + dp(HANDLE_EXTRA_DP),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
+            this.gravity = gravity
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
                 fitInsetsSides = 0
@@ -380,11 +432,14 @@ class IslandService : Service() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        if (runCatching { manager.addView(view, layout) }.isSuccess) {
-            handleView = view
-            handleParams = layout
-            setHandleTouchable(handleWanted(IslandController.lockBadge.value))
-        }
+        return if (runCatching { manager.addView(view, layout) }.isSuccess) view to layout else null
+    }
+
+    /** Right strip: whenever unlocked. Left strip: only over the Liquid Glass home screen. */
+    private fun updateHandles() {
+        val unlocked = handleWanted(IslandController.lockBadge.value)
+        setTouchable(handleView, handleParams, unlocked)
+        setTouchable(leftHandleView, leftHandleParams, unlocked && HomeSignals.visible.value)
     }
 
     private fun handleWanted(badge: LockBadge): Boolean =
@@ -404,10 +459,10 @@ class IslandService : Service() {
         runCatching { windowManager?.updateViewLayout(view, layout) }
     }
 
-    /** On the lock screen the strip lets touches through to Samsung's own panel. */
-    private fun setHandleTouchable(touchable: Boolean) {
-        val view = handleView ?: return
-        val layout = handleParams ?: return
+    /** On the lock screen (and the left strip outside our home) touches go through to Samsung's own panel. */
+    private fun setTouchable(view: android.view.View?, layout: WindowManager.LayoutParams?, touchable: Boolean) {
+        view ?: return
+        layout ?: return
         val flags = if (touchable) {
             layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
@@ -422,9 +477,37 @@ class IslandService : Service() {
         recomposer?.let { return it }
         val context = AndroidUiDispatcher.CurrentThread + NormalMotion
         val created = Recomposer(context)
-        recomposerJob = CoroutineScope(context).launch { created.runRecomposeAndApplyChanges() }
+        // If the island's composition ever dies (an error in an effect or a tap
+        // handler), it would sit there frozen and ignore every touch. Rebuild it.
+        val heal = CoroutineExceptionHandler { _, error ->
+            Log.w("IslandService", "Island stopped; rebuilding it", error)
+            rebuildSoon(created)
+        }
+        val job = CoroutineScope(context + heal).launch { created.runRecomposeAndApplyChanges() }
+        job.invokeOnCompletion { cause ->
+            if (cause != null && cause !is CancellationException) rebuildSoon(created)
+        }
+        recomposerJob = job
         recomposer = created
         return created
+    }
+
+    private var rebuilds = 0
+    private var rebuildWindowStart = 0L
+
+    /** Re-creates the overlay after its recomposer failed (at most a few times a minute). */
+    private fun rebuildSoon(failed: Recomposer) {
+        Handler(Looper.getMainLooper()).post {
+            if (recomposer !== failed) return@post
+            val now = SystemClock.elapsedRealtime()
+            if (now - rebuildWindowStart > 60_000L) {
+                rebuildWindowStart = now
+                rebuilds = 0
+            }
+            if (++rebuilds > 5) return@post
+            detachOverlay()
+            attachOverlay()
+        }
     }
 
     private fun setBannerFocusable(focusable: Boolean) {
@@ -450,6 +533,9 @@ class IslandService : Service() {
         handleView?.let { view -> runCatching { windowManager?.removeView(view) } }
         handleView = null
         handleParams = null
+        leftHandleView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        leftHandleView = null
+        leftHandleParams = null
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
         bannerParams = null
@@ -601,7 +687,11 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
                     micOn -> PrivacyMic
                     else -> null
                 },
-                onAction = { action -> IslandActions.handle(context, action) },
+                // A failing action must never take the island down with it.
+                onAction = { action ->
+                    runCatching { IslandActions.handle(context, action) }
+                        .onFailure { Log.w("IslandService", "Island action $action failed", it) }
+                },
                 onSeek = { position -> MediaActions.seekTo(position) },
                 hideWhenIdle = hideIdle,
                 onHiddenChange = onHidden,
@@ -610,7 +700,9 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
     }
 }
 
-private const val HANDLE_WIDTH = 0.34f
+private const val HANDLE_WIDTH = 0.40f
+private const val HANDLE_EXTRA_DP = 10
+private const val LEFT_HANDLE_WIDTH = 0.40f
 
 /** Root of the overlay window; reports taps that land outside it (FLAG_WATCH_OUTSIDE_TOUCH). */
 private class OverlayRoot(

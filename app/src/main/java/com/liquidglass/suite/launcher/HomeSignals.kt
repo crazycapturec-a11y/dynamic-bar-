@@ -23,4 +23,25 @@ object HomeSignals {
     fun appLaunched() {
         _launches.value += 1
     }
+
+    private val _visible = MutableStateFlow(false)
+
+    /** The Liquid Glass home screen is on screen (resumed). */
+    val visible: StateFlow<Boolean> = _visible.asStateFlow()
+
+    fun setVisible(value: Boolean) {
+        _visible.value = value
+    }
+
+    private val _notificationPulls = MutableStateFlow(0)
+
+    /**
+     * Goes up when a swipe down from the top-left edge (caught by the island's
+     * corner strip, before Samsung's panel) asks for Notification Centre.
+     */
+    val notificationPulls: StateFlow<Int> = _notificationPulls.asStateFlow()
+
+    fun pullNotifications() {
+        _notificationPulls.value += 1
+    }
 }

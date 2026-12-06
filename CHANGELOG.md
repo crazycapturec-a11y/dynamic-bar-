@@ -3,6 +3,28 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.30
+
+Installs over 1.29. Seven fixes for the phone, all in one update.
+
+**Dynamic Island**
+
+- **Answer works.** The green Answer button now presses the phone app's own Answer button first, checks a moment later that the call really picked up, and if not tries Android's answer, then shows the phone's call screen. It never just does nothing.
+- **No more frozen island.** After a call the island folds back to the small call pill by itself, the hidden helper screen used for answering can no longer stay stuck over the screen, and if the island ever stops responding it rebuilds itself.
+- **Tap and long press swapped.** A tap opens the island (music controls, call buttons, the message); tap again to close it. A long press opens the app it is showing (Music, the call, the chat, the ride).
+- **Calls and messages while music plays.** Like iPhone, the call or message takes the island and the music moves into the small bubble beside it, then comes back when they are done. Before, messages never showed while a song was playing.
+- **Charger unplugged.** Plugging in shows the charging animation once. Pulling the cable out now shows a short "Unplugged" pill with the battery left, never the charging animation again, and a charging card coming back after a message stays quiet.
+
+**Control Centre**
+
+- **Ours, not Samsung's.** The top-right corner strip is a little wider and taller and reacts to a shorter pull, so it catches the swipe before Samsung's panel. If Samsung's panel opens anyway, it is closed at once and ours opens.
+- **Swipe down on the island** to open Control Centre from anywhere.
+
+**Notification Centre (Liquid Glass home screen)**
+
+- **Rebuilt in the iOS 17 / 18 style:** your wallpaper blurred behind it, the date and a big clock at the top, notifications grouped in one stack per app (tap a stack to open it, swipe sideways to clear), an iOS "×" then "Clear" button, and torch and camera buttons in the bottom corners. Swipe up to close.
+- **Swipe from the very top-left edge** of the home screen now opens it too, instead of Samsung's panel.
+
 ## 1.24
 
 Installs over 1.23. New Dynamic Island settings page with tabs, like other island apps: **General / Animations / Notifications** (Settings → Dynamic Island).

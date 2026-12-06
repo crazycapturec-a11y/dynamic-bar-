@@ -46,8 +46,10 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
     }
 
     // Plugging in alerts once; becoming full alerts once more. Percent changes do not.
+    // The plug-in time is part of the key, so the island can tell a new plug-in
+    // from the same one coming back (it never replays an alert it already played).
     is IslandContent.Charging -> IslandAlert(
-        key = if (content.full) "charging:full" else "charging",
+        key = (if (content.full) "charging:full:" else "charging:") + content.since,
         style = AlertStyle.Wide,
         durationMs = WIDE_ALERT_MS,
     )

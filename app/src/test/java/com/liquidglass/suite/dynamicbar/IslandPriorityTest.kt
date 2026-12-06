@@ -39,13 +39,26 @@ class IslandPriorityTest {
     }
 
     @Test
-    fun `playing music beats charging, pills, notices and the timer`() {
-        assertSame(playing, pick(playing, null, charging, timer, notice, listOf(status(StatusKind.Ringer))))
+    fun `playing music beats charging, the timer and lingering pills`() {
+        assertSame(playing, pick(playing, null, charging, timer, null, listOf(status(StatusKind.Torch))))
     }
 
     @Test
-    fun `charging beats notices and pills`() {
-        assertSame(charging, pick(paused, null, charging, timer, notice, listOf(status(StatusKind.Ringer))))
+    fun `notifications and short pills take over playing music for their moment`() {
+        assertSame(notice, pick(playing, null, charging, timer, notice))
+        val ringer = status(StatusKind.Ringer)
+        assertSame(ringer, pick(playing, null, charging, timer, notice, listOf(ringer)))
+    }
+
+    @Test
+    fun `playing music waits in the bubble while a notification or call is up`() {
+        assertSame(playing, pickSecondary(notice, playing, null, null, emptyList()))
+        assertSame(playing, pickSecondary(call, playing, call, null, emptyList()))
+    }
+
+    @Test
+    fun `notifications beat charging`() {
+        assertSame(notice, pick(paused, null, charging, timer, notice))
     }
 
     @Test
