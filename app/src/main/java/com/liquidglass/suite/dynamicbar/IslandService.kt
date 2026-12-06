@@ -52,8 +52,8 @@ import com.liquidglass.suite.standby.StandByTrigger
 import com.liquidglass.suite.ui.ControlCenterActivity
 import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.LiquidGlassTheme
+import com.liquidglass.suite.ui.NormalMotion
 import androidx.compose.runtime.Recomposer
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -608,11 +608,6 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
             )
         }
     }
-}
-
-/** Animations in the island always run at normal speed (see islandRecomposer). */
-private object NormalMotion : MotionDurationScale {
-    override val scaleFactor: Float = 1f
 }
 
 private const val HANDLE_WIDTH = 0.34f

@@ -6,7 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
+import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
 import com.liquidglass.suite.launcher.HomeScreen
 import com.liquidglass.suite.launcher.HomeSignals
@@ -36,7 +36,7 @@ class HomeActivity : ComponentActivity() {
                 override fun handleOnBackPressed() = Unit
             },
         )
-        setContent {
+        setMotionContent {
             LiquidGlassTheme {
                 HomeScreen(
                     onOpenSettings = {

@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -47,7 +46,7 @@ class ControlCenterActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         if (WindowBlur.supported(this)) WindowBlur.set(this, (GlassPrefs.blur.value * 90f + 20f).toInt())
-        setContent {
+        setMotionContent {
             LiquidGlassTheme {
                 val grow = remember { Animatable(0f) }
                 val scope = rememberCoroutineScope()

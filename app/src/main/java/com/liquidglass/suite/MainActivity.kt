@@ -4,7 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
 import com.liquidglass.suite.ui.LiquidGlassApp
 import com.liquidglass.suite.ui.LiquidGlassTheme
@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        setContent {
+        setMotionContent {
             LiquidGlassTheme {
                 LiquidGlassApp()
             }

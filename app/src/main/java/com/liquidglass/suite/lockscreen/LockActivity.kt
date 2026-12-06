@@ -11,7 +11,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
+import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -67,7 +67,7 @@ class LockActivity : ComponentActivity() {
         unlocked.value = false
         watchUnlock()
 
-        setContent {
+        setMotionContent {
             LiquidGlassTheme {
                 LockScreenHost(onClose = { finish() })
             }

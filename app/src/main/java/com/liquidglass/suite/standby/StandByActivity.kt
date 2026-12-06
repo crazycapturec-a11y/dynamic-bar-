@@ -10,7 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -62,7 +62,7 @@ class StandByActivity : ComponentActivity() {
         current = this
         if (!preview) watchPower()
 
-        setContent {
+        setMotionContent {
             LiquidGlassTheme {
                 StandByScreen(onClose = { finish() })
             }
