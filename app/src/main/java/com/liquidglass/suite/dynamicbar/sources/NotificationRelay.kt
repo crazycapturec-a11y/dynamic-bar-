@@ -133,9 +133,27 @@ class NotificationRelay : NotificationListenerService() {
             ) { it.toList() }.drop(1).collect { scheduleRefresh() }
         }
         scheduleRefresh()
+        // Live activities already running (navigation, a ride, a Clock timer).
+        scanLive()
+        coroutineScope.launch {
+            IslandPrefs.liveActivities.drop(1).collect { on -> if (on) scanLive() else LiveActivities.clear() }
+        }
+    }
+
+    private fun scanLive() {
+        val coroutineScope = scope ?: return
+        coroutineScope.launch(Dispatchers.Default) {
+            val posted = runCatching { activeNotifications?.toList() }.getOrNull().orEmpty()
+            posted.filter { it.packageName != packageName }.forEach { sbn ->
+                runCatching {
+                    LiveActivities.onPosted(this@NotificationRelay, sbn, appLabel(sbn.packageName), appIcon(sbn.packageName, 96))
+                }
+            }
+        }
     }
 
     override fun onListenerDisconnected() {
+        LiveActivities.clear()
         tearDown()
         IslandController.setMedia(null)
         NoticeStore.publish(emptyList())
@@ -194,6 +212,8 @@ class NotificationRelay : NotificationListenerService() {
             return
         }
         val appName = appLabel(posted.packageName)
+        // Navigation, rides, deliveries, Clock timers: a live activity, not a popup.
+        if (LiveActivities.onPosted(this, posted, appName, appIcon(posted.packageName, 96))) return
         // Notification History: everything that carries words, kept on this phone only.
         val groupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (!facts.ongoing && !facts.foregroundService && !groupSummary &&
@@ -272,6 +292,7 @@ class NotificationRelay : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         scheduleRefresh()
         if (sbn == null) return
+        LiveActivities.onRemoved(sbn.key)
         previewed.remove(sbn.key)
         // Dismissed elsewhere: its banner over apps goes too.
         com.liquidglass.suite.launcher.BannerQueue.remove(sbn.key)

@@ -135,6 +135,7 @@ private fun activityKey(content: IslandContent): String = when (content) {
     is IslandContent.Timer -> "timer"
     is IslandContent.Notice -> "notice:" + (content.key ?: content.title)
     is IslandContent.Status -> "status:${content.kind.name}:${content.title}"
+    is IslandContent.Live -> "live:" + content.key
 }
 
 /**
@@ -611,6 +612,7 @@ private fun compactWidth(content: IslandContent): Dp = when (content) {
     is IslandContent.Timer -> 186.dp
     is IslandContent.Notice -> 214.dp
     is IslandContent.Status -> 200.dp
+    is IslandContent.Live -> 196.dp
 }
 
 private fun expandedHeight(content: IslandContent): Dp = when (content) {
@@ -621,6 +623,7 @@ private fun expandedHeight(content: IslandContent): Dp = when (content) {
     is IslandContent.Timer -> 132.dp
     is IslandContent.Notice -> 134.dp
     is IslandContent.Status -> 136.dp
+    is IslandContent.Live -> 128.dp
 }
 
 private fun alertCardHeight(content: IslandContent): Dp = when (content) {
@@ -832,6 +835,12 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
             leading = { Glyph(statusGlyph(content.kind), content.accent, 15.dp) },
             trailing = { SmallLabel(content.title) },
         )
+
+        is IslandContent.Live -> Split(
+            emerge,
+            leading = { PopIn { LiveLeading(content, 22.dp) } },
+            trailing = { LiveTrailing(content) },
+        )
     }
 }
 
@@ -872,6 +881,37 @@ private fun WideAlertBody(content: IslandContent, emerge: Float) {
                         }
                     },
                 )
+            }
+
+            // Buds with their charge, like AirPods: name on the left, ring on the right.
+            StatusKind.Headset -> {
+                val percent = leadingPercent(content.detail)
+                if (percent == null) {
+                    Split(
+                        emerge,
+                        leading = { PopIn { Glyph(GlyphKind.Headset, content.accent, 20.dp) } },
+                        trailing = { AlertLabel(content.title, Color.White) },
+                    )
+                } else {
+                    val colour = if (percent <= 20) IosRed else IosGreen
+                    Split(
+                        emerge,
+                        leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PopIn { Glyph(GlyphKind.Headset, Color.White, 18.dp) }
+                                Spacer(Modifier.width(6.dp))
+                                AlertLabel(content.detail.substringAfter("\u00b7 ", content.title), Color.White)
+                            }
+                        },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AlertLabel("$percent%", colour)
+                                Spacer(Modifier.width(6.dp))
+                                TimerRing(percent / 100f, colour, 16.dp)
+                            }
+                        },
+                    )
+                }
             }
 
             else -> Split(
@@ -919,6 +959,7 @@ private fun BubbleContent(content: IslandContent) {
         is IslandContent.Status -> Glyph(statusGlyph(content.kind), content.accent, 15.dp)
         is IslandContent.Charging -> Bolt(chargeColor(content.percent, content.full), 14.dp, false)
         is IslandContent.Notice -> Artwork(content.icon, 22.dp, 11.dp)
+        is IslandContent.Live -> LiveBubble(content)
     }
 }
 
@@ -943,6 +984,7 @@ private fun Expanded(
         is IslandContent.Timer -> ExpandedTimer(content, onAction)
         is IslandContent.Notice -> ExpandedNotice(content, onAction)
         is IslandContent.Status -> ExpandedStatus(content, onAction)
+        is IslandContent.Live -> ExpandedLive(content) { onAction(IslandAction.OpenSource) }
     }
 }
 

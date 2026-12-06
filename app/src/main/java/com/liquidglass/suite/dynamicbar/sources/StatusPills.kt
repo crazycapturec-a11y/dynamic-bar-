@@ -305,9 +305,13 @@ private object HeadsetPill {
     private var callback: AudioDeviceCallback? = null
     private var current = ""
     private val handler = Handler(Looper.getMainLooper())
+    /** Separate, so showing a pill does not cancel the battery look-up. */
+    private val batteryHandler = Handler(Looper.getMainLooper())
+    private var appContext: Context? = null
 
     fun start(context: Context) {
         if (callback != null) return
+        appContext = context.applicationContext
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         current = describe(audio)
 
@@ -334,6 +338,8 @@ private object HeadsetPill {
         callback = null
         current = ""
         handler.removeCallbacksAndMessages(null)
+        batteryHandler.removeCallbacksAndMessages(null)
+        appContext = null
         IslandController.clearStatus(StatusKind.Headset)
     }
 
@@ -364,8 +370,39 @@ private object HeadsetPill {
             )
         } else if (pillOn()) {
             show("$label connected", "Audio switched to $label")
+            lookUpBattery(label)
         }
     }
+
+    /**
+     * AirPods-style: once the buds report their charge (a second or two after
+     * connecting), the pill shows it with a battery ring.
+     */
+    private fun lookUpBattery(label: String) {
+        val context = appContext ?: return
+        batteryHandler.removeCallbacksAndMessages(null)
+        val attempts = longArrayOf(900L, 2_500L, 4_200L)
+        attempts.forEach { wait ->
+            batteryHandler.postDelayed({
+                if (current != label) return@postDelayed
+                val shown = IslandController.content.value as? IslandContent.Status
+                if (shown == null || shown.kind != StatusKind.Headset || shown.action != null) return@postDelayed
+                if (leadingPercentOf(shown.detail) != null) return@postDelayed
+                val devices = runCatching {
+                    com.liquidglass.suite.lockscreen.LockData.bluetoothDevices(context)
+                }.getOrDefault(emptyList())
+                val buds = devices.firstOrNull { it.name.equals(label, ignoreCase = true) }
+                    ?: devices.firstOrNull { it.kind == com.liquidglass.suite.lockscreen.BtDevice.Kind.Headphones }
+                    ?: return@postDelayed
+                IslandController.showStatus(
+                    IslandContent.Status(StatusKind.Headset, shown.title, "${buds.percent}% \u00b7 $label", accent)
+                )
+            }, wait)
+        }
+    }
+
+    private fun leadingPercentOf(text: String): Int? =
+        Regex("""^\s*(\d{1,3})\s*%""").find(text)?.groupValues?.get(1)?.toIntOrNull()
 
     private fun pillOn(): Boolean = IslandPrefs.pills.value && IslandPrefs.headsetPill.value
 

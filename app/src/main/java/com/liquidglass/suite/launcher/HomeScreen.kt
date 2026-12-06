@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -513,7 +514,17 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             val onHomePages = pagerState.currentPage in 1..pageCount
             val showDots = pagerState.isScrollInProgress || editing
             val dotsLevel by animateFloatAsState(if (showDots) 1f else 0f, tween(180), label = "dotsLevel")
-            val bottomLevel by animateFloatAsState(if (onHomePages || pagerState.isScrollInProgress) 1f else 0f, tween(200), label = "pillLevel")
+            // Follows the finger: fully shown on Home Screen pages, gone on Today View and App Library.
+            val bottomLevel by remember(pageCount) {
+                derivedStateOf {
+                    val pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    when {
+                        pageOffset < 1f -> pageOffset.coerceIn(0f, 1f)
+                        pageOffset > pageCount -> (pageCount + 1 - pageOffset).coerceIn(0f, 1f)
+                        else -> 1f
+                    }
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -533,13 +544,34 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            GlassArea(BlurArea.Dock) {
-                Dock(
-                    apps = dockApps,
-                    style = style,
-                    onLaunch = { AppRepository.launch(context, it) },
-                    onLongPress = { openMenu(it) },
-                )
+            // iOS: Today View and App Library slide over the dock, so it sinks
+            // away on those pages and comes back on the Home Screen pages.
+            Box(
+                Modifier.graphicsLayer {
+                    alpha = bottomLevel
+                    translationY = (1f - bottomLevel) * 40.dp.toPx()
+                },
+            ) {
+                GlassArea(BlurArea.Dock) {
+                    Dock(
+                        apps = dockApps,
+                        style = style,
+                        onLaunch = { AppRepository.launch(context, it) },
+                        onLongPress = { openMenu(it) },
+                    )
+                }
+                if (bottomLevel < 0.5f) {
+                    // Hidden: taps where it was must not open dock apps.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            },
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

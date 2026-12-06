@@ -48,11 +48,12 @@ object IslandPrefs {
     private val playSuggestionPref = BooleanPref("play_suggestion", true)
     private val beatRingPref = BooleanPref("beat_ring", true)
     private val unlockAnimationPref = BooleanPref("unlock_animation", true)
+    private val liveActivitiesPref = BooleanPref("live_activities", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
-        aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref,
+        aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -75,6 +76,8 @@ object IslandPrefs {
     val beatRing: StateFlow<Boolean> = beatRingPref.state
     /** Face ID animation in the island every time the phone is unlocked. */
     val unlockAnimation: StateFlow<Boolean> = unlockAnimationPref.state
+    /** Navigation, rides, deliveries and Clock timers from other apps as live activities. */
+    val liveActivities: StateFlow<Boolean> = liveActivitiesPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -114,4 +117,5 @@ object IslandPrefs {
     fun setPlaySuggestion(value: Boolean) = playSuggestionPref.set(prefs, value)
     fun setBeatRing(value: Boolean) = beatRingPref.set(prefs, value)
     fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)
+    fun setLiveActivities(value: Boolean) = liveActivitiesPref.set(prefs, value)
 }
