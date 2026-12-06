@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -297,12 +299,23 @@ fun DynamicIsland(
         Presentation.FaceId -> RestingHeight
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
-    val glowSpring = rememberIslandSpring(0.8f, 120f)
+    // Settings → Dynamic Island → Animations. Read here, in this composable's
+    // own scope: a read inside a helper only recomposes the helper, so the
+    // island would keep the style and speed it started with.
+    val motionStyle by IslandPrefs.motionStyle.collectAsState()
+    val motionSpeed by IslandPrefs.motionSpeed.collectAsState()
+
+    fun islandSpring(damping: Float, stiffness: Float): FrameSpec.Spring =
+        islandSpringSpec(motionStyle, motionSpeed, damping, stiffness)
+
+    val glowSpring = islandSpring(0.8f, 120f)
     val glow by frameAnimate(
         if (aiGlow) 1f else 0f,
         if (aiGlow) glowSpring else FrameSpec.Tween(360),
     )
-    val glowPhase = if (glow > 0.001f) rememberGlowPhase() else 0f
+    // State, not a Float: the frame clock is read inside the draw lambda, so the
+    // rainbow keeps drifting even when the island does not recompose.
+    val glowPhase: State<Float>? = if (glow > 0.001f) rememberGlowPhase() else null
 
     // Music playing: a rainbow sweeps round the island and pulses to the beat.
     val music = content as? IslandContent.Music
@@ -323,11 +336,11 @@ fun DynamicIsland(
     // so Android's animator duration scale cannot turn it into a jump.
     val widthAnim = rememberFrameAnimatable(targetWidth.value)
     val heightAnim = rememberFrameAnimatable(targetHeight.value)
-    val widthSpec = rememberIslandSpring(
+    val widthSpec = islandSpring(
         damping = if (opening) 0.72f else 0.86f,
         stiffness = if (opening) 210f else 300f,
     )
-    val heightSpec = rememberIslandSpring(
+    val heightSpec = islandSpring(
         damping = if (opening) 0.78f else 0.90f,
         stiffness = if (opening) 185f else 320f,
     )
@@ -361,7 +374,7 @@ fun DynamicIsland(
     val pressed by interaction.collectIsPressedAsState()
     val swell by frameAnimate(
         if (pressed && expandable) 1f else 0f,
-        rememberIslandSpring(0.55f, 700f),
+        islandSpring(0.55f, 700f),
     )
     val pull = remember { Animatable(0f) }
     val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
@@ -387,9 +400,9 @@ fun DynamicIsland(
     val split by frameAnimate(
         if (showBubble) 1f else 0f,
         if (showBubble) {
-            rememberIslandSpring(0.58f, 150f)
+            islandSpring(0.58f, 150f)
         } else {
-            rememberIslandSpring(0.9f, 320f)
+            islandSpring(0.9f, 320f)
         },
     )
     val bubble = bubbleContent
@@ -524,7 +537,7 @@ fun DynamicIsland(
                     }
                 }
                 .drawWithContent {
-                    if (glow > 0.001f) drawSiriGlow(glowPhase, glow, corner.toPx())
+                    if (glowPhase != null) drawSiriGlow(glowPhase.value, glow, corner.toPx())
                     drawContent()
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -627,7 +640,12 @@ private fun IslandBodyLayer(
     }
     val blur = remember { FrameAnimatable(if (entering && blurOn) 10f else 0f) }
     val emerge = remember { FrameAnimatable(if (entering) 0f else 1f) }
-    val emergeSpec = rememberIslandSpring(0.68f, 300f)
+    // Read here so a style or speed change reaches the next swap.
+    val motionStyle by IslandPrefs.motionStyle.collectAsState()
+    val motionSpeed by IslandPrefs.motionSpeed.collectAsState()
+    val emergeSpec = remember(motionStyle, motionSpeed) {
+        islandSpringSpec(motionStyle, motionSpeed, 0.68f, 300f)
+    }
     LaunchedEffect(Unit) {
         if (entering) {
             delay(islandMs(if (grows) 110 else 40).toLong())
@@ -670,9 +688,11 @@ private val AiExtraHeight = 5.dp
 
 /** 0..1 loop for the Siri glow's colour drift (a ~3.2 s cycle). */
 @Composable
-private fun rememberGlowPhase(): Float {
+private fun rememberGlowPhase(): State<Float> {
     val clock = rememberFrameMillis(active = true)
-    return BeatPulse.loop(clock.value, 3_200)
+    // derivedStateOf, so the clock read happens where the value is read (draw),
+    // not in this composable's scope.
+    return remember(clock) { derivedStateOf { BeatPulse.loop(clock.value, 3_200) } }
 }
 
 /**
@@ -1003,7 +1023,7 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
         }
 
         is IslandContent.Timer -> {
-            val remaining = rememberRemaining(content.endsAt)
+            val remaining by rememberRemaining(content.endsAt)
             Split(
                 emerge,
                 leading = { TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 17.dp) },
@@ -1142,7 +1162,7 @@ private fun BubbleContent(content: IslandContent) {
             }
         is IslandContent.Call -> Glyph(GlyphKind.Answer, IosGreen, 15.dp)
         is IslandContent.Timer -> {
-            val remaining = rememberRemaining(content.endsAt)
+            val remaining by rememberRemaining(content.endsAt)
             TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 20.dp)
         }
         is IslandContent.Status -> Glyph(statusGlyph(content.kind), content.accent, 15.dp)
@@ -1348,7 +1368,7 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
 
 @Composable
 private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction) -> Unit) {
-    val remaining = rememberRemaining(content.endsAt)
+    val remaining by rememberRemaining(content.endsAt)
     val progress = 1f - remaining.toFloat() / content.totalMs.coerceAtLeast(1L)
 
     Column(
@@ -1509,14 +1529,14 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
 /* ------------------------------------------------------------------ */
 
 @Composable
-private fun rememberRemaining(endsAt: Long): Long {
-    var remaining by remember(endsAt) {
+private fun rememberRemaining(endsAt: Long): State<Long> {
+    val remaining = remember(endsAt) {
         mutableLongStateOf(IslandMath.remaining(endsAt, SystemClock.elapsedRealtime()))
     }
     LaunchedEffect(endsAt) {
-        while (remaining > 0L) {
+        while (remaining.longValue > 0L) {
             delay(250L)
-            remaining = IslandMath.remaining(endsAt, SystemClock.elapsedRealtime())
+            remaining.longValue = IslandMath.remaining(endsAt, SystemClock.elapsedRealtime())
         }
     }
     return remaining

@@ -145,22 +145,20 @@ internal sealed interface FrameSpec {
 
 /**
  * The island's spring for [damping] and [stiffness], shaped by Settings →
- * Dynamic Island → Animations (style and speed) the way [islandSpring] used to
- * shape Compose's springs.
+ * Dynamic Island → Animations (style and speed).
+ *
+ * Deliberately not a composable. Read the prefs with `collectAsState()` in the
+ * composable that uses the spec: a pref read inside a helper only recomposes the
+ * helper, so the island would keep the springs it was built with and changing
+ * the style or speed would do nothing (the same stale-read trap as v1.27).
  */
-@Composable
-internal fun rememberIslandSpring(damping: Float, stiffness: Float): FrameSpec.Spring {
-    val style by IslandPrefs.motionStyle.collectAsState()
-    val speed by IslandPrefs.motionSpeed.collectAsState()
-    return remember(style, speed, damping, stiffness) {
-        FrameSpec.Spring(
-            damping = MotionStyle.damping(style, damping),
-            stiffness = stiffness * MotionSpeed.factor(speed) *
-                // Bouncy feels livelier with a slightly softer spring.
-                (if (style == MotionStyle.BOUNCY) 0.9f else 1f),
-        )
-    }
-}
+internal fun islandSpringSpec(style: Int, speed: Int, damping: Float, stiffness: Float): FrameSpec.Spring =
+    FrameSpec.Spring(
+        damping = MotionStyle.damping(style, damping),
+        stiffness = stiffness * MotionSpeed.factor(speed) *
+            // Bouncy feels livelier with a slightly softer spring.
+            (if (style == MotionStyle.BOUNCY) 0.9f else 1f),
+    )
 
 /**
  * Follows [target] on the raw frame clock, so Android's animator duration scale

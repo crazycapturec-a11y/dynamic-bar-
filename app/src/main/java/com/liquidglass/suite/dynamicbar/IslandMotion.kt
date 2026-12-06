@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -60,7 +61,13 @@ internal fun PopIn(
     // Frame clock, not Compose's animation clock: Android's animator duration
     // scale cannot skip this (see FrameAnimatable).
     val scale = rememberFrameAnimatable(from)
-    val spec = rememberIslandSpring(0.52f, 420f)
+    // Style and speed are read here (not in a helper) so the spec is the one
+    // that is current when this content appears.
+    val motionStyle by IslandPrefs.motionStyle.collectAsState()
+    val motionSpeed by IslandPrefs.motionSpeed.collectAsState()
+    val spec = remember(motionStyle, motionSpeed) {
+        islandSpringSpec(motionStyle, motionSpeed, 0.52f, 420f)
+    }
     LaunchedEffect(Unit) {
         if (delayMs > 0) delay(delayMs)
         scale.springTo(1f, spec.damping, spec.stiffness, rest = 0.002f, restVelocity = 0.02f)
@@ -88,7 +95,11 @@ internal fun StaggerIn(
     content: @Composable () -> Unit,
 ) {
     val progress = rememberFrameAnimatable(0f)
-    val spec = rememberIslandSpring(0.8f, 340f)
+    val motionStyle by IslandPrefs.motionStyle.collectAsState()
+    val motionSpeed by IslandPrefs.motionSpeed.collectAsState()
+    val spec = remember(motionStyle, motionSpeed) {
+        islandSpringSpec(motionStyle, motionSpeed, 0.8f, 340f)
+    }
     LaunchedEffect(Unit) {
         delay(islandMs(70 + 55 * index).toLong())
         progress.springTo(1f, spec.damping, spec.stiffness, rest = 0.002f, restVelocity = 0.02f)
