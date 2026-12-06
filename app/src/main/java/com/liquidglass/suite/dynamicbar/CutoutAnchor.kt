@@ -55,9 +55,20 @@ object CutoutAnchor {
         return if (px > 0) px else (28 * context.resources.displayMetrics.density).toInt()
     }
 
-    private fun cutoutRect(context: Context): Rect? {
+    /** The camera hole on the left or right edge while the phone is sideways, else null. */
+    fun sideCutout(context: Context): Rect? {
+        val rects = cutoutRects(context) ?: return null
+        val (width, _) = screenSize(context)
+        val index = CutoutMath.pickSideIndex(
+            rects.map { CutoutMath.Box(it.left, it.top, it.right, it.bottom) },
+            width,
+        ) ?: return null
+        return rects[index]
+    }
+
+    private fun cutoutRects(context: Context): List<Rect>? {
         val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val rects = runCatching {
+        return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 manager.currentWindowMetrics.windowInsets.displayCutout?.boundingRects
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -66,8 +77,11 @@ object CutoutAnchor {
             } else {
                 null
             }
-        }.getOrNull() ?: return null
+        }.getOrNull()
+    }
 
+    private fun cutoutRect(context: Context): Rect? {
+        val rects = cutoutRects(context) ?: return null
         val index = CutoutMath.pickCameraIndex(
             rects.map { CutoutMath.Box(it.left, it.top, it.right, it.bottom) }
         ) ?: return null
@@ -94,4 +108,26 @@ internal object CutoutMath {
             .filter { (_, b) -> b.width > 0 && b.height > 0 && b.top <= b.height * 2 }
             .minByOrNull { (_, b) -> b.width }
             ?.index
+
+    /**
+     * Index of the camera cutout on the left or right edge (the phone turned
+     * sideways): a rect that touches either side, the shortest one winning.
+     */
+    fun pickSideIndex(boxes: List<Box>, screenWidth: Int): Int? =
+        boxes.withIndex()
+            .filter { (_, b) ->
+                b.width > 0 && b.height > 0 &&
+                    (b.left <= b.width * 2 || b.right >= screenWidth - b.width * 2)
+            }
+            .minByOrNull { (_, b) -> b.height }
+            ?.index
+
+    /** Where the upright pill goes: its left and top edge, kept on the screen. */
+    fun sidePill(camera: Box, pillWidth: Int, pillHeight: Int, screenWidth: Int, screenHeight: Int): Pair<Int, Int> {
+        val centerX = (camera.left + camera.right) / 2
+        val centerY = (camera.top + camera.bottom) / 2
+        val left = (centerX - pillWidth / 2).coerceIn(0, (screenWidth - pillWidth).coerceAtLeast(0))
+        val top = (centerY - pillHeight / 2).coerceIn(0, (screenHeight - pillHeight).coerceAtLeast(0))
+        return left to top
+    }
 }

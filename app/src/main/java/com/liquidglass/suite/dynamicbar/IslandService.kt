@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -88,6 +89,10 @@ class IslandService : Service() {
     private var anchor: IslandAnchor? = null
     private var bannerView: ComposeView? = null
     private var bannerParams: WindowManager.LayoutParams? = null
+    /** The upright island on the side camera while the phone is sideways. */
+    private val sidePill by lazy { SidePill(this) }
+    /** The idle island is hidden (the "hide when idle" setting). */
+    private var idleHidden = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -111,7 +116,10 @@ class IslandService : Service() {
         scope = coroutineScope
         coroutineScope.launch {
             combine(IslandPrefs.geometry, IslandPrefs.autoAnchor, IslandPrefs.autoSize) { geometry, _, _ -> geometry }
-                .collect { applyGeometry(it) }
+                .collect {
+                    applyGeometry(it)
+                    sidePill.refresh()
+                }
         }
 
         // The accessibility helper connecting (or going away) moves the island
@@ -122,6 +130,13 @@ class IslandService : Service() {
                 detachOverlay()
                 attachOverlay()
             }
+        }
+
+        // "Hide when idle" also hides the upright pill while the phone is sideways.
+        coroutineScope.launch {
+            combine(IslandPrefs.hideWhenIdle, IslandController.content) { hide, content -> hide to (content is IslandContent.Idle) }
+                .distinctUntilChanged()
+                .collect { sidePill.refresh() }
         }
 
         // The helper's switch can show ON while Android has stopped it (after an
@@ -200,6 +215,20 @@ class IslandService : Service() {
         // Rotation moves the camera hole; re-read it and re-anchor the pill.
         anchor = CutoutAnchor.find(this)
         applyGeometry(IslandPrefs.geometry.value)
+        applyOrientation()
+    }
+
+    /**
+     * Sideways, the island moves to the camera on the side as an upright pill
+     * (see [SidePill]) and the normal island steps aside; upright again, the
+     * normal island comes back.
+     */
+    private fun applyOrientation() {
+        sidePill.refresh()
+        val landscape = sidePill.landscape
+        composeView?.visibility = if (landscape) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        setIslandTouchable(!idleHidden && !landscape)
+        if (landscape) IslandController.requestCollapse()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -249,7 +278,10 @@ class IslandService : Service() {
             setParentCompositionContext(islandRecomposer())
             setContent {
                 IslandOverlay(
-                    onHidden = { hidden -> setIslandTouchable(!hidden) },
+                    onHidden = { hidden ->
+                        idleHidden = hidden
+                        setIslandTouchable(!hidden && !sidePill.landscape)
+                    },
                     onWindowWidth = { px -> setIslandWidth(px) },
                 )
             }
@@ -316,6 +348,8 @@ class IslandService : Service() {
         composeView = view
         params = layout
         attachBanner(manager, windowType, owner)
+        sidePill.attach(manager, windowType)
+        applyOrientation()
     }
 
     /**
@@ -459,6 +493,7 @@ class IslandService : Service() {
     }
 
     private fun detachOverlay() {
+        sidePill.detach()
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
         bannerParams = null
