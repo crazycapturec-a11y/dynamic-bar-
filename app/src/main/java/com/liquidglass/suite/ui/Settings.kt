@@ -512,10 +512,24 @@ private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int
         RowGap()
         ToggleRow(
             title = "Charging",
-            subtitle = "A card when you plug in.",
+            subtitle = "A short animation when you plug in, and \u201cFully charged\u201d at 100%.",
             checked = charging,
             onCheckedChange = { IslandPrefs.setCharging(it) },
         )
+        if (charging) {
+            val hold by IslandPrefs.chargeHold.collectAsState()
+            RowGap()
+            SetRow(
+                "Charging animation stays",
+                subtitle = if (hold == com.liquidglass.suite.dynamicbar.ChargeHold.UNTIL_UNPLUGGED) {
+                    "Stays in the island until you unplug."
+                } else {
+                    "Then the island goes back to normal, like iPhone."
+                },
+            )
+            RowGap()
+            SegmentedCard(com.liquidglass.suite.dynamicbar.ChargeHold.labels, hold) { IslandPrefs.setChargeHold(it) }
+        }
         RowGap()
         ToggleRow(
             title = "Low battery",

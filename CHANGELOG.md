@@ -3,6 +3,15 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.33
+
+Installs over 1.32 (or tap Install on the Software Update banner).
+
+- **Charging animation goes away by itself, like iPhone:** plug in and it shows for 2 seconds, then the island goes back to normal. It no longer stays until you unplug.
+- **Choose how long:** Settings → Dynamic Island → General → Charging animation stays: 2 sec, 3 sec, 5 sec, or Always (the old way, until unplugged).
+- **Fully charged:** when the battery reaches 100% while plugged in, a short "Fully charged" pops up for 2 seconds.
+- "Charger unplugged" works the same as before.
+
 ## 1.32
 
 Installs over 1.31. Screenshots without the island, and updates right inside the app.

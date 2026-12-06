@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.graphics.Color
+import com.liquidglass.suite.dynamicbar.ChargeHold
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
@@ -86,6 +87,64 @@ internal object BatteryRules {
 }
 
 /**
+ * Plug in → the charging animation shows for a moment ([ChargeHold], 2 s by
+ * default) and goes away, like iOS; reaching 100% while plugged in pops up
+ * "Fully charged" once for 2 s. "Always" keeps the old card until unplugged.
+ * Pure (no Android), so it is unit tested.
+ */
+internal class ChargePopup(private val holdMs: () -> Long?) {
+
+    sealed interface Act {
+        /** Show [card]; hide it again after [hideAfterMs] (null = keep it up). */
+        data class Show(val card: IslandContent.Charging, val hideAfterMs: Long?) : Act
+        /** Update the card already on screen (percent changed). */
+        data class Update(val card: IslandContent.Charging) : Act
+        data object Hide : Act
+        data object None : Act
+    }
+
+    private var session = false
+    private var visible = false
+    private var fullShown = false
+
+    /** One battery reading; [card] is null when unplugged (or charging cards are off). */
+    fun read(card: IslandContent.Charging?, first: Boolean): Act {
+        if (card == null) {
+            session = false
+            visible = false
+            fullShown = false
+            return Act.Hide
+        }
+        val hold = holdMs()
+        if (!session) {
+            session = true
+            fullShown = card.full
+            // Already charging when the island started: no replay (unless "Always").
+            if (first && hold != null) return Act.None
+            visible = true
+            return Act.Show(card, hold)
+        }
+        if (visible) {
+            if (card.full) fullShown = true
+            return Act.Update(card)
+        }
+        if (card.full && !fullShown) {
+            fullShown = true
+            visible = true
+            return Act.Show(card, ChargeHold.FULL_MS)
+        }
+        return Act.None
+    }
+
+    /** The hide timer fired. */
+    fun timeUp(): Act {
+        if (!visible) return Act.None
+        visible = false
+        return Act.Hide
+    }
+}
+
+/**
  * Battery pills: the charging card stays while the cable is in (and turns into
  * "Full" at 100%), pulling the cable out shows a short "Unplugged" pill, and a
  * low-battery warning survives until you plug in or dismiss it.
@@ -106,6 +165,31 @@ object BatteryWatcher {
     private val main = Handler(Looper.getMainLooper())
     private val clearUnplugged = Runnable { IslandController.clearStatus(StatusKind.Unplugged) }
     private var appContext: Context? = null
+    private val popup = ChargePopup { ChargeHold.millis(IslandPrefs.chargeHold.value) }
+    private val hideCharging = Runnable { apply(popup.timeUp()) }
+
+    private fun apply(act: ChargePopup.Act) {
+        when (act) {
+            is ChargePopup.Act.Show -> {
+                main.removeCallbacks(hideCharging)
+                // A fresh start time, so the plug-in (or "Fully charged") animation plays.
+                IslandController.clearCharging()
+                val card = act.card
+                IslandController.showCharging(card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L)
+                act.hideAfterMs?.let { main.postDelayed(hideCharging, it) }
+            }
+            is ChargePopup.Act.Update -> {
+                val card = act.card
+                val alertMs = IslandController.chargingAlertMs() ?: 3_000L
+                IslandController.showCharging(card.percent, card.fast, card.full, alertMs)
+            }
+            ChargePopup.Act.Hide -> {
+                main.removeCallbacks(hideCharging)
+                IslandController.clearCharging()
+            }
+            ChargePopup.Act.None -> Unit
+        }
+    }
 
     /** A fresh sticky read: the last broadcast may be the stale "still plugged" one. */
     private val recheck = Runnable {
@@ -142,6 +226,8 @@ object BatteryWatcher {
         unpluggedAt = -1L
         main.removeCallbacks(clearUnplugged)
         main.removeCallbacks(recheck)
+        main.removeCallbacks(hideCharging)
+        popup.read(null, first = false)
         IslandController.clearStatus(StatusKind.Unplugged)
         IslandController.clearStatus(StatusKind.LowBattery)
         IslandController.clearCharging()
@@ -175,6 +261,7 @@ object BatteryWatcher {
             return
         }
         lastIntent = intent
+        val firstReading = wasPlugged == null
         if (BatteryRules.unplugged(wasPlugged, plugged != 0)) {
             unpluggedAt = now
             if (IslandPrefs.charging.value) {
@@ -207,12 +294,7 @@ object BatteryWatcher {
         val wasWarned = lowWarned
         lowWarned = decision.lowWarned
 
-        val card = decision.charging
-        if (card != null) {
-            IslandController.showCharging(card.percent, card.fast, card.full)
-        } else {
-            IslandController.clearCharging()
-        }
+        apply(popup.read(decision.charging, firstReading))
 
         when {
             decision.showLow -> IslandController.showStatus(
