@@ -70,7 +70,8 @@ object IslandActions {
             }
             IslandAction.Screenshot -> IslandScreenshot.take(context)
             IslandAction.Cast -> QuickSettings.openCast(context)
-            IslandAction.OpenControlCenter -> com.liquidglass.suite.ui.ControlCenterActivity.open(context)
+            IslandAction.OpenControlCenter ->
+                com.liquidglass.suite.ui.PanelOverlay.show(context, com.liquidglass.suite.ui.PanelKind.Control)
             IslandAction.ToggleLike -> {
                 val music = IslandController.content.value as? IslandContent.Music
                     ?: IslandController.nowPlaying.value

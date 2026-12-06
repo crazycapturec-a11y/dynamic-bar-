@@ -63,7 +63,8 @@ object IslandPrefs {
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
     private val islandLookPref = IntPref("island_look", IslandLook.GLASS)
     private val glassTintPref = IntPref("island_glass_tint", 60)
-    private val pullActionPref = IntPref("island_pull", PullAction.SEARCH)
+    // v1.40: the island opens Control Centre by default (a new key, so everyone gets it).
+    private val pullActionPref = IntPref("island_pull_v2", PullAction.CONTROL_CENTRE)
     private val slideFromLeftPref = BooleanPref("slide_from_left", true)
 
     private val all = listOf(

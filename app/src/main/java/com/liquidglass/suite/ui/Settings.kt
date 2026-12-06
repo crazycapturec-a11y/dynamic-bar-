@@ -482,9 +482,9 @@ private fun BehaviorPage(
         Footnote(
             if (pull == com.liquidglass.suite.dynamicbar.PullAction.SEARCH) {
                 "iOS 27: a Search or Ask bar grows out of the island, with your apps, AI apps and the web. " +
-                    "Control Centre still opens from the top-right corner."
+                    "Control Centre still opens from the right half of the top edge."
             } else {
-                "Control Centre opens from the island and from the top-right corner."
+                "Control Centre opens from the island and from the right half of the top edge, in every app."
             }
         )
         RowGap()
@@ -1179,7 +1179,7 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     val helperOn = com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)
     ToggleRow(
         title = "Open from any app",
-        subtitle = "Pull down from the top-right corner of the screen \u2014 our Control Center opens instead of Samsung\u2019s panel. The left side still opens Android\u2019s notifications.",
+        subtitle = "In every app: pull down on the right half of the top edge for our Control Centre, on the left half for our Notification Centre, instead of Samsung\u2019s panels. They follow your finger like iOS.",
         checked = handle,
         onCheckedChange = { ControlCenterPrefs.setHandle(it) },
     )
@@ -1196,7 +1196,7 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     SetRow(
         "Try it now",
         action = "Open",
-        onClick = { ControlCenterActivity.open(context) },
+        onClick = { PanelOverlay.show(context, PanelKind.Control) },
     )
     RowGap()
     SetRow(
@@ -1377,7 +1377,7 @@ private fun TipsPage() {
         "Tap the island" to "Opens the card for whatever is live: player, call, timer or charging.",
         "Pull the island down" to "Opens it too, and it stretches under your finger. Push up to close it.",
         "Two things at once" to "Music plus a timer or a call: the second one splits off into a small bubble beside the island.",
-        "Control Center" to "On the Liquid Glass home screen, swipe down from the top right.",
+        "Control Center" to "In any app, swipe down from the right half of the top edge (left half: Notification Centre).",
         "Notification Center" to "Swipe down from the left or middle of the top edge.",
         "Depth effect" to "Pick a wallpaper with one clear person or pet. After changing it, use Lock Screen \u2192 Depth \u2192 Redo depth.",
         "StandBy" to "Charge the phone while it is locked to get the big clock.",

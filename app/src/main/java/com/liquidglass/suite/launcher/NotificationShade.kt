@@ -143,7 +143,9 @@ fun NotificationCentre(onDismiss: () -> Unit) {
     val player = music?.takeIf { it.title.isNotBlank() && "${it.title}|${it.artist}" != hiddenTrack }
 
     val open: (ActiveNotice) -> Unit = { notice ->
-        runCatching { notice.contentIntent?.send() }.onFailure {
+        // Through AppLaunch: it passes on our right to open apps, which the
+        // panel over other apps needs (Android 14+).
+        if (!com.liquidglass.suite.dynamicbar.AppLaunch.send(context, notice.contentIntent)) {
             AppRepository.launchPackage(context, notice.packageName)
         }
         onDismiss()

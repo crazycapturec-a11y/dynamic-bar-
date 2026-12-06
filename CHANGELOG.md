@@ -3,6 +3,17 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.40
+
+Installs over 1.39 (or tap Install on the Software Update banner).
+
+- **Control Centre and Notification Centre now really open over other apps (TikTok too).** They are now a layer floating above every app, drawn the same way as the island, instead of a separate screen. Samsung often blocked that screen from opening inside other apps, so nothing happened. The layer also sits above Samsung's own panel.
+- **iOS pull-down:** the panel follows your finger. Control Centre grows down from the top-right and the screen behind blurs and darkens more as you pull. Notification Centre slides down with your finger. Let go after about a third and it opens; otherwise it slides back. A quick flick opens it too.
+- **Bigger pull areas:** left half of the top edge = Notification Centre, right half = Control Centre, in every app.
+- **Pulling the island down opens Control Centre** (you can switch back to Search or Ask in Settings → Dynamic Island → General → Pull down on the island).
+- **If Samsung's panel still grabs the swipe** (some full-screen apps), it is closed at once and ours opens.
+- The panels animate at normal speed even with Samsung power saving on.
+
 ## 1.39
 
 Installs over 1.38 (or tap Install on the Software Update banner).
