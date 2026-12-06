@@ -3,6 +3,27 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.21
+
+Installs over 1.20. The island only shows while something runs, a Bluetooth fix, and iOS motion for notification cards and the island.
+
+**Island only when something is running**
+
+- With nothing live, the island now shrinks into the camera and disappears; taps there go straight to the app underneath. Music, calls, timers, notifications, Live Activities, the unlock animation and the camera/mic dots bring it back, growing out of the camera like iOS.
+- On by default. Settings → Island → **Only when something is running** brings back the always-on pill.
+
+**Bluetooth in Control Centre no longer jumps to Settings**
+
+- The tile read Bluetooth's state from a setting Samsung fills differently, so it sometimes thought Bluetooth was on when it was off. Tapping it then asked Android to turn Bluetooth *off*, which Samsung refuses, and the app fell back to Bluetooth settings. It now asks the Bluetooth adapter itself.
+- Turning on uses Android's one-tap "Allow" popup. Where something can't be done from an app (Android doesn't let apps turn Bluetooth off, or Nearby devices permission is refused), Control Centre pulls down the phone's own quick panel with a short note instead of opening the Settings app.
+
+**iOS motion**
+
+- **Island notification card:** the app icon pops in, then the app name (with "now"), title and message rise in one after another, and the Open button lands last. Cards unfold downward from the camera and fold back up into it.
+- **Switching activities:** going from one live activity to another, the island pinches back to the plain pill for a beat and then opens out with the new one, like iOS.
+- **Live Activity cards** get the same staggered entrance.
+- **Lock screen and Notification Centre cards:** new notifications rise into place one after another; tapping a stack fans its cards out of it; cards sink a little under your finger instead of showing a ripple; **swipe a card or stack sideways to clear it**.
+
 ## 1.20
 
 Installs over 1.19. Live Activities in the island, earbud battery, and the last two home screen gaps.

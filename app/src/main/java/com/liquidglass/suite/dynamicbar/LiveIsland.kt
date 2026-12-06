@@ -144,31 +144,37 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
             }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = live.app.uppercase(),
-                    color = LiveMuted,
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = live.title,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (live.detail.isNotBlank()) {
+                StaggerIn(0) {
                     Text(
-                        text = live.detail,
+                        text = live.app.uppercase(),
                         color = LiveMuted,
-                        fontSize = 11.sp,
-                        maxLines = 2,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                StaggerIn(1) {
+                    Text(
+                        text = live.title,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (live.detail.isNotBlank()) {
+                    StaggerIn(2) {
+                        Text(
+                            text = live.detail,
+                            color = LiveMuted,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(10.dp))

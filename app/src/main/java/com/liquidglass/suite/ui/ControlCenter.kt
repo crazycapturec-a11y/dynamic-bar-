@@ -165,12 +165,27 @@ fun ControlCenter(onDismiss: () -> Unit) {
     val bluetoothRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refresh()
     }
+    // Never leaves for the Settings app: Android's popup when it can, else the
+    // phone's own quick panel, where Bluetooth can always be switched.
+    fun bluetoothFallback(message: String) {
+        val pulled = QuickSettings.expandSystemPanel(context)
+        android.widget.Toast.makeText(
+            context,
+            if (pulled) message else "$message Use the phone's quick panel.",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
     fun askBluetooth() {
-        val launched = runCatching { bluetoothRequest.launch(QuickSettings.bluetoothRequest(!state.bluetooth)) }.isSuccess
-        if (!launched) QuickSettings.openBluetooth(context)
+        val turnOn = !QuickSettings.bluetoothOn(context)
+        val launched = runCatching { bluetoothRequest.launch(QuickSettings.bluetoothRequest(turnOn)) }.isSuccess
+        if (!launched) {
+            bluetoothFallback(
+                if (turnOn) "This phone has no Bluetooth popup for apps." else "Android doesn't let apps turn Bluetooth off.",
+            )
+        }
     }
     val nearbyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) askBluetooth() else QuickSettings.openBluetooth(context)
+        if (granted) askBluetooth() else bluetoothFallback("Allow \u201cNearby devices\u201d to switch Bluetooth here.")
     }
     fun toggleBluetooth() {
         if (QuickSettings.canRequestBluetooth(context)) {

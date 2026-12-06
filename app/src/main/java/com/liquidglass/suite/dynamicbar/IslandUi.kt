@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -167,6 +168,10 @@ fun DynamicIsland(
     beatRing: Boolean = false,
     /** iOS privacy indicator: green while the camera is in use, orange for the microphone. */
     privacyDot: Color? = null,
+    /** Nothing running: the island shrinks into the camera and disappears until something starts. */
+    hideWhenIdle: Boolean = false,
+    /** Told when the island has hidden itself (true) or come back (false), to let touches through. */
+    onHiddenChange: (Boolean) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -212,6 +217,21 @@ fun DynamicIsland(
         else -> Presentation.Compact
     }
 
+    // iOS: going from one live activity to another, the island first pinches
+    // back to the plain pill for a beat, then opens out with the new one.
+    val activity = activityKey(content)
+    var pinch by remember { mutableStateOf(false) }
+    var lastActivity by remember { mutableStateOf(activity) }
+    LaunchedEffect(activity) {
+        val previous = lastActivity
+        lastActivity = activity
+        if (previous != activity && previous != "idle" && activity != "idle") {
+            pinch = true
+            delay(PINCH_MS)
+            pinch = false
+        }
+    }
+
     val maxWidth = (LocalConfiguration.current.screenWidthDp.dp - 14.dp).coerceAtLeast(200.dp)
     val baseWidth = when (presentation) {
         Presentation.Expanded, Presentation.CardAlert -> 348.dp
@@ -219,7 +239,7 @@ fun DynamicIsland(
         Presentation.FaceId -> FaceIdWidth
         Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
         Presentation.Resting -> 104.dp
-        Presentation.Compact -> compactWidth(content)
+        Presentation.Compact -> if (pinch) 104.dp else compactWidth(content)
     }
     // iOS 27 Siri: the resting island swells into a wider lens while it listens.
     val siriSwell = aiGlow && (presentation == Presentation.Resting || presentation == Presentation.Compact)
@@ -227,15 +247,33 @@ fun DynamicIsland(
     val dotInside = privacyDot != null &&
         (presentation == Presentation.Resting || presentation == Presentation.Lock)
     val dotOutside = privacyDot != null && presentation == Presentation.Compact && secondary == null
-    val targetWidth = ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
-        if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
+    // Idle with nothing to show: shrink into the camera hole and fade away;
+    // the next activity grows back out of the camera, like iOS.
+    val idleHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null &&
+        (presentation == Presentation.Resting || (presentation == Presentation.Lock && badge == LockBadge.Locked))
+    val targetWidth = if (idleHidden) {
+        HiddenSize
+    } else {
+        ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
+            if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
+    }
+    val shownLevel by animateFloatAsState(
+        if (idleHidden) 0f else 1f,
+        if (idleHidden) tween(200, delayMillis = 140) else tween(110),
+        label = "islandShown",
+    )
+    LaunchedEffect(idleHidden) {
+        // Let touches through only once it has gone; take them back at once.
+        if (idleHidden) delay(380)
+        onHiddenChange(idleHidden)
+    }
     val heldDot = remember { mutableStateOf(PrivacyCamera) }
     SideEffect { if (privacyDot != null) heldDot.value = privacyDot }
     // Keeps its colour while fading out.
     val lastDot = privacyDot ?: heldDot.value
     val dotInAlpha by animateFloatAsState(if (dotInside) 1f else 0f, tween(260), label = "dotIn")
     val dotOutAlpha by animateFloatAsState(if (dotOutside) 1f else 0f, tween(260), label = "dotOut")
-    val targetHeight = when (presentation) {
+    val targetHeight = if (idleHidden) HiddenSize else when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
@@ -305,7 +343,7 @@ fun DynamicIsland(
     val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
 
     val boxWidth = width + (if (opening) 5.dp else 10.dp) * swell + maxOf(stretch, 0.dp) * 0.3f
-    val boxHeight = (height + 3.dp * swell + stretch).coerceAtLeast(RestingHeight * 0.8f)
+    val boxHeight = (height + 3.dp * swell + stretch).coerceAtLeast(HiddenSize)
     val corner = minOf(boxHeight / 2, 44.dp)
     val shape = RoundedCornerShape(corner)
 
@@ -344,6 +382,7 @@ fun DynamicIsland(
     Box(
         modifier
             .padding(start = EdgeRoom, end = EdgeRoom, bottom = EdgeRoom)
+            .graphicsLayer { alpha = shownLevel }
             .offset { IntOffset(shake.value.roundToInt(), 0) }
             .width(maxOf(frameWidth, boxWidth) + reserve * 2)
             .height(maxOf(frameHeight, boxHeight)),
@@ -392,6 +431,8 @@ fun DynamicIsland(
         val cornerPx = with(density) { corner.toPx() }
         Box(
             Modifier
+                // Below resting height (shrinking into the camera) it stays centred on the camera.
+                .offset(y = ((RestingHeight - boxHeight) / 2).coerceAtLeast(0.dp))
                 .width(boxWidth)
                 .height(boxHeight)
                 .beatHalo({ ringLevel }, beatClock, { bpm }, { cornerPx })
@@ -460,10 +501,12 @@ fun DynamicIsland(
                     // iOS: the old content blurs away at once, the new content
                     // arrives once the shape has mostly opened (it rides the
                     // tail of the spring) and settles from slightly small.
+                    // Cards unfold from the camera at the top and fold back up into it.
+                    val origin = TransformOrigin(0.5f, 0.12f)
                     val enter = fadeIn(tween(if (grows) 240 else 180, delayMillis = if (grows) 110 else 40)) +
-                        scaleIn(spring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f)
+                        scaleIn(spring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f, transformOrigin = origin)
                     val exit = fadeOut(tween(if (grows) 100 else 140)) +
-                        scaleOut(tween(180), targetScale = if (grows) 1.06f else 0.88f)
+                        scaleOut(tween(180), targetScale = if (grows) 1.06f else 0.84f, transformOrigin = origin)
                     (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "islandBody",
@@ -714,6 +757,12 @@ private fun LockPill(badge: LockBadge, emerge: Float) {
         }
     }
 }
+
+/** Size the idle island shrinks to before it fades: about the camera hole. */
+private val HiddenSize = 22.dp
+
+/** How long the pinch between two activities holds the plain pill. */
+private const val PINCH_MS = 170L
 
 /** Face ID: the island stays a small pill (a ring round the camera, padlock on the left). */
 private val FaceIdWidth = 124.dp
@@ -1187,44 +1236,58 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
 
 @Composable
 private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandAction) -> Unit) {
+    // iOS: the app icon pops, then app name, title and message rise in one
+    // after another, and the button lands last.
     Row(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(content.icon, 38.dp, 10.dp)
+        PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 38.dp, 10.dp) }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = content.app.uppercase(),
-                color = MutedWhite,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                maxLines = 1,
-            )
+            StaggerIn(0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = content.app.uppercase(),
+                        color = MutedWhite,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(text = "now", color = MutedWhite, fontSize = 9.sp)
+                }
+            }
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = content.title,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (content.body.isNotEmpty()) {
+            StaggerIn(1) {
                 Text(
-                    text = content.body,
-                    color = MutedWhite,
-                    fontSize = 11.sp,
-                    maxLines = 2,
+                    text = content.title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (content.body.isNotEmpty()) {
+                StaggerIn(2) {
+                    Text(
+                        text = content.body,
+                        color = MutedWhite,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         Spacer(Modifier.width(8.dp))
-        Pill("Open") { onAction(IslandAction.OpenSource) }
+        PopIn(delayMs = 240L, from = 0.6f) { Pill("Open") { onAction(IslandAction.OpenSource) } }
     }
 }
 

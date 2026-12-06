@@ -475,6 +475,14 @@ private fun BehaviorPage(access: Access, actions: SettingsActions) {
         )
         RowGap()
         val unlockAnim by IslandPrefs.unlockAnimation.collectAsState()
+        val hideIdle by IslandPrefs.hideWhenIdle.collectAsState()
+        ToggleRow(
+            title = "Only when something is running",
+            subtitle = "With nothing live, the island shrinks into the camera and hides. Music, calls, timers, notifications and the unlock bring it back.",
+            checked = hideIdle,
+            onCheckedChange = { IslandPrefs.setHideWhenIdle(it) },
+        )
+        RowGap()
         val liveOn by IslandPrefs.liveActivities.collectAsState()
         ToggleRow(
             title = "Live Activities",

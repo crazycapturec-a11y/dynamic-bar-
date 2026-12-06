@@ -49,11 +49,13 @@ object IslandPrefs {
     private val beatRingPref = BooleanPref("beat_ring", true)
     private val unlockAnimationPref = BooleanPref("unlock_animation", true)
     private val liveActivitiesPref = BooleanPref("live_activities", true)
+    private val hideWhenIdlePref = BooleanPref("hide_when_idle", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
         aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
+        hideWhenIdlePref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -78,6 +80,8 @@ object IslandPrefs {
     val unlockAnimation: StateFlow<Boolean> = unlockAnimationPref.state
     /** Navigation, rides, deliveries and Clock timers from other apps as live activities. */
     val liveActivities: StateFlow<Boolean> = liveActivitiesPref.state
+    /** The island only shows while something is running; at rest it hides in the camera. */
+    val hideWhenIdle: StateFlow<Boolean> = hideWhenIdlePref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -118,4 +122,5 @@ object IslandPrefs {
     fun setBeatRing(value: Boolean) = beatRingPref.set(prefs, value)
     fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = liveActivitiesPref.set(prefs, value)
+    fun setHideWhenIdle(value: Boolean) = hideWhenIdlePref.set(prefs, value)
 }

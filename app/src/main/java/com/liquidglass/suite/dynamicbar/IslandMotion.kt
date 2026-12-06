@@ -69,6 +69,34 @@ internal fun PopIn(
 }
 
 /**
+ * iOS card content: each line rises a few points and fades in, one after
+ * another ([index] × 55 ms), riding the end of the island's opening spring.
+ */
+@Composable
+internal fun StaggerIn(
+    index: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(70L + 55L * index)
+        progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 340f))
+    }
+    Box(
+        modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p.coerceIn(0f, 1f)
+            translationY = (1f - p) * 9.dp.toPx()
+            val s = 0.95f + 0.05f * p
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        },
+    ) { content() }
+}
+
+/**
  * The ringer bell. It swings like a struck bell; for silent a slash is drawn
  * across it afterwards, for vibrate it buzzes side to side.
  */
