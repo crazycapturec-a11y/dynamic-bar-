@@ -33,6 +33,16 @@ class IslandAlertsTest {
         assertEquals(a.key, b.key)
         assertNotEquals(a.key, full.key)
         assertEquals(AlertStyle.Wide, a.style)
+        // A new plug-in is a new alert.
+        val again = alertFor(IslandContent.Charging(41, fast = true, since = 99L))!!
+        assertNotEquals(a.key, again.key)
+    }
+
+    @Test
+    fun `unplugging is a short wide pill, not the charging alert`() {
+        val unplugged = alertFor(status(StatusKind.Unplugged, "Charger unplugged"))!!
+        assertEquals(AlertStyle.Wide, unplugged.style)
+        assertTrue(unplugged.key.startsWith("status:Unplugged"))
     }
 
     @Test

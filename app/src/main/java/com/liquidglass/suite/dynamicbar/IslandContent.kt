@@ -55,6 +55,12 @@ sealed interface IslandContent {
         val percent: Int,
         val fast: Boolean,
         val full: Boolean = false,
+        /**
+         * When this plug-in started ([SystemClock.elapsedRealtime]). The
+         * plug-in alert plays once per session: coming back after a
+         * notification or a flaky battery reading does not replay it.
+         */
+        val since: Long = 0L,
     ) : IslandContent
 
     /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
@@ -126,6 +132,8 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
     Code(0, lingering = false),
     /** Do Not Disturb / Focus switched on or off. */
     Focus(3, lingering = false),
+    /** The charger was just pulled out. */
+    Unplugged(3, lingering = false),
 }
 
 /** What a [IslandContent.Live] activity is; lower [priority] wins. */
@@ -145,9 +153,14 @@ enum class StatusAction { TurnOffTorch, Dismiss, PlayMusic, CopyCode }
  * The island's priority order, kept free of Android types so it can be unit
  * tested:
  *
- * call → navigation → playing music → charging → short pill → notification →
+ * call → short pill → notification → navigation → playing music → charging →
  * other live activity (ride, delivery, Clock timer) → timer → lingering pill
  * (torch, low battery) → paused music → idle.
+ *
+ * Short pills and notifications only last a few seconds, so like iOS they take
+ * the island over playing music, which waits in the split-off bubble (see
+ * [pickSecondary]) and comes back when they are done. Charging stays up for as
+ * long as the cable is in, so it sits behind playing music.
  */
 internal fun pickContent(
     media: IslandContent.Music?,
@@ -162,11 +175,11 @@ internal fun pickContent(
     val lingering = statuses.filter { it.kind.lingering }.minByOrNull { it.kind.priority }
     return when {
         call != null -> call
+        short != null -> short
+        notice != null -> notice
         live != null && live.kind == LiveKind.Navigation -> live
         media != null && media.playing -> media
         charging != null -> charging
-        short != null -> short
-        notice != null -> notice
         live != null -> live
         timer != null -> timer
         lingering != null -> lingering
@@ -360,7 +373,9 @@ object IslandController {
     }
 
     fun showCharging(percent: Int, fast: Boolean, full: Boolean = false) {
-        charging.value = IslandContent.Charging(percent, fast, full)
+        // Same plug-in session keeps its start time, so its alert does not replay.
+        val since = charging.value?.since ?: SystemClock.elapsedRealtime()
+        charging.value = IslandContent.Charging(percent, fast, full, since)
     }
 
     fun clearCharging() {

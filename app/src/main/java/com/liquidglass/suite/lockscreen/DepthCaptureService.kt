@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -42,6 +43,14 @@ class DepthCaptureService : AccessibilityService() {
         // window that came to the front decides the island's Siri glow.
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        // A swipe in the Control Centre corner that Samsung's own panel caught
+        // anyway: close that panel and open ours instead.
+        val caught = cornerAction
+        if (pkg == SYSTEM_UI && caught != null && SystemClock.uptimeMillis() - cornerSwipeAt < CORNER_CATCH_MS) {
+            disarmCornerCatch()
+            dismissShade()
+            caught()
+        }
         val ai = AiFocus.next(
             current = IslandController.aiActive.value,
             packageName = pkg,
@@ -148,6 +157,33 @@ class DepthCaptureService : AccessibilityService() {
         /** Opens the system power menu. False when the service is off. */
         fun openPowerMenu(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) == true
+
+        private const val SYSTEM_UI = "com.android.systemui"
+        private const val CORNER_CATCH_MS = 900L
+
+        @Volatile
+        private var cornerSwipeAt = 0L
+
+        @Volatile
+        private var cornerAction: (() -> Unit)? = null
+
+        /** A finger just went down on one of the island's corner strips. */
+        fun armCornerCatch(action: () -> Unit) {
+            cornerAction = action
+            cornerSwipeAt = SystemClock.uptimeMillis()
+        }
+
+        /** Ours opened by itself: nothing to catch. */
+        fun disarmCornerCatch() {
+            cornerAction = null
+            cornerSwipeAt = 0L
+        }
+
+        /** Closes the system notification shade / quick panel if it is open (Android 12+). */
+        fun dismissShade(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+            return instance?.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) == true
+        }
 
         /** Pulls down the system Quick Settings (screen recorder, cast, rotation tiles). */
         fun openQuickSettings(): Boolean =

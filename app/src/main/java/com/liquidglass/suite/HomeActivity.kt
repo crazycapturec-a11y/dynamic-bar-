@@ -51,6 +51,16 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        HomeSignals.setVisible(true)
+    }
+
+    override fun onPause() {
+        HomeSignals.setVisible(false)
+        super.onPause()
+    }
+
     // Home pressed while the home screen is already showing: like iOS, it
     // closes Control Centre, folders, search and edit mode.
     override fun onNewIntent(intent: Intent) {

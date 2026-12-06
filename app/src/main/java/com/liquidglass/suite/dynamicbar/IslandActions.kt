@@ -29,6 +29,8 @@ enum class IslandAction {
     CopyCode,
     /** Long press on the idle island: its settings. */
     OpenSettings,
+    /** Pull the island down: Control Centre. */
+    OpenControlCenter,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -56,6 +58,7 @@ object IslandActions {
             IslandAction.OpenSettings -> {
                 AppLaunch.start(context, Intent(context, com.liquidglass.suite.MainActivity::class.java))
             }
+            IslandAction.OpenControlCenter -> com.liquidglass.suite.ui.ControlCenterActivity.open(context)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
                 IslandController.clearStatus(StatusKind.Headset)

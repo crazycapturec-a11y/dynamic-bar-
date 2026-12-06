@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import androidx.core.content.ContextCompat
 import com.liquidglass.suite.dynamicbar.AnswerCallActivity
 import com.liquidglass.suite.dynamicbar.AppLaunch
@@ -19,14 +20,19 @@ object CallActions {
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** Set while an answer attempt is being checked, so repeated taps do not stack up. */
+    private var answering = false
+
     /**
-     * Answers the ringing call.
+     * Answers the ringing call, checking after each try that it really worked
+     * (some phones accept a request and then quietly do nothing):
      *
-     * Phone calls: Android's own answer when the island may manage calls
-     * (the only way that works on every phone); otherwise the phone app's
-     * Answer button from its notification, and if the phone is still ringing
-     * a moment later, the one-time "Allow … to manage phone calls?" popup,
-     * which answers the call as soon as you allow it.
+     * 1. the phone app's own Answer button from its call notification (what
+     *    Samsung's call screen itself uses),
+     * 2. Android's answer, when the island may manage calls,
+     * 3. the one-time "Allow … to manage phone calls?" popup (it answers as
+     *    soon as you allow it), or the phone's incoming-call screen so you
+     *    can answer there — never a dead button.
      *
      * WhatsApp, Telegram and other app calls: that app's own Answer button.
      */
@@ -37,14 +43,28 @@ object CallActions {
             if (!CallNotices.send(call.answer)) openCallApp(app, call.packageName)
             return
         }
-        if (acceptByTelecom(app)) return
+        if (answering) return
+        val steps = mutableListOf<() -> Boolean>()
+        call?.answer?.let { button -> steps.add { CallNotices.send(button) } }
+        if (hasAnswerPermission(app)) steps.add { acceptByTelecom(app) }
+        tryNext(app, steps)
+    }
 
-        val sent = CallNotices.send(call?.answer)
-        if (!sent) {
-            AnswerCallActivity.start(app)
+    /** Runs the next answer step; if the phone still rings a moment later, the one after. */
+    private fun tryNext(app: Context, steps: MutableList<() -> Boolean>) {
+        while (steps.isNotEmpty()) {
+            val step = steps.removeAt(0)
+            if (!step()) continue
+            answering = true
+            main.postDelayed({
+                answering = false
+                if (PhoneWatcher.isRinging) tryNext(app, steps)
+            }, CHECK_MS)
             return
         }
-        main.postDelayed({ if (PhoneWatcher.isRinging) AnswerCallActivity.start(app) }, CHECK_MS)
+        // Nothing worked (or nothing could be tried): ask for the permission,
+        // which answers at once, or show the phone's own incoming-call screen.
+        if (hasAnswerPermission(app)) openCallScreen(app) else AnswerCallActivity.start(app)
     }
 
     /** TelecomManager.acceptRingingCall: needs ANSWER_PHONE_CALLS. */
@@ -53,7 +73,8 @@ object CallActions {
         if (!hasAnswerPermission(context)) return false
         val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
         @Suppress("DEPRECATION")
-        return runCatching { telecom.acceptRingingCall() }.isSuccess
+        return runCatching { telecom.acceptRingingCall(VideoProfile.STATE_AUDIO_ONLY) }.isSuccess ||
+            runCatching { telecom.acceptRingingCall() }.isSuccess
     }
 
     private fun openCallApp(context: Context, packageName: String) {

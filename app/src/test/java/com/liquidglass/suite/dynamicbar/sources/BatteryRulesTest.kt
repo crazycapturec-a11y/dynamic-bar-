@@ -87,4 +87,22 @@ class BatteryRulesTest {
         assertFalse(decide(percent = 0).showLow)
         assertFalse(decide(percent = 10, lowAlerts = false).showLow)
     }
+
+    @Test
+    fun `only the cable coming out counts as unplugging`() {
+        assertTrue(BatteryRules.unplugged(wasPlugged = true, pluggedNow = false))
+        assertFalse(BatteryRules.unplugged(wasPlugged = false, pluggedNow = false))
+        assertFalse(BatteryRules.unplugged(wasPlugged = true, pluggedNow = true))
+        assertFalse(BatteryRules.unplugged(wasPlugged = false, pluggedNow = true))
+        // The first reading at start-up never alerts.
+        assertFalse(BatteryRules.unplugged(wasPlugged = null, pluggedNow = false))
+    }
+
+    @Test
+    fun `a plugged reading right after unplugging waits to settle`() {
+        assertTrue(BatteryRules.settling(pluggedNow = true, msSinceUnplug = 300L))
+        assertFalse(BatteryRules.settling(pluggedNow = true, msSinceUnplug = BatteryRules.UNPLUG_SETTLE_MS))
+        assertFalse(BatteryRules.settling(pluggedNow = false, msSinceUnplug = 300L))
+        assertFalse(BatteryRules.settling(pluggedNow = true, msSinceUnplug = -1L))
+    }
 }
