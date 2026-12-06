@@ -24,10 +24,6 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Island shows your next calendar event when you open it.</string>
-    <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Island shows your next calendar event when you open it.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Island reads the song playing in Spotify and Music and controls playback.</string>
 </dict>

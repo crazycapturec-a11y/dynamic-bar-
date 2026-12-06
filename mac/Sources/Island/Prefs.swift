@@ -45,7 +45,6 @@ final class Prefs: ObservableObject {
     @Published var music: Bool { didSet { defaults.set(music, forKey: "music") } }
     @Published var charging: Bool { didSet { defaults.set(charging, forKey: "charging") } }
     @Published var hud: Bool { didSet { defaults.set(hud, forKey: "hud") } }
-    @Published var calendar: Bool { didSet { defaults.set(calendar, forKey: "calendar") } }
     @Published var shelf: Bool { didSet { defaults.set(shelf, forKey: "shelf") } }
     @Published var notifications: Bool { didSet { defaults.set(notifications, forKey: "notifications") } }
     @Published var hoverToOpen: Bool { didSet { defaults.set(hoverToOpen, forKey: "hoverToOpen2") } }
@@ -62,7 +61,7 @@ final class Prefs: ObservableObject {
 
     private init() {
         defaults.register(defaults: [
-            "music": true, "charging": true, "hud": true, "calendar": true, "shelf": true,
+            "music": true, "charging": true, "hud": true, "shelf": true,
             "notifications": true, "hoverToOpen2": false, "hideWhenIdle": true, "haptics": true,
             "motionBlur": true, "motionStyle": MotionStyle.ios.rawValue,
             "motionSpeed": MotionSpeed.normal.rawValue, "outline": Outline.glass.rawValue,
@@ -72,7 +71,6 @@ final class Prefs: ObservableObject {
         music = defaults.bool(forKey: "music")
         charging = defaults.bool(forKey: "charging")
         hud = defaults.bool(forKey: "hud")
-        calendar = defaults.bool(forKey: "calendar")
         shelf = defaults.bool(forKey: "shelf")
         notifications = defaults.bool(forKey: "notifications")
         // Opening is click-only by default (v1.2); a new key so 1.0/1.1 settings don't carry over.

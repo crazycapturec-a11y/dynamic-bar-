@@ -1,5 +1,4 @@
 import Combine
-import EventKit
 import SwiftUI
 
 /** Same three tabs as the phone: General, Animations, Notifications. */
@@ -26,11 +25,6 @@ struct GeneralTab: View {
                 Toggle("Now playing (Spotify, Music, browser)", isOn: $prefs.music)
                 Toggle("Charging", isOn: $prefs.charging)
                 Toggle("Volume and brightness", isOn: $prefs.hud)
-                Toggle("Next calendar event", isOn: $prefs.calendar)
-                    .onChange(of: prefs.calendar) { on in
-                        if on { CalendarWatcher.shared.start() }
-                        CalendarWatcher.shared.refresh()
-                    }
                 Toggle("File shelf (drop files on the notch)", isOn: $prefs.shelf)
             } header: {
                 Text("Live Pills")
@@ -116,7 +110,6 @@ struct AnimationsTab: View {
 struct NotificationsTab: View {
     @ObservedObject private var prefs = Prefs.shared
     @State private var trusted = NotificationWatcher.trusted
-    @State private var calendarStatus = EKEventStore.authorizationStatus(for: .event)
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -150,30 +143,13 @@ struct NotificationsTab: View {
                     NotificationWatcher.requestAccess()
                     NotificationWatcher.openAccessibilitySettings()
                 }
-                AccessRow(
-                    title: "Calendar",
-                    detail: "Needed for your next event.",
-                    granted: calendarGranted
-                ) {
-                    CalendarWatcher.shared.start()
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
             } header: {
                 Text("Access")
             }
         }
         .onReceive(poll) { _ in
             trusted = NotificationWatcher.trusted
-            calendarStatus = EKEventStore.authorizationStatus(for: .event)
         }
-    }
-
-    private var calendarGranted: Bool {
-        if calendarStatus == .authorized { return true }
-        if #available(macOS 14.0, *) { return calendarStatus == .fullAccess }
-        return false
     }
 }
 
