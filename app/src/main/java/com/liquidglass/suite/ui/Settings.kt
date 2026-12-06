@@ -1193,6 +1193,9 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     val strips by ControlCenterPrefs.showStrips.collectAsState()
     val running by com.liquidglass.suite.lockscreen.DepthCaptureService.connected.collectAsState()
     val lastProblem by com.liquidglass.suite.CrashShield.last.collectAsState()
+    // One place that puts either helper back, and one coroutine scope for its taps.
+    val repairScope = androidx.compose.runtime.rememberCoroutineScope()
+    val canRepair = HelperRepair.possible(context)
     val helper = when {
         running -> com.liquidglass.suite.lockscreen.HelperStatus.Running
         access.depthHelper -> com.liquidglass.suite.lockscreen.HelperStatus.Stopped
@@ -1208,40 +1211,31 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     when (helper) {
         com.liquidglass.suite.lockscreen.HelperStatus.Running ->
             SetRow("Accessibility helper", value = "Running \u2713")
-        com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> {
-            val repairScope = androidx.compose.runtime.rememberCoroutineScope()
-            val canRepair = com.liquidglass.suite.ui.HelperRepair.possible(context)
-            SetRow(
-                "Helper has stopped",
-                subtitle = if (canRepair) {
-                    "Android shows it ON, but it is not running (Android stops it after an error). " +
-                        "Tap Fix and the app switches it off and on again for you."
+        com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> SetRow(
+            "Depth helper has stopped",
+            subtitle = if (canRepair) {
+                "Android shows it ON, but it is not running (Android stops it after an error). " +
+                    "Tap Fix and the app switches it off and on again for you."
+            } else {
+                "Android shows it ON, but it is not running (Android stops it after an error). " +
+                    "Open it, turn \u201cLidox lock screen depth\u201d OFF, then ON again."
+            },
+            action = "Fix",
+            titleColor = Color(0xFFFF453A),
+            onClick = {
+                if (!canRepair) {
+                    com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
                 } else {
-                    "Android shows it ON, but it is not running (Android stops it after an error). " +
-                        "Open it, turn \u201cLidox lock screen depth\u201d OFF, then ON again."
-                },
-                action = "Fix",
-                titleColor = Color(0xFFFF453A),
-                onClick = {
-                    if (!canRepair) {
-                        com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
-                    } else {
-                        repairScope.launch {
-                            val fixed = com.liquidglass.suite.ui.HelperRepair.bounce(
-                                context, com.liquidglass.suite.lockscreen.DepthCaptureService::class.java,
-                            )
-                            HelperLog.note(
-                                context,
-                                if (fixed) "Depth helper: put back from Settings" else "Depth helper: put back failed from Settings",
-                            )
-                            actions.toast(
-                                if (fixed) "Helper is running again" else "Could not put it back — open Accessibility and toggle it",
-                            )
-                        }
+                    repairScope.launch {
+                        val ok = HelperRepair.repair(context, OurHelper.Depth)
+                        actions.toast(
+                            if (ok) "Helper is running again"
+                            else "Could not put it back \u2014 open Accessibility and toggle it",
+                        )
                     }
-                },
-            )
-        }
+                }
+            },
+        )
         com.liquidglass.suite.lockscreen.HelperStatus.Off -> SetRow(
             "Needs the accessibility helper",
             subtitle = "Only the helper can sit above the status bar to catch the swipe.",
@@ -1252,16 +1246,43 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     // The second helper: makes the Control Centre switches really switch.
     RowGap()
     val switches by SwitchService.connected.collectAsState()
-    if (switches) {
-        SetRow("Control Centre switches", value = "Running \u2713")
-    } else {
-        SetRow(
+    val switchesEnabled = SwitchService.isEnabled(context)
+    when {
+        switches -> SetRow("Control Centre switches", value = "Running \u2713")
+        switchesEnabled -> SetRow(
+            "Switches helper has stopped",
+            subtitle = if (canRepair) {
+                "Android shows it ON, but it is not running (Android stops it after an error). " +
+                    "Tap Fix and the app switches it off and on again for you."
+            } else {
+                "Android shows it ON, but it is not running (Android stops it after an error). " +
+                    "Open it, turn \u201cLidox Control Centre switches\u201d OFF, then ON again."
+            },
+            action = "Fix",
+            titleColor = Color(0xFFFF453A),
+            onClick = {
+                if (!canRepair) {
+                    SwitchSetup.open(context)
+                } else {
+                    repairScope.launch {
+                        val ok = HelperRepair.repair(context, OurHelper.Switches)
+                        actions.toast(
+                            if (ok) "Switches helper is running again"
+                            else "Could not put it back \u2014 turn it off and on in Accessibility",
+                        )
+                    }
+                }
+            },
+        )
+        else -> SetRow(
             "Control Centre switches",
-            subtitle = "Turn on \u201cLiquid Glass Control Centre switches\u201d so Wi-Fi, Bluetooth, Mobile data and the rest switch right in our Control Centre.",
+            subtitle = "Turn on \u201cLidox Control Centre switches\u201d so Wi-Fi, Bluetooth, Mobile data and the rest switch right in our Control Centre.",
             action = "Turn on",
             titleColor = Color(0xFFFF9F0A),
             onClick = { SwitchSetup.open(context) },
         )
+    }
+    if (!switches) {
         RowGap()
         SetRow(
             "It turns off by itself?",
@@ -1271,6 +1292,39 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
                 "Still off? Copy the Helper report below and send it.",
             action = "Open",
             onClick = { SwitchSetup.openAppInfo(context) },
+        )
+    }
+    // Either helper stuck: this one row puts whichever is not running back,
+    // so nobody has to go through Accessibility settings twice.
+    val anyHelperStopped = (access.depthHelper && !running) || (switchesEnabled && !switches)
+    if (anyHelperStopped) {
+        RowGap()
+        SetRow(
+            "Put the helpers back",
+            subtitle = if (canRepair) {
+                "A helper is switched on in Android but not running. One tap switches it off and on again \u2014 no trip to Accessibility."
+            } else {
+                "Turn the helpers OFF and ON in Accessibility, or allow the one-time secure settings permission (see the Lock screen page) and this row does it for you."
+            },
+            action = if (canRepair) "Fix" else "Open",
+            titleColor = Color(0xFFFF9F0A),
+            onClick = {
+                if (!canRepair) {
+                    com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
+                } else {
+                    repairScope.launch {
+                        val results = HelperRepair.repairStopped(context)
+                        val fixed = results.count { it.second }
+                        actions.toast(
+                            when {
+                                results.isEmpty() -> "Nothing was stuck"
+                                fixed == results.size -> "Helpers are running again"
+                                else -> "Fixed $fixed of ${results.size} \u2014 see the Helper report"
+                            },
+                        )
+                    }
+                }
+            },
         )
     }
     RowGap()

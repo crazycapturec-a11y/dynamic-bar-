@@ -139,43 +139,46 @@ class IslandService : Service() {
                 .collect { sidePill.refresh() }
         }
 
-        // The helper's switch can show ON while Android has stopped it (after an
-        // error). Then nothing works over other apps, so say so in our notification.
+        // A helper's switch can show ON while Android has stopped it (after an
+        // error, or an update). Then the panels and the switches stop working, so
+        // say so in our notification and put both helpers back ourselves when
+        // Android lets the app write that list (secure settings, granted once over
+        // USB). Otherwise the notification keeps saying what to do.
         coroutineScope.launch {
             var shown = false
             var lastRepair = 0L
+            var stuckChecks = 0
             while (true) {
-                val stopped = DepthCaptureService.status(this@IslandService) ==
-                    com.liquidglass.suite.lockscreen.HelperStatus.Stopped
-                if (stopped != shown) {
-                    shown = stopped
+                val stopped = com.liquidglass.suite.ui.HelperRepair.stopped(this@IslandService)
+                val anyoneStopped = stopped.isNotEmpty()
+                if (anyoneStopped != shown) {
+                    shown = anyoneStopped
                     runCatching {
                         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                            .notify(NOTIFICATION_ID, buildNotification(helperStopped = stopped))
+                            .notify(NOTIFICATION_ID, buildNotification(helperStopped = anyoneStopped))
                     }
                 }
-                // Switched on but not running: put it back ourselves when Android
-                // lets the app write that list (secure settings, granted once over
-                // USB). Otherwise the notification keeps saying what to do.
+                // Two checks in a row, so a helper that is only mid-connect is left alone.
+                stuckChecks = if (anyoneStopped) stuckChecks + 1 else 0
                 val now = android.os.SystemClock.uptimeMillis()
-                if (stopped && com.liquidglass.suite.ui.HelperRepair.possible(this@IslandService) &&
+                if (stuckChecks >= 2 && com.liquidglass.suite.ui.HelperRepair.possible(this@IslandService) &&
                     now - lastRepair > 60_000L
                 ) {
                     lastRepair = now
-                    val fixed = com.liquidglass.suite.ui.HelperRepair.bounce(
-                        this@IslandService,
-                        DepthCaptureService::class.java,
-                    )
-                    com.liquidglass.suite.ui.HelperLog.note(
-                        this@IslandService,
-                        if (fixed) "Depth helper: put back by the app" else "Depth helper: put back failed",
-                    )
-                    if (fixed) {
+                    stuckChecks = 0
+                    val results = com.liquidglass.suite.ui.HelperRepair.repairStopped(this@IslandService)
+                    if (com.liquidglass.suite.ui.HelperRepair.stopped(this@IslandService).isEmpty()) {
                         shown = false
                         runCatching {
                             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                                 .notify(NOTIFICATION_ID, buildNotification(helperStopped = false))
                         }
+                    }
+                    if (results.isNotEmpty()) {
+                        com.liquidglass.suite.ui.HelperLog.note(
+                            this@IslandService,
+                            "Repair by the app: " + results.joinToString { "${it.first.title}=${it.second}" },
+                        )
                     }
                 }
                 kotlinx.coroutines.delay(5_000L)

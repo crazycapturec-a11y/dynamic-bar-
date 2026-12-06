@@ -130,20 +130,30 @@ object SystemToggles {
     private suspend fun searchAndPress(service: AccessibilityService, switch: SystemSwitch): Attempt {
         var tried = ""
         var turnedPage = false
+        var expanded = false
         val started = android.os.SystemClock.uptimeMillis()
         // The panel slides down; look for the switch as it arrives.
         delay(260L)
-        while (android.os.SystemClock.uptimeMillis() - started < 3_200L) {
+        while (android.os.SystemClock.uptimeMillis() - started < 4_800L) {
+            val elapsed = android.os.SystemClock.uptimeMillis() - started
             val match = find(service, switch)
             if (match != null) {
-                val way = press(service, match)
+                val way = press(service, switch, match)
                 tried = "found \"${match.label}\" (visible=${match.node.isVisibleToUser}, " +
                     "clickable=${match.node.isClickable}) \u2192 $way"
                 if (way.startsWith("ok")) return Attempt(true, tried, "")
                 delay(220L)
             } else {
+                // Samsung sometimes opens the shade only half way: a clock, the
+                // battery and the brightness bar, no tiles at all. Open it fully
+                // once before deciding the switch is not there.
+                if (!expanded && elapsed > 900L && !hasTiles(service)) {
+                    expanded = true
+                    expandPanel(service)
+                    continue
+                }
                 // Not on this page: turn it once, after the panel has settled.
-                if (!turnedPage && android.os.SystemClock.uptimeMillis() - started > 1_300L) {
+                if (!turnedPage && elapsed > 1_300L) {
                     turnedPage = nextPage(service)
                 }
                 delay(110L)
@@ -239,7 +249,13 @@ object SystemToggles {
      * label; if Samsung ignores that, a real tap on its spot, with our panel
      * letting touches through for that moment. Returns what worked.
      */
-    private suspend fun press(service: AccessibilityService, match: Match): String {
+    /**
+     * Presses the tile and checks that it really changed: an accessibility click
+     * on the tile first, then a real tap on its spot. "ok" in the report now
+     * means the switch's own checked state moved, not just that a tap landed.
+     */
+    private suspend fun press(service: AccessibilityService, switch: SystemSwitch, match: Match): String {
+        val before = checkedOf(match.node)
         val labelBounds = android.graphics.Rect()
         match.node.getBoundsInScreen(labelBounds)
         val labelArea = area(labelBounds)
@@ -253,7 +269,9 @@ object SystemToggles {
             val canClick = current.isClickable ||
                 current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
             if (canClick && current.isEnabled && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                return "ok (click, level $depth)"
+                val after = settle(service, switch, before)
+                if (moved(before, after)) return "ok (click, ${state(before)} \u2192 ${state(after)})"
+                break
             }
             current = current.parent
             depth++
@@ -262,21 +280,120 @@ object SystemToggles {
         // position belongs to a panel that is not on screen.
         if (!match.node.isVisibleToUser) return "click refused, tile not on screen"
         if (labelBounds.isEmpty) return "click refused, no position to tap"
-        return if (tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
-            "ok (tap at ${labelBounds.centerX()},${labelBounds.centerY()})"
+        if (!tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
+            return "click and tap refused"
+        }
+        val after = settle(service, switch, before)
+        return if (moved(before, after)) {
+            "ok (tap at ${labelBounds.centerX()},${labelBounds.centerY()}, ${state(before)} \u2192 ${state(after)})"
         } else {
-            "click and tap refused"
+            "tapped at ${labelBounds.centerX()},${labelBounds.centerY()} but the switch did not move " +
+                "(${state(before)})"
         }
     }
 
-    private suspend fun tap(service: AccessibilityService, x: Float, y: Float): Boolean {
-        if (x < 0f || y < 0f) return false
+    /** The tile's own on/off state, when Samsung exposes one. */
+    private fun checkedOf(node: AccessibilityNodeInfo?): Boolean? {
+        var current = node
+        var depth = 0
+        while (current != null && depth < 4) {
+            if (current.isCheckable) return current.isChecked
+            current = current.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun moved(before: Boolean?, after: Boolean?): Boolean =
+        // A tile with no checked state cannot be verified: a delivered press is all there is.
+        if (before == null || after == null) true else before != after
+
+    private fun state(value: Boolean?): String = when (value) {
+        true -> "on"
+        false -> "off"
+        null -> "no state"
+    }
+
+    /** Lets the panel settle after a press, then reads the same switch again. */
+    private suspend fun settle(
+        service: AccessibilityService,
+        switch: SystemSwitch,
+        before: Boolean?,
+    ): Boolean? {
+        if (before == null) return null
+        delay(320L)
+        return checkedOf(find(service, switch)?.node)
+    }
+
+    /** True when the open panel shows tiles at all (a half-open one shows none). */
+    private fun hasTiles(service: AccessibilityService): Boolean {
+        for (root in systemRoots(service)) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.addLast(root)
+            var seen = 0
+            while (queue.isNotEmpty() && seen < MAX_NODES) {
+                val node = queue.removeFirst()
+                seen++
+                if (node.isCheckable && node.isVisibleToUser) return true
+                for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
+            }
+        }
+        return false
+    }
+
+    /**
+     * The shade can come up half open (clock, battery, brightness bar and no
+     * tiles). Asking for the settings page again expands it on most phones; a
+     * swipe up inside the panel does it on the rest.
+     */
+    private suspend fun expandPanel(service: AccessibilityService) {
+        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
+        if (waitForTiles(service, 900L)) return
+        val screen = screenBounds(service)
+        swipe(service, screen.width() / 2f, screen.height() * 0.82f, screen.height() * 0.38f)
+        waitForTiles(service, 700L)
+    }
+
+    private suspend fun waitForTiles(service: AccessibilityService, timeoutMs: Long): Boolean {
+        val started = android.os.SystemClock.uptimeMillis()
+        while (android.os.SystemClock.uptimeMillis() - started < timeoutMs) {
+            delay(120L)
+            if (hasTiles(service)) return true
+        }
+        return false
+    }
+
+    private suspend fun tap(service: AccessibilityService, x: Float, y: Float): Boolean =
+        gesture(service, x, y, x, y, 60L)
+
+    private suspend fun swipe(
+        service: AccessibilityService,
+        x: Float,
+        fromY: Float,
+        toY: Float,
+    ): Boolean = gesture(service, x, fromY, x, toY, 240L)
+
+    /** One finger down a straight line, with our panel letting the touch through. */
+    private suspend fun gesture(
+        service: AccessibilityService,
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        durationMs: Long,
+    ): Boolean {
+        if (fromX < 0f || fromY < 0f) return false
         PanelOverlay.passTouches(true)
         return try {
             delay(60L)
-            val path = android.graphics.Path().apply { moveTo(x, y) }
+            val path = android.graphics.Path().apply {
+                moveTo(fromX, fromY)
+                if (toX != fromX || toY != fromY) lineTo(toX, toY)
+            }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 60L))
+                .addStroke(
+                    android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, durationMs)
+                )
                 .build()
             val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
             val sent = service.dispatchGesture(
@@ -292,7 +409,7 @@ object SystemToggles {
                 },
                 null,
             )
-            sent && (kotlinx.coroutines.withTimeoutOrNull(1_000L) { done.await() } == true)
+            sent && (kotlinx.coroutines.withTimeoutOrNull(1_500L) { done.await() } == true)
         } finally {
             delay(80L)
             PanelOverlay.passTouches(false)
