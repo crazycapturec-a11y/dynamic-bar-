@@ -187,12 +187,14 @@ fun DynamicIsland(
     hideWhenIdle: Boolean = false,
     /** Told when the island has hidden itself (true) or come back (false), to let touches through. */
     onHiddenChange: (Boolean) -> Unit = {},
+    /** Settings previews: show the open card without a tap. */
+    forceExpanded: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val expandable = content != IslandContent.Idle
-    // Settings → Dynamic Island → Animations / Notifications.
+    // Settings → Launcher → Motion / Dynamic Island → Notifications.
     val blurOn by IslandPrefs.motionBlur.collectAsState()
     val outline by IslandPrefs.noticeOutline.collectAsState()
     // The unlock (Face ID) moment plays over anything the island shows, even music.
@@ -263,7 +265,7 @@ fun DynamicIsland(
     val presentation = when {
         authView != null && !ringing -> Presentation.Auth
         (badge == LockBadge.Unlocked || badge == LockBadge.Scanning) && !ringing -> Presentation.FaceId
-        expanded && expandable -> Presentation.Expanded
+        (expanded || forceExpanded) && expandable -> Presentation.Expanded
         activeAlert?.style == AlertStyle.Card -> Presentation.CardAlert
         activeAlert?.style == AlertStyle.Wide -> Presentation.WideAlert
         badge != LockBadge.None -> Presentation.Lock
@@ -286,10 +288,16 @@ fun DynamicIsland(
         }
     }
 
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val screenWidth = screenWidthDp.dp
     val maxWidth = (screenWidth - 14.dp).coerceAtLeast(200.dp)
-    // iOS: the open island runs almost edge to edge (about 11 pt each side).
-    val openWidth = (screenWidth - 22.dp).coerceIn(300.dp, 420.dp)
+    // iOS: the open island is a card about 11 pt in from each edge of the
+    // screen (Settings → Position & Camera → Open island size). It is sized
+    // from the screen alone: the resting island's width setting must not
+    // stretch it into the status bar icons.
+    val openSize by IslandPrefs.openSize.collectAsState()
+    val openWidth = IslandSizing.openWidth(screenWidthDp, openSize).dp
+    val opensWide = presentation == Presentation.Expanded || presentation == Presentation.CardAlert
     val baseWidth = when (presentation) {
         Presentation.Expanded, Presentation.CardAlert -> openWidth
         Presentation.WideAlert -> 292.dp
@@ -312,8 +320,8 @@ fun DynamicIsland(
     val targetWidth = if (idleHidden) {
         HiddenSize
     } else {
-        ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
-            if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
+        ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * (if (opensWide) 1f else widthScale) +
+            if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(if (opensWide) openWidth else maxWidth)
     }
     val shownLevel by frameAnimate(
         if (idleHidden) 0f else 1f,
@@ -353,7 +361,7 @@ fun DynamicIsland(
         Presentation.Auth -> AuthSize
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
-    // Settings → Dynamic Island → Animations. Read here, in this composable's
+    // Settings → Launcher → Motion. Read here, in this composable's
     // own scope: a read inside a helper only recomposes the helper, so the
     // island would keep the style and speed it started with.
     val motionStyle by IslandPrefs.motionStyle.collectAsState()
@@ -916,7 +924,7 @@ private fun PlaySuggestion(content: IslandContent.Status, onAction: (IslandActio
     Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = CardSide - 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PopIn { Artwork(content.artwork, 52.dp, 12.dp) }
@@ -971,19 +979,27 @@ private fun compactWidth(content: IslandContent): Dp = when (content) {
     is IslandContent.Live -> 196.dp
 }
 
+/**
+ * Open island heights, from the iPhone: a compact card with the camera inside
+ * at the top centre. Music is the tall one (song, scrub bar, controls); the
+ * rest are a single row.
+ */
 private fun expandedHeight(content: IslandContent): Dp = when (content) {
-    IslandContent.Idle -> 92.dp
-    is IslandContent.Music -> 176.dp
+    IslandContent.Idle -> 84.dp
+    is IslandContent.Music -> 182.dp
     is IslandContent.Call -> 92.dp
-    is IslandContent.Charging -> 124.dp
+    is IslandContent.Charging -> 92.dp
     is IslandContent.Timer -> 96.dp
-    is IslandContent.Notice -> 134.dp
-    is IslandContent.Status -> 136.dp
-    is IslandContent.Live -> 128.dp
+    is IslandContent.Notice -> 116.dp
+    is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 92.dp else 88.dp
+    is IslandContent.Live -> 132.dp
 }
 
+/** Inside padding of every open card: clear of the round corners, like iOS. */
+private val CardSide = 22.dp
+
 private fun alertCardHeight(content: IslandContent): Dp = when (content) {
-    is IslandContent.Notice -> 90.dp
+    is IslandContent.Notice -> 96.dp
     is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 84.dp else expandedHeight(content)
     else -> expandedHeight(content)
 }
@@ -1435,10 +1451,10 @@ private fun Expanded(
 }
 
 /**
- * The iOS 27 Now Playing card in the island: artwork and song top left, the
- * live waveform in the artwork's colour top right, a white scrub bar with
- * elapsed and remaining time, then plain white back / play / forward glyphs
- * with the AirPlay (cast) button on the right.
+ * The iPhone Now Playing card in the island: small rounded artwork, song and
+ * artist top left, the waveform in the artwork's colour top right, a scrub bar
+ * with elapsed and remaining time, then rewind / play-pause / fast-forward in
+ * the middle and AirPlay on the right.
  */
 @Composable
 private fun ExpandedMusic(
@@ -1450,17 +1466,17 @@ private fun ExpandedMusic(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+            .padding(start = CardSide, end = CardSide, top = 20.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            key(content.title) { PopIn(from = 0.7f) { Artwork(content.artwork, 50.dp, 12.dp) } }
+            key(content.title) { PopIn(from = 0.7f) { Artwork(content.artwork, 52.dp, 12.dp) } }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = content.title,
                     color = Color.White,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1481,17 +1497,17 @@ private fun ExpandedMusic(
             Text(
                 text = formatTime(position),
                 color = MutedWhite,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 style = TabularDigits,
             )
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) { ScrubBar(position, content.durationMs, Color.White, onSeek) }
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = if (content.durationMs > 0) "-" + formatTime((content.durationMs - position).coerceAtLeast(0L)) else "--:--",
                 color = MutedWhite,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 style = TabularDigits,
             )
@@ -1506,20 +1522,22 @@ private fun ExpandedMusic(
                 PopIn(delayMs = 110L, from = 0.6f) {
                     PlainButton(GlyphKind.Prev, 30.dp) { onAction(IslandAction.Previous) }
                 }
-                Spacer(Modifier.width(30.dp))
+                Spacer(Modifier.width(26.dp))
                 PopIn(delayMs = 150L, from = 0.6f) {
-                    PlainButton(if (content.playing) GlyphKind.Pause else GlyphKind.Play, 36.dp) {
+                    PlainButton(if (content.playing) GlyphKind.Pause else GlyphKind.Play, 34.dp) {
                         onAction(IslandAction.PlayPause)
                     }
                 }
-                Spacer(Modifier.width(30.dp))
+                Spacer(Modifier.width(26.dp))
                 PopIn(delayMs = 190L, from = 0.6f) {
                     PlainButton(GlyphKind.Next, 30.dp) { onAction(IslandAction.Next) }
                 }
             }
             Box(Modifier.align(Alignment.CenterEnd)) {
                 PopIn(delayMs = 230L, from = 0.6f) {
-                    PlainButton(GlyphKind.AirPlay, 24.dp, tint = content.accent) { onAction(IslandAction.Cast) }
+                    PlainButton(GlyphKind.AirPlay, 22.dp, tint = Color.White.copy(alpha = 0.86f)) {
+                        onAction(IslandAction.Cast)
+                    }
                 }
             }
         }
@@ -1558,7 +1576,7 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
     Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = CardSide - 4.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val photo = content.photo
@@ -1621,31 +1639,44 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
     }
 }
 
+/** iPhone-style charging row: the filling battery and what it is doing on the left, the big percentage on the right. */
 @Composable
 private fun ExpandedCharging(content: IslandContent.Charging) {
     val colour = chargeColor(content.percent, content.full)
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = CardSide, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        PopIn(delayMs = 80L) { FillingBattery(content.percent, colour, 22.dp, bolt = !content.full) }
-        Spacer(Modifier.height(6.dp))
+        PopIn(delayMs = 80L) { FillingBattery(content.percent, colour, 26.dp, bolt = !content.full) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = when {
+                    content.full -> "Charged"
+                    content.fast -> "Fast Charging"
+                    else -> "Charging"
+                },
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Text(
+                text = if (content.full) "You can unplug" else "Plugged in",
+                color = MutedWhite,
+                fontSize = 13.sp,
+                maxLines = 1,
+            )
+        }
         Text(
             text = "${content.percent}%",
-            color = Color.White,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            style = TabularDigits,
-        )
-        Text(
-            text = when {
-                content.full -> "Full \u2014 you can unplug"
-                content.fast -> "Fast charging"
-                else -> "Charging"
-            },
             color = colour,
-            fontSize = 10.5.sp,
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Light,
+            style = TabularDigits,
+            maxLines = 1,
         )
     }
 }
@@ -1660,7 +1691,7 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
     Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = CardSide - 2.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PopIn(delayMs = 90L, from = 0.5f) {
@@ -1685,6 +1716,7 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
     }
 }
 
+/** iPhone notification card: app icon, app name and "now", the sender in bold and the message, Open on the right. */
 @Composable
 private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandAction) -> Unit) {
     // iOS: the app icon pops, then app name, title and message rise in one
@@ -1692,35 +1724,33 @@ private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandActio
     Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = CardSide - 4.dp, end = CardSide - 6.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 38.dp, 10.dp) }
-        Spacer(Modifier.width(11.dp))
+        PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 44.dp, 11.dp) }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             StaggerIn(0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = content.app.uppercase(),
+                        text = content.app,
                         color = MutedWhite,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(text = "now", color = MutedWhite, fontSize = 9.sp)
+                    Text(text = "now", color = MutedWhite, fontSize = 12.sp)
                 }
             }
-            Spacer(Modifier.height(2.dp))
             StaggerIn(1) {
                 Text(
                     text = content.title,
                     color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1729,8 +1759,9 @@ private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandActio
                 StaggerIn(2) {
                     Text(
                         text = content.body,
-                        color = MutedWhite,
-                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1742,57 +1773,77 @@ private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandActio
     }
 }
 
+/**
+ * iPhone system card (Silent Mode, torch, low battery, buds, codes …): the
+ * symbol in a tinted circle on the left, what happened beside it, and the
+ * button on the right.
+ */
 @Composable
 private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandAction) -> Unit) {
     if (content.action == StatusAction.PlayMusic) {
         PlaySuggestion(content, onAction)
         return
     }
-    Column(
+    Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = CardSide - 4.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (content.kind == StatusKind.Ringer) {
-            RingingBell(content.accent, bellMode(content.title), 26.dp)
-        } else {
-            PopIn(delayMs = 90L) { Glyph(statusGlyph(content.kind), content.accent, 24.dp) }
+        PopIn(delayMs = 60L, from = 0.5f) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(content.accent.copy(alpha = 0.2f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (content.kind == StatusKind.Ringer) {
+                    RingingBell(content.accent, bellMode(content.title), 24.dp)
+                } else {
+                    Glyph(statusGlyph(content.kind), content.accent, 22.dp)
+                }
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = content.title,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = content.detail,
-            color = MutedWhite,
-            fontSize = 10.5.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = content.title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (content.detail.isNotBlank()) {
+                Text(
+                    text = content.detail,
+                    color = MutedWhite,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         val action = content.action
         if (action != null) {
-            Spacer(Modifier.height(9.dp))
-            Pill(
-                when (action) {
-                    StatusAction.TurnOffTorch -> "Turn off"
-                    StatusAction.CopyCode -> "Copy"
-                    else -> "Dismiss"
-                }
-            ) {
-                onAction(
+            Spacer(Modifier.width(10.dp))
+            PopIn(delayMs = 200L, from = 0.6f) {
+                Pill(
                     when (action) {
-                        StatusAction.TurnOffTorch -> IslandAction.ToggleTorch
-                        StatusAction.CopyCode -> IslandAction.CopyCode
-                        else -> IslandAction.DismissStatus
+                        StatusAction.TurnOffTorch -> "Turn off"
+                        StatusAction.CopyCode -> "Copy"
+                        else -> "Dismiss"
                     }
-                )
+                ) {
+                    onAction(
+                        when (action) {
+                            StatusAction.TurnOffTorch -> IslandAction.ToggleTorch
+                            StatusAction.CopyCode -> IslandAction.CopyCode
+                            else -> IslandAction.DismissStatus
+                        }
+                    )
+                }
             }
         }
     }

@@ -117,7 +117,7 @@ class IslandService : Service() {
         val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = coroutineScope
         coroutineScope.launch {
-            combine(IslandPrefs.geometry, IslandPrefs.autoAnchor) { geometry, _ -> geometry }
+            combine(IslandPrefs.geometry, IslandPrefs.autoAnchor, IslandPrefs.autoSize) { geometry, _, _ -> geometry }
                 .collect { applyGeometry(it) }
         }
 
@@ -599,7 +599,8 @@ class IslandService : Service() {
     ): Int {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         val half = screenWidth / 2f
-        val restingWidth = 104f * geometry.widthScale * resources.displayMetrics.density
+        val scale = IslandPrefs.widthScaleFor(geometry, IslandPrefs.autoSize.value, resources.configuration.screenWidthDp)
+        val restingWidth = 104f * scale * resources.displayMetrics.density
         val limit = (half - restingWidth / 2f - dp(6)).coerceAtLeast(0f)
         val cutout = anchor.cutout
         val camera = if (IslandPrefs.autoAnchor.value && cutout != null) cutout.centerX() - half else 0f
@@ -683,6 +684,8 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val content by IslandController.content.collectAsState()
     val geometry by IslandPrefs.geometry.collectAsState()
+    val autoSize by IslandPrefs.autoSize.collectAsState()
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val collapse by IslandController.collapseRequests.collectAsState()
     val lockBadge by IslandController.lockBadge.collectAsState()
     val secondary by IslandController.secondary.collectAsState()
@@ -702,7 +705,7 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}) {
         Box(contentAlignment = Alignment.TopCenter) {
             DynamicIsland(
                 content = content,
-                widthScale = geometry.widthScale,
+                widthScale = IslandPrefs.widthScaleFor(geometry, autoSize, screenWidthDp),
                 collapseKey = collapse,
                 lockBadge = lockBadge,
                 secondary = secondary,

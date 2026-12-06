@@ -140,32 +140,29 @@ internal fun Glyph(kind: GlyphKind, color: Color, size: Dp, modifier: Modifier =
             }
 
             GlyphKind.Next, GlyphKind.Prev -> {
+                // iOS backward.fill / forward.fill: two solid triangles nose to tail.
                 val forward = kind == GlyphKind.Next
-                val height = h * 0.54f
+                val height = h * 0.56f
                 val top = (h - height) / 2f
                 val bottom = top + height
-                val tri = w * 0.26f
-                val path = Path()
-                if (forward) {
-                    path.moveTo(w * 0.14f, top)
-                    path.lineTo(w * 0.14f + tri, h / 2f)
-                    path.lineTo(w * 0.14f, bottom)
-                } else {
-                    path.moveTo(w * 0.86f, top)
-                    path.lineTo(w * 0.86f - tri, h / 2f)
-                    path.lineTo(w * 0.86f, bottom)
+                val tri = w * 0.40f
+                val start = (w - tri * 2f) / 2f
+                for (n in 0..1) {
+                    val path = Path()
+                    if (forward) {
+                        val x = start + n * tri
+                        path.moveTo(x, top)
+                        path.lineTo(x + tri, h / 2f)
+                        path.lineTo(x, bottom)
+                    } else {
+                        val x = w - start - n * tri
+                        path.moveTo(x, top)
+                        path.lineTo(x - tri, h / 2f)
+                        path.lineTo(x, bottom)
+                    }
+                    path.close()
+                    drawPath(path, color)
                 }
-                path.close()
-                drawPath(path, color)
-
-                val barWidth = w * 0.10f
-                val left = if (forward) w * 0.82f else w * 0.18f - barWidth
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(left, top),
-                    size = Size(barWidth, height),
-                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                )
             }
 
             GlyphKind.Bolt -> {

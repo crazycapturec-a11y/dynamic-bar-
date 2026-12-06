@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -193,6 +194,8 @@ fun LiquidGlassApp() {
     val mainScroll = rememberScrollState()
     BackHandler(enabled = page != Page.Main) { pageName = page.parent.name }
     val open: (Page) -> Unit = { pageName = it.name }
+    // Launcher page tab: Home or Motion (the island's animations live there).
+    var launcherTab by rememberSaveable { mutableIntStateOf(0) }
     val back: () -> Unit = { pageName = Page.valueOf(pageName).parent.name }
 
     Box(Modifier.fillMaxSize().background(SetUi.BgBottom)) {
@@ -212,8 +215,12 @@ fun LiquidGlassApp() {
         ) { shown ->
             when (shown) {
                 Page.Main -> MainPage(access, running, actions, mainScroll, open)
-                Page.Behavior -> SettingsPage(shown.title, back) { BehaviorPage(access, actions) }
-                Page.Notifications -> SettingsPage(shown.title, back) { BehaviorPage(access, actions, startTab = 2) }
+                Page.Behavior -> SettingsPage(shown.title, back) {
+                    BehaviorPage(access, actions, openMotion = { launcherTab = 1; open(Page.Launcher) })
+                }
+                Page.Notifications -> SettingsPage(shown.title, back) {
+                    BehaviorPage(access, actions, startTab = 1, openMotion = { launcherTab = 1; open(Page.Launcher) })
+                }
                 Page.Position -> SettingsPage(shown.title, back) { PositionPage() }
                 Page.LockScreen -> SettingsPage(shown.title, back) { LockScreenPage(access, actions, open) }
                 Page.ClockWidgets -> ClockWidgetsScreen(back) { actions.ask(it) }
@@ -223,7 +230,7 @@ fun LiquidGlassApp() {
                 Page.Smart -> SettingsPage(shown.title, back) { SmartFeaturesPage { open(Page.History) } }
                 Page.History -> SettingsPage(shown.title, back) { HistoryPage() }
                 Page.ControlCenter -> SettingsPage(shown.title, back) { ControlCenterPage(access, actions) }
-                Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage() }
+                Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage(launcherTab) { launcherTab = it } }
                 Page.Permissions -> SettingsPage(shown.title, back) { PermissionsPage(access, actions) }
                 Page.Tips -> SettingsPage(shown.title, back) { TipsPage() }
             }
@@ -372,7 +379,7 @@ private fun MainPage(
         )
 
         SectionHeader("Island")
-        NavRow("Dynamic Island", R.drawable.ic_set_tune, SetUi.Indigo, value = "Animations") { open(Page.Behavior) }
+        NavRow("Dynamic Island", R.drawable.ic_set_tune, SetUi.Indigo, value = "General") { open(Page.Behavior) }
         RowGap()
         NavRow("Notifications", R.drawable.ic_set_bell, SetUi.Red, value = onOff(notices && access.listener)) {
             open(Page.Notifications)
@@ -446,7 +453,12 @@ private fun AppLogo() {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int = 0) {
+private fun BehaviorPage(
+    access: Access,
+    actions: SettingsActions,
+    startTab: Int = 0,
+    openMotion: () -> Unit = {},
+) {
     val music by IslandPrefs.music.collectAsState()
     val calls by IslandPrefs.calls.collectAsState()
     val charging by IslandPrefs.charging.collectAsState()
@@ -460,10 +472,19 @@ private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
 
-    Segmented(listOf("General", "Animations", "Notifications"), tab, { tab = it })
+    Segmented(listOf("General", "Notifications"), tab, { tab = it })
     Spacer(Modifier.height(14.dp))
 
     if (tab == 0) {
+        NavRow(
+            "Animations",
+            R.drawable.ic_set_tune,
+            SetUi.Indigo,
+            value = "Launcher \u203a Motion",
+            subtitle = "Style and speed of the island, with a live preview.",
+            onClick = openMotion,
+        )
+        RowGap()
         ToggleRow(
             title = "Music player",
             subtitle = if (access.listener) "Any player, with artwork and controls." else "Needs notification access.",
@@ -634,8 +655,6 @@ private fun BehaviorPage(access: Access, actions: SettingsActions, startTab: Int
             "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
                 "taken, and it comes back. These need the accessibility helper.",
         )
-    } else if (tab == 1) {
-        IslandAnimationsTab()
     } else {
         IslandNotificationsTab(access, actions)
     }
@@ -710,27 +729,31 @@ private fun IslandNotificationsTab(access: Access, actions: SettingsActions) {
     Footnote("Notifications stay on your phone. Nothing is sent anywhere.")
 }
 
+/** Launcher → Motion: how the Dynamic Island moves, with a live preview of it opening and closing. */
 @Composable
-private fun IslandAnimationsTab() {
+private fun IslandMotionTab() {
     val style by IslandPrefs.motionStyle.collectAsState()
     val speed by IslandPrefs.motionSpeed.collectAsState()
     val blur by IslandPrefs.motionBlur.collectAsState()
-    // Each play opens a notification in the island, then lets it fold back in.
+    // Each play starts a song, opens the island into its card and folds it back.
     var plays by remember { mutableIntStateOf(1) }
-    var showing by remember { mutableStateOf(true) }
-    LaunchedEffect(plays) {
-        showing = true
-        kotlinx.coroutines.delay(3_400)
-        showing = false
-    }
 
-    GroupCard {
-        IslandDemo(if (showing) demoNotice("anim$plays") else IslandContent.Idle, PreviewGradient)
+    SectionHeader("Dynamic Island")
+    GroupCard(padding = 10.dp) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { plays++ },
+        ) {
+            IslandMotionPreview(plays)
+        }
     }
-    Spacer(Modifier.height(6.dp))
-    SetRow("Preview", subtitle = "Watch the island open and close.", action = "Play", onClick = { plays++ })
+    Footnote("Tap the preview to replay.")
 
-    SectionHeader("Animation style")
+    SectionHeader("Island animation")
     SegmentedCard(com.liquidglass.suite.dynamicbar.MotionStyle.labels, style) {
         IslandPrefs.setMotionStyle(it)
         plays++
@@ -743,7 +766,7 @@ private fun IslandAnimationsTab() {
         }
     )
 
-    SectionHeader("Speed")
+    SectionHeader("Island speed")
     SegmentedCard(com.liquidglass.suite.dynamicbar.MotionSpeed.labels, speed) {
         IslandPrefs.setMotionSpeed(it)
         plays++
@@ -759,7 +782,7 @@ private fun IslandAnimationsTab() {
             plays++
         },
     )
-    Footnote("Blur needs Android 12 or newer. Style and speed apply to the Dynamic Island.")
+    Footnote("Blur needs Android 12 or newer.")
 }
 
 private fun demoNotice(key: String) = IslandContent.Notice(
@@ -775,7 +798,6 @@ private val DarkPreview = Brush.linearGradient(listOf(Color(0xFF1C1C1E), Color(0
 /** A live island on a little wallpaper, for the settings previews (taps do nothing). */
 @Composable
 private fun IslandDemo(content: IslandContent, background: Brush) {
-    val geometry by IslandPrefs.geometry.collectAsState()
     Box(
         Modifier
             .fillMaxWidth()
@@ -787,7 +809,7 @@ private fun IslandDemo(content: IslandContent, background: Brush) {
     ) {
         DynamicIsland(
             content = content,
-            widthScale = geometry.widthScale,
+            widthScale = liveWidthScale(),
             onAction = {},
             onSeek = {},
         )
@@ -903,16 +925,47 @@ private fun PositionPage() {
             else -> "0 dp"
         },
     )
-    RowGap()
-    IosSlider(
-        label = "Width",
-        value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
-        onValueChange = { IslandPrefs.setGeometry(geometry.copy(widthScale = 0.8f + it * 0.5f)) },
-        valueText = "${(geometry.widthScale * 100).roundToInt()}%",
-    )
     Footnote("The island moves live while you drag, so you can line it up over the camera.")
     RowGap()
     SetRow("Reset position", onClick = { IslandPrefs.setGeometry(IslandGeometry()) })
+
+    // Island size: from the real screen (like each iPhone size), or by hand.
+    val autoSize by IslandPrefs.autoSize.collectAsState()
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    SectionHeader("Island size")
+    SegmentedCard(listOf("Automatic", "By hand"), if (autoSize) 0 else 1) { IslandPrefs.setAutoSize(it == 0) }
+    if (!autoSize) {
+        RowGap()
+        IosSlider(
+            label = "Width",
+            value = ((geometry.widthScale - 0.8f) / 0.5f).coerceIn(0f, 1f),
+            onValueChange = { IslandPrefs.setGeometry(geometry.copy(widthScale = 0.8f + it * 0.5f)) },
+            valueText = "${(geometry.widthScale * 100).roundToInt()}%",
+        )
+    }
+    Footnote(
+        if (autoSize) {
+            val auto = com.liquidglass.suite.dynamicbar.IslandSizing.autoScale(screenWidthDp)
+            "Sized from your real screen ($screenWidthDp dp wide): ${(auto * 100).roundToInt()}% here. " +
+                "Smaller phones get a narrower island, like on iPhone."
+        } else {
+            "The resting island\u2019s width. The open island has its own size below."
+        }
+    )
+
+    // Open island: the compact iPhone card for music, calls, timers, notifications, everything.
+    val openSize by IslandPrefs.openSize.collectAsState()
+    SectionHeader("Open island size")
+    GroupCard(padding = 10.dp) { OpenIslandPreview() }
+    RowGap()
+    SegmentedCard(com.liquidglass.suite.dynamicbar.OpenSize.labels, openSize) { IslandPrefs.setOpenSize(it) }
+    Footnote(
+        when (openSize) {
+            com.liquidglass.suite.dynamicbar.OpenSize.SMALLER -> "A bit narrower than iPhone, with more room at the sides."
+            com.liquidglass.suite.dynamicbar.OpenSize.BIGGER -> "Almost touching the screen edges."
+            else -> "Like iPhone: a card just inside the screen edges, with the camera inside it at the top."
+        } + " Applies when the island opens: music, calls, timers, notifications and everything else."
+    )
     RowGap()
     SetRow(
         "Try it",
@@ -926,7 +979,6 @@ private fun PositionPage() {
 @Composable
 private fun IslandPreviewBox(content: IslandContent) {
     val context = LocalContext.current
-    val geometry by IslandPrefs.geometry.collectAsState()
     Box(
         Modifier
             .fillMaxWidth()
@@ -941,7 +993,7 @@ private fun IslandPreviewBox(content: IslandContent) {
     ) {
         DynamicIsland(
             content = content,
-            widthScale = geometry.widthScale,
+            widthScale = liveWidthScale(),
             onAction = { IslandActions.handle(context, it) },
             onSeek = { MediaActions.seekTo(it) },
         )
@@ -1127,7 +1179,14 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
 }
 
 @Composable
-private fun LauncherPage() {
+private fun LauncherPage(tab: Int = 0, onTab: (Int) -> Unit = {}) {
+    Segmented(listOf("Home", "Motion"), tab, onTab)
+    Spacer(Modifier.height(14.dp))
+    if (tab == 1) IslandMotionTab() else LauncherHomeTab()
+}
+
+@Composable
+private fun LauncherHomeTab() {
     val context = LocalContext.current
     val iconStyle by HomePrefs.iconStyle.collectAsState()
 

@@ -122,7 +122,7 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 18.dp, top = 18.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -130,27 +130,26 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
                 if (live.kind == LiveKind.Navigation && live.art == null) {
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(46.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(live.accent.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) { NavArrow(live.accent, 26.dp) }
                 } else {
-                    Artwork(live.art ?: live.icon, 42.dp, 12.dp)
+                    Artwork(live.art ?: live.icon, 46.dp, 12.dp)
                 }
                 if (live.art != null && live.icon != null) {
-                    Box(Modifier.padding(start = 28.dp, top = 28.dp)) { Artwork(live.icon, 16.dp, 8.dp) }
+                    Box(Modifier.padding(start = 31.dp, top = 31.dp)) { Artwork(live.icon, 16.dp, 8.dp) }
                 }
             }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 StaggerIn(0) {
                     Text(
-                        text = live.app.uppercase(),
+                        text = live.app,
                         color = LiveMuted,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                     )
                 }
@@ -159,8 +158,8 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
                     Text(
                         text = live.title,
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -170,7 +169,7 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
                         Text(
                             text = live.detail,
                             color = LiveMuted,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -181,7 +180,7 @@ internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
             Text(
                 text = big,
                 color = if (live.kind == LiveKind.Ride) Color.White else live.accent,
-                fontSize = if (big.length <= 6) 24.sp else 16.sp,
+                fontSize = if (big.length <= 6) 26.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 style = TabularDigits,

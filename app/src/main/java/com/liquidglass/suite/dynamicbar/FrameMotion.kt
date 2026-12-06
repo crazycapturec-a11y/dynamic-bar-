@@ -145,7 +145,7 @@ internal sealed interface FrameSpec {
 
 /**
  * The island's spring for [damping] and [stiffness], shaped by Settings →
- * Dynamic Island → Animations (style and speed).
+ * Launcher → Motion (island style and speed).
  *
  * Deliberately not a composable. Read the prefs with `collectAsState()` in the
  * composable that uses the spec: a pref read inside a helper only recomposes the

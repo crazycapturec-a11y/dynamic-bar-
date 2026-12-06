@@ -59,14 +59,16 @@ object IslandPrefs {
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
+    private val autoSizePref = BooleanPref("auto_size", true)
+    private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
         aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, appAuthPref, liveActivitiesPref,
-        hideWhenIdlePref, motionBlurPref,
+        hideWhenIdlePref, motionBlurPref, autoSizePref,
     )
-    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref)
+    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref, openSizePref)
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -108,6 +110,15 @@ object IslandPrefs {
     val motionSpeed: StateFlow<Int> = motionSpeedPref.state
     /** How long the charging animation stays after plugging in ([ChargeHold]). */
     val chargeHold: StateFlow<Int> = chargeHoldPref.state
+
+    /** Island size from the real screen width (true) or the Width slider (false). */
+    val autoSize: StateFlow<Boolean> = autoSizePref.state
+    /** How wide the open island (cards) is: [OpenSize]. */
+    val openSize: StateFlow<Int> = openSizePref.state
+
+    /** The width multiplier the island really uses on a screen [screenWidthDp] wide. */
+    fun widthScaleFor(geometry: IslandGeometry, auto: Boolean, screenWidthDp: Int): Float =
+        if (auto) IslandSizing.autoScale(screenWidthDp) else geometry.widthScale
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -158,6 +169,43 @@ object IslandPrefs {
     fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
+    fun setAutoSize(value: Boolean) = autoSizePref.set(prefs, value)
+    fun setOpenSize(value: Int) = openSizePref.set(prefs, value)
+}
+
+/** Island sizes worked out from the screen, like the iPhone's. Pure, for tests. */
+object IslandSizing {
+    /** The screen width (dp) the 104 dp resting island was drawn for (an iPhone is 393 pt). */
+    const val REFERENCE_WIDTH_DP = 393f
+
+    /** Resting island width multiplier for a screen [screenWidthDp] wide. */
+    fun autoScale(screenWidthDp: Int): Float =
+        if (screenWidthDp <= 0) 1f else (screenWidthDp / REFERENCE_WIDTH_DP).coerceIn(0.85f, 1.15f)
+
+    /**
+     * Width of the open island, in dp: the screen minus the iPhone's gap on
+     * each side ([OpenSize.sideGap]), never wider than an iPhone Pro Max card
+     * by much and never so narrow the controls crowd.
+     */
+    fun openWidth(screenWidthDp: Int, openSize: Int): Float {
+        val screen = if (screenWidthDp <= 0) 393f else screenWidthDp.toFloat()
+        return (screen - 2f * OpenSize.sideGap(openSize)).coerceIn(280f, 420f).coerceAtMost(screen - 8f)
+    }
+}
+
+/** How wide the island opens. iPhone: about 11 pt from each edge of the screen. */
+object OpenSize {
+    const val SMALLER = 0
+    const val IPHONE = 1
+    const val BIGGER = 2
+    val labels = listOf("Smaller", "iPhone", "Bigger")
+
+    /** Gap between the open island and each side of the screen, in dp. */
+    fun sideGap(choice: Int): Float = when (choice) {
+        SMALLER -> 26f
+        BIGGER -> 6f
+        else -> 11f
+    }
 }
 
 /** How the unlock plays in the island. */
