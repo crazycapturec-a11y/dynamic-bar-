@@ -366,6 +366,15 @@ object IslandController {
         badgeJob = job
     }
 
+    private val _auth = MutableStateFlow<AuthState?>(null)
+
+    /** The Face ID square while an app asks for fingerprint / face (see [AuthWatcher]). */
+    val auth: StateFlow<AuthState?> = _auth.asStateFlow()
+
+    fun setAuth(value: AuthState?) {
+        _auth.value = value
+    }
+
     private val _aiActive = MutableStateFlow(false)
 
     /** An assistant or AI chat app is on screen: the island glows like Siri. */

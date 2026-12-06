@@ -13,13 +13,15 @@ import com.liquidglass.suite.notify.OtpFinder
 import com.liquidglass.suite.notify.SmartPrefs
 
 /**
- * iOS Security Code AutoFill, Android style: a code in a message slides out
- * of the island with a Copy button (or is copied straight away).
+ * iOS Security Code AutoFill, Android style: a code in a message is copied
+ * straight away and a small "Copied" pill shows in the island (or, with
+ * auto-copy off, the island opens with the code and a Copy button).
  */
 object SecurityCodes {
     private val handler = Handler(Looper.getMainLooper())
     private val clear = Runnable { IslandController.clearStatus(StatusKind.Code) }
     private const val SHOW_MS = 20_000L
+    private const val COPIED_SHOW_MS = 3_000L
 
     /** Returns true when a code was found and shown. */
     fun onNotice(context: Context, app: String, title: String?, body: String?): Boolean {
@@ -28,17 +30,18 @@ object SecurityCodes {
         val auto = SmartPrefs.codeAutoCopy.value
         if (auto) copy(context, code, quiet = true)
         if (SmartPrefs.codePill.value) {
+            // Copied: a small "Copied" pill for a moment. Not copied: the card with Copy.
             IslandController.showStatus(
                 IslandContent.Status(
                     kind = StatusKind.Code,
                     title = code,
-                    detail = if (auto) "From $app \u00b7 copied" else "From $app",
+                    detail = if (auto) "Copied" else "From $app",
                     accent = Color(0xFF30D158),
                     action = if (auto) StatusAction.Dismiss else StatusAction.CopyCode,
                 )
             )
             handler.removeCallbacks(clear)
-            handler.postDelayed(clear, SHOW_MS)
+            handler.postDelayed(clear, if (auto) COPIED_SHOW_MS else SHOW_MS)
             return true
         }
         return false

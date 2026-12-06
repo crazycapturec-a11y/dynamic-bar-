@@ -50,6 +50,7 @@ object IslandPrefs {
     private val playSuggestionPref = BooleanPref("play_suggestion", true)
     private val beatRingPref = BooleanPref("beat_ring", true)
     private val unlockAnimationPref = BooleanPref("unlock_animation", true)
+    private val appAuthPref = BooleanPref("auth_island", true)
     private val liveActivitiesPref = BooleanPref("live_activities", true)
     private val hideWhenIdlePref = BooleanPref("hide_when_idle", true)
     private val motionBlurPref = BooleanPref("motion_blur", true)
@@ -57,14 +58,15 @@ object IslandPrefs {
     private val motionStylePref = IntPref("motion_style", MotionStyle.IOS)
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
+    private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
-        aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
+        aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, appAuthPref, liveActivitiesPref,
         hideWhenIdlePref, motionBlurPref,
     )
-    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref)
+    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref)
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -88,6 +90,10 @@ object IslandPrefs {
     val beatRing: StateFlow<Boolean> = beatRingPref.state
     /** Face ID animation in the island every time the phone is unlocked. */
     val unlockAnimation: StateFlow<Boolean> = unlockAnimationPref.state
+    /** Face ID square in the island when an app asks for fingerprint / face. */
+    val appAuth: StateFlow<Boolean> = appAuthPref.state
+    /** Unlock animation: the iPhone Face ID square, or the small ring round the camera. */
+    val unlockStyle: StateFlow<Int> = unlockStylePref.state
     /** Navigation, rides, deliveries and Clock timers from other apps as live activities. */
     val liveActivities: StateFlow<Boolean> = liveActivitiesPref.state
     /** The island only shows while something is running; at rest it hides in the camera. */
@@ -143,6 +149,8 @@ object IslandPrefs {
     fun setPlaySuggestion(value: Boolean) = playSuggestionPref.set(prefs, value)
     fun setBeatRing(value: Boolean) = beatRingPref.set(prefs, value)
     fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)
+    fun setAppAuth(value: Boolean) = appAuthPref.set(prefs, value)
+    fun setUnlockStyle(value: Int) = unlockStylePref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = liveActivitiesPref.set(prefs, value)
     fun setHideWhenIdle(value: Boolean) = hideWhenIdlePref.set(prefs, value)
     fun setMotionBlur(value: Boolean) = motionBlurPref.set(prefs, value)
@@ -150,6 +158,13 @@ object IslandPrefs {
     fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
+}
+
+/** How the unlock plays in the island. */
+object UnlockStyle {
+    const val SQUARE = 0
+    const val RING = 1
+    val labels = listOf("Face ID square", "Small ring")
 }
 
 /** How long the charging animation stays after plugging in. */

@@ -11,6 +11,8 @@ import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import com.liquidglass.suite.dynamicbar.AiFocus
+import com.liquidglass.suite.dynamicbar.AuthRules
+import com.liquidglass.suite.dynamicbar.AuthWatcher
 import com.liquidglass.suite.dynamicbar.IslandController
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -39,10 +41,21 @@ class DepthCaptureService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Only window changes are subscribed (no content): the package of the
-        // window that came to the front decides the island's Siri glow.
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        event ?: return
+        // Button taps: only used to see "Cancel" on Android's fingerprint box.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            val pkg = event.packageName?.toString() ?: return
+            if (!AuthRules.isPromptPackage(pkg)) return
+            val label = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim()
+            AuthWatcher.onClick(pkg, label)
+            return
+        }
+        // Window changes: the package of the window that came to the front
+        // decides the island's Siri glow and the Face ID square.
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        val keyboard = isKeyboard(pkg)
+        AuthWatcher.onWindow(this, pkg, event.className?.toString(), packageName, keyboard)
         // A swipe in the Control Centre corner that Samsung's own panel caught
         // anyway: close that panel and open ours instead.
         val caught = cornerAction
@@ -55,7 +68,7 @@ class DepthCaptureService : AccessibilityService() {
             current = IslandController.aiActive.value,
             packageName = pkg,
             ownPackage = packageName,
-            isKeyboard = isKeyboard(pkg),
+            isKeyboard = keyboard,
             className = event.className?.toString(),
         )
         if (ai != IslandController.aiActive.value) IslandController.setAiActive(ai)
@@ -73,6 +86,7 @@ class DepthCaptureService : AccessibilityService() {
         instance = null
         _connected.value = false
         IslandController.setAiActive(false)
+        AuthWatcher.reset()
         return super.onUnbind(intent)
     }
 

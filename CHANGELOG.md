@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.35
+
+Installs over 1.34 (or tap Install on the Software Update banner). Face ID in the island, like iPhone.
+
+- **Face ID in apps:** when an app asks for your fingerprint or face (banking, Google Pay, password managers), the island opens into the iPhone Face ID square. The face (or fingerprint) icon scans, then turns into a tick with a light buzz. If you tap Cancel or Use PIN, it just closes. Needs the Liquid Glass helper in Accessibility.
+- **Unlock as the Face ID square:** unlocking now shows the same square with the scan and tick. Prefer the small ring round the camera? Settings → Dynamic Island → General → Face ID unlock animation → Small ring.
+- **Face or fingerprint icon is picked by itself** from what your phone uses.
+- **SMS codes are copied automatically:** a small "🔑 482913 · Copied" pill shows for a moment, ready to paste. Turn off "Copy automatically" in Smart Features to get the old card with a Copy button.
+- Android doesn't tell other apps whether the fingerprint worked, so the tick is a best guess: it shows when the box closes without Cancel.
+
 ## 1.34
 
 Installs over 1.33 (or tap Install on the Software Update banner). The Dynamic Island, closer to iOS 27.

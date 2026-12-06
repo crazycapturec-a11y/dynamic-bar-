@@ -67,7 +67,7 @@ internal fun ColumnScope.SmartFeaturesPage(openHistory: () -> Unit) {
         "Code in the island",
         checked = codePill,
         onCheckedChange = { SmartPrefs.setCodePill(it) },
-        subtitle = "A one-time code in a message pops out of the island with a Copy button.",
+        subtitle = "A one-time code in a message shows in the island.",
         icon = R.drawable.ic_set_shield,
         tint = SetUi.Green,
     )
@@ -76,7 +76,7 @@ internal fun ColumnScope.SmartFeaturesPage(openHistory: () -> Unit) {
         "Copy automatically",
         checked = autoCopy,
         onCheckedChange = { SmartPrefs.setCodeAutoCopy(it) },
-        subtitle = "The code goes straight to the clipboard, ready to paste.",
+        subtitle = "On: the code goes straight to the clipboard and a small \u201cCopied\u201d pill shows. Off: the island opens with the code and a Copy button.",
     )
     Footnote("Codes are found on this phone only and are never stored or sent anywhere.")
 

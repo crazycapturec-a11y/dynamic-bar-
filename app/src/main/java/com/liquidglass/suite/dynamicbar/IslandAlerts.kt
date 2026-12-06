@@ -35,7 +35,12 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
         StatusKind.TimerDone -> IslandAlert("status:TimerDone", AlertStyle.Card, TIMER_DONE_ALERT_MS, shake = true)
         StatusKind.LowBattery -> IslandAlert("status:LowBattery", AlertStyle.Wide, WIDE_ALERT_MS, shake = true)
         // A security code opens as a card with its Copy button.
-        StatusKind.Code -> IslandAlert("status:Code:${content.title}", AlertStyle.Card, CODE_ALERT_MS)
+        StatusKind.Code -> if (content.action == StatusAction.CopyCode) {
+            IslandAlert("status:Code:${content.title}", AlertStyle.Card, CODE_ALERT_MS)
+        } else {
+            // Already copied: just the small pill.
+            IslandAlert("status:Code:${content.title}", AlertStyle.Wide, COPIED_ALERT_MS)
+        }
         // Buds / speaker connected: the island opens with the last song and a Play button.
         StatusKind.Headset -> if (content.action == StatusAction.PlayMusic) {
             IslandAlert("status:suggest:${content.title}", AlertStyle.Card, SUGGEST_ALERT_MS)
@@ -70,6 +75,7 @@ internal fun leadingPercent(text: String): Int? =
 
 internal const val NOTICE_ALERT_MS = 3_800L
 internal const val CODE_ALERT_MS = 8_000L
+internal const val COPIED_ALERT_MS = 2_800L
 internal const val WIDE_ALERT_MS = 3_000L
 internal const val TIMER_DONE_ALERT_MS = 12_000L
 internal const val SUGGEST_ALERT_MS = 7_000L

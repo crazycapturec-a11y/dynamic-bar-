@@ -114,7 +114,7 @@ private val Red = Color(0xFFFF453A)
  * How the island is presenting right now, from smallest to largest. The order
  * matters: moving up the list "opens", moving down "closes".
  */
-private enum class Presentation { Resting, Lock, Compact, WideAlert, FaceId, CardAlert, Expanded }
+private enum class Presentation { Resting, Lock, Compact, WideAlert, FaceId, Auth, CardAlert, Expanded }
 
 /** Snapshot of what the body draws, so a leaving body keeps drawing its own content. */
 private data class BodyState(
@@ -123,11 +123,13 @@ private data class BodyState(
     val badge: LockBadge,
     val width: Dp,
     val height: Dp,
+    /** The Face ID square's state while [presentation] is [Presentation.Auth]. */
+    val auth: AuthState? = null,
 )
 
 /** Same key = same body, updated in place; a new key = blur / scale transition. */
 private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + when (state.presentation) {
-    Presentation.Resting, Presentation.Lock, Presentation.FaceId -> ""
+    Presentation.Resting, Presentation.Lock, Presentation.FaceId, Presentation.Auth -> ""
     else -> activityKey(state.content)
 }
 
@@ -173,6 +175,8 @@ fun DynamicIsland(
     secondary: IslandContent? = null,
     /** iOS 27: a third live activity, in a bubble that splits off to the left. */
     tertiary: IslandContent? = null,
+    /** An app is asking for fingerprint / face: the iPhone Face ID square. */
+    auth: AuthState? = null,
     /** Siri-style rainbow glow (an assistant or AI app is on screen). */
     aiGlow: Boolean = false,
     /** Rainbow ring that runs round the island to the beat while music plays. */
@@ -244,7 +248,20 @@ fun DynamicIsland(
     }
     val activeAlert = alert?.takeIf { it.key == shownAlert }
 
+    // Unlock as the iPhone Face ID square (Settings), or the small camera ring.
+    val unlockStyle by IslandPrefs.unlockStyle.collectAsState()
+    val islandContext = LocalContext.current
+    val unlockKind = remember { BiometricKind.detect(islandContext) }
+    val authView: AuthState? = when {
+        auth != null -> auth
+        unlockStyle != UnlockStyle.SQUARE -> null
+        badge == LockBadge.Scanning -> AuthState(unlockKind, done = false)
+        badge == LockBadge.Unlocked -> AuthState(unlockKind, done = true)
+        else -> null
+    }
+
     val presentation = when {
+        authView != null && !ringing -> Presentation.Auth
         (badge == LockBadge.Unlocked || badge == LockBadge.Scanning) && !ringing -> Presentation.FaceId
         expanded && expandable -> Presentation.Expanded
         activeAlert?.style == AlertStyle.Card -> Presentation.CardAlert
@@ -277,6 +294,7 @@ fun DynamicIsland(
         Presentation.Expanded, Presentation.CardAlert -> openWidth
         Presentation.WideAlert -> 292.dp
         Presentation.FaceId -> FaceIdWidth
+        Presentation.Auth -> AuthSize
         Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
         Presentation.Resting -> 104.dp
         Presentation.Compact -> if (pinch) 104.dp else compactWidth(content)
@@ -332,6 +350,7 @@ fun DynamicIsland(
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
         Presentation.FaceId -> RestingHeight
+        Presentation.Auth -> AuthSize
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
     // Settings → Dynamic Island → Animations. Read here, in this composable's
@@ -655,7 +674,7 @@ fun DynamicIsland(
             contentAlignment = Alignment.Center,
         ) {
             IslandBodies(
-                target = BodyState(presentation, content, badge, targetWidth, targetHeight),
+                target = BodyState(presentation, content, badge, targetWidth, targetHeight, authView),
                 blurOn = blurOn,
                 modifier = Modifier.fillMaxSize(),
             ) { state, emerge ->
@@ -984,6 +1003,7 @@ private fun Body(
         Presentation.Resting -> Unit
         Presentation.Lock -> LockPill(state.badge, emerge)
         Presentation.FaceId -> FaceIdBody(state.badge == LockBadge.Scanning, emerge)
+        Presentation.Auth -> state.auth?.let { AuthBody(it, emerge) }
         Presentation.Compact -> CompactBody(state.content, emerge)
         Presentation.WideAlert -> WideAlertBody(state.content, emerge)
         Presentation.CardAlert -> {
@@ -1060,6 +1080,47 @@ private val HiddenSize = 22.dp
 
 /** How long the pinch between two activities holds the plain pill. */
 private const val PINCH_MS = 170L
+
+/** The iPhone Face ID square: about the size of an app icon, under the camera. */
+private val AuthSize = 124.dp
+private val AuthGlyphSize = 58.dp
+
+/**
+ * The Face ID square: the face (or fingerprint) glyph scans while Android's
+ * box is up, then rolls into a ring and a white tick with a light buzz.
+ * The glyph sits below the camera hole, like iPhone's sits below the sensors.
+ */
+@Composable
+private fun AuthBody(state: AuthState, emerge: Float) {
+    val context = LocalContext.current
+    LaunchedEffect(state.done) {
+        if (state.done) {
+            delay(240)
+            IosHaptics.success(context)
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(top = 30.dp, bottom = 8.dp)
+            .graphicsLayer {
+                alpha = emerge.coerceIn(0f, 1f)
+                val s = 0.7f + 0.3f * emerge
+                scaleX = s
+                scaleY = s
+                motionBlur(1f - emerge, 6.dp)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (state.done) {
+            key("done") { AuthDone(AuthGlyphSize) }
+        } else if (state.kind == AuthKind.Face) {
+            FaceIdScanning(AuthGlyphSize)
+        } else {
+            FingerprintScanning(AuthGlyphSize)
+        }
+    }
+}
 
 /** Face ID: the island stays a small pill (a ring round the camera, padlock on the left). */
 private val FaceIdWidth = 124.dp
@@ -1233,6 +1294,19 @@ private fun WideAlertBody(content: IslandContent, emerge: Float) {
                     },
                 )
             }
+
+            // A code from a message, already copied: key and code left, "Copied" right.
+            StatusKind.Code -> Split(
+                emerge,
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PopIn { Glyph(GlyphKind.Key, IosGreen, 18.dp) }
+                        Spacer(Modifier.width(6.dp))
+                        AlertLabel(content.title, Color.White)
+                    }
+                },
+                trailing = { AlertLabel("Copied", IosGreen) },
+            )
 
             // Charger pulled out: a short pill with the charge left, never the charging animation.
             StatusKind.Unplugged -> {

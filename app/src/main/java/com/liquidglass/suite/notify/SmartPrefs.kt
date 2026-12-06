@@ -17,7 +17,8 @@ object SmartPrefs {
     private var prefs: SharedPreferences? = null
 
     private val codePillPref = BooleanPref("code_pill", true)
-    private val codeAutoCopyPref = BooleanPref("code_auto_copy", false)
+    // v2 (1.35): copied straight away by default, with a small "Copied" pill.
+    private val codeAutoCopyPref = BooleanPref("code_auto_copy_v2", true)
     private val edgePref = BooleanPref("edge_lighting", true)
     private val edgeStylePref = IntPref("edge_style", EdgeStyle.RAINBOW)
     private val readAloudPref = BooleanPref("read_aloud", false)
