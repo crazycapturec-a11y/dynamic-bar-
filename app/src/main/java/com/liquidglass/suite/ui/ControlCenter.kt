@@ -317,71 +317,32 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 .padding(horizontal = 22.dp),
         ) {
             val gap = 14.dp
-            // Room on the right for the iOS page icons.
-            val byWidth = (maxWidth - gap * 3 - 30.dp) / 4
-            // Top bar, the 2 × 2 media/connectivity row, the control row and the sliders.
-            val tileRows = (tiles.size + 3) / 4
-            val rows = 2 + tileRows.coerceAtLeast(1) + 2
-            val byHeight = (maxHeight - 120.dp - gap * rows) / rows
-            val unit = minOf(byWidth, byHeight).coerceIn(50.dp, 78.dp)
+            // Sideways (a video app turned the phone): iOS spreads Control Centre
+            // over two halves instead of one tall column.
+            val wide = maxWidth > maxHeight
+            val unit = if (wide) {
+                // Two halves of 4 units, the gap between them and room for the page icons.
+                val byWidth = (maxWidth - gap * 8 - 44.dp) / 8
+                // Left half: the top bar, the 2 × 2 row and the sliders (4 units high).
+                val byHeight = (maxHeight - 64.dp - CloseBarHeight - gap * 3) / 4
+                minOf(byWidth, byHeight).coerceIn(40.dp, 70.dp)
+            } else {
+                // Room on the right for the iOS page icons.
+                val byWidth = (maxWidth - gap * 3 - 30.dp) / 4
+                // Top bar, the 2 × 2 media/connectivity row, the control row and the sliders.
+                val tileRows = (tiles.size + 3) / 4
+                val rows = 2 + tileRows.coerceAtLeast(1) + 2
+                val byHeight = (maxHeight - 120.dp - gap * rows) / rows
+                minOf(byWidth, byHeight).coerceIn(50.dp, 78.dp)
+            }
             val pill = unit * 2 + gap
             val tall = unit * 2 + gap
+            val half = unit * 4 + gap * 3
 
-            Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .width(unit * 4 + gap * 3)
-                    .graphicsLayer {
-                        alpha = 1f - behind
-                        val shrink = 1f - 0.06f * behind
-                        scaleX = shrink
-                        scaleY = shrink
-                    }
-                    .verticalScroll(rememberScrollState())
-                    // iOS: a tap on empty space between the controls closes too
-                    // (or leaves edit mode).
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { if (editing) editing = false else dismissNow() },
-                    ),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircleButton(
-                        icon = if (editing) R.drawable.ic_cc_check else R.drawable.ic_cc_add,
-                        label = if (editing) "Done" else "Edit controls",
-                        size = 34.dp,
-                        background = if (editing) Color.White else null,
-                        tint = if (editing) Ink else Color.White,
-                    ) {
-                        editing = !editing
-                        if (editing) page = 0
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (editing) {
-                        Text(
-                            "Edit Controls",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.weight(1f))
-                    }
-                    CircleButton(R.drawable.ic_cc_power, "Power menu", size = 34.dp) {
-                        if (!DepthCaptureService.openPowerMenu()) {
-                            needsAccessibility(context, "the power menu")
-                        }
-                    }
-                }
-
-                Crossfade(targetState = page, animationSpec = tween(200), label = "ccPage") { current ->
-                    Column(Modifier.fillMaxWidth()) {
-                        if (current == 0) {
+            // The Favourites page in pieces, laid out in one column upright or
+            // in two halves sideways.
+            val favouritesTop: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth()) {
                             // iOS Favourites: the connectivity block top-left, now
                             // playing top-right.
                             Row(
@@ -406,7 +367,10 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(gap))
+                }
+            }
+            val favouritesTiles: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth()) {
                 // iOS Favourites: the small round controls, chosen by the user.
                 TileGrid(
                     tiles = tiles,
@@ -443,7 +407,9 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         onReset = { ControlCenterPrefs.setTiles(CcLayout.DEFAULT) },
                     )
                 }
-                Spacer(Modifier.height(gap))
+                }
+            }
+            val favouritesSliders: @Composable () -> Unit = {
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     VerticalSlider(
                         value = brightness,
@@ -515,6 +481,9 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     )
                 }
 
+            }
+            val favouritesHint: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth()) {
                 if (!canWrite && !editing) {
                     Spacer(Modifier.height(14.dp))
                     Text(
@@ -528,16 +497,101 @@ fun ControlCenter(onDismiss: () -> Unit) {
                             .padding(vertical = 6.dp),
                     )
                 }
+                }
+            }
+
+
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .width(if (wide) half * 2 + gap * 2 else half)
+                    .graphicsLayer {
+                        alpha = 1f - behind
+                        val shrink = 1f - 0.06f * behind
+                        scaleX = shrink
+                        scaleY = shrink
+                    }
+                    .verticalScroll(rememberScrollState())
+                    // iOS: a tap on empty space between the controls closes too
+                    // (or leaves edit mode).
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { if (editing) editing = false else dismissNow() },
+                    ),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircleButton(
+                        icon = if (editing) R.drawable.ic_cc_check else R.drawable.ic_cc_add,
+                        label = if (editing) "Done" else "Edit controls",
+                        size = 34.dp,
+                        background = if (editing) Color.White else null,
+                        tint = if (editing) Ink else Color.White,
+                    ) {
+                        editing = !editing
+                        if (editing) page = 0
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (editing) {
+                        Text(
+                            "Edit Controls",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                    }
+                    CircleButton(R.drawable.ic_cc_power, "Power menu", size = 34.dp) {
+                        if (!DepthCaptureService.openPowerMenu()) {
+                            needsAccessibility(context, "the power menu")
+                        }
+                    }
+                }
+
+                Crossfade(targetState = page, animationSpec = tween(200), label = "ccPage") { current ->
+                    Column(Modifier.fillMaxWidth()) {
+                        if (current == 0) {
+                            if (wide) {
+                                // iOS landscape: two halves side by side, so everything
+                                // fits the short screen instead of a cut-off column.
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap * 2)) {
+                                    Column(Modifier.width(half)) {
+                                        favouritesTop()
+                                        Spacer(Modifier.height(gap))
+                                        favouritesSliders()
+                                    }
+                                    Column(Modifier.width(half)) {
+                                        favouritesTiles()
+                                        favouritesHint()
+                                    }
+                                }
+                            } else {
+                                favouritesTop()
+                                Spacer(Modifier.height(gap))
+                                favouritesTiles()
+                                Spacer(Modifier.height(gap))
+                                favouritesSliders()
+                                favouritesHint()
+                            }
                         } else if (current == 1) {
                             // iOS Now Playing page: the player owns the panel.
                             MediaCard(
                                 music = music,
-                                modifier = Modifier.fillMaxWidth().height(tall * 2 + gap),
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .then(if (wide) Modifier.width(half + unit * 2) else Modifier.fillMaxWidth())
+                                    .height(tall * 2 + gap),
                                 onExpand = { if (!editing) playerOpen = true },
                                 onOutput = { QuickSettings.openCast(context) },
                             )
                         } else {
                             // iOS Connectivity page: large labelled controls.
+                            Box(Modifier.width(half).align(Alignment.CenterHorizontally)) {
                             ConnectivityPage(
                                 state = state,
                                 net = net,
@@ -549,6 +603,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
                                 onVpn = { openVpnSettings(context) },
                             )
+                            }
                         }
                         // Room above the close bar.
                         Spacer(Modifier.height(CloseBarHeight + 8.dp))

@@ -3,6 +3,15 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.47
+
+Installs over 1.46 (or tap Install on the Software Update banner).
+
+**Control Centre sideways, like iPhone.** When you pull down Control Centre in a sideways app (YouTube full screen, games), it no longer squeezes into a thin column that gets cut off at the bottom. Like iOS in landscape, it spreads over two halves:
+- Left: Wi-Fi / Bluetooth / Flight mode / Mobile data and music, with brightness, Focus, rotation lock and volume under them.
+- Right: your round controls (torch, timer, calculator, camera, screen recording…).
+- Everything fits the screen at once, sized to your phone. The Now Playing and Connectivity pages are sized for sideways too.
+
 ## 1.46
 
 Installs over 1.45 (or tap Install on the Software Update banner).
