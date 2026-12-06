@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # The Mac app has its own workflow (build-mac.yml).
+    paths-ignore:
+      - 'mac/**'
+      - '.github/workflows/build-mac.yml'
   pull_request:
   workflow_dispatch:
 
