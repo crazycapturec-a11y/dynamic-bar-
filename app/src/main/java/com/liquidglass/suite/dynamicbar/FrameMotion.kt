@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -29,9 +30,21 @@ import kotlin.math.sqrt
  */
 internal class FrameAnimatable(initial: Float) {
 
+    private val state = mutableFloatStateOf(initial)
+
     /** The current value; reading it in composition or draw schedules a frame. */
-    var value by mutableFloatStateOf(initial)
-        private set
+    var value: Float
+        get() = state.floatValue
+        internal set(newValue) {
+            state.floatValue = newValue
+        }
+
+    /**
+     * The value as Compose state, so a caller reads it in *its own* scope and
+     * recomposes with each frame (a plain Float returned from a composable is
+     * read in the callee's scope, which leaves the caller with a stale value).
+     */
+    val readOnlyState: State<Float> get() = state
 
     /** Carried across a retarget, so a spring that is cut short keeps its speed. */
     private var velocity = 0f
@@ -154,7 +167,7 @@ internal fun rememberIslandSpring(damping: Float, stiffness: Float): FrameSpec.S
  * cannot skip it. Drop-in for `animateFloatAsState` in the island.
  */
 @Composable
-internal fun frameAnimate(target: Float, spec: FrameSpec): Float {
+internal fun frameAnimate(target: Float, spec: FrameSpec): State<Float> {
     val anim = rememberFrameAnimatable(target)
     LaunchedEffect(target, spec) {
         when (spec) {
@@ -173,5 +186,5 @@ internal fun frameAnimate(target: Float, spec: FrameSpec): Float {
             )
         }
     }
-    return anim.value
+    return anim.readOnlyState
 }

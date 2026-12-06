@@ -260,7 +260,7 @@ fun DynamicIsland(
         ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
             if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
     }
-    val shownLevel = frameAnimate(
+    val shownLevel by frameAnimate(
         if (idleHidden) 0f else 1f,
         if (idleHidden) FrameSpec.Tween(200, delayMs = 140) else FrameSpec.Tween(110),
     )
@@ -275,7 +275,7 @@ fun DynamicIsland(
         presentation == Presentation.Compact || presentation == Presentation.CardAlert ||
             presentation == Presentation.Expanded
         )
-    val outlineLevel = frameAnimate(
+    val outlineLevel by frameAnimate(
         if (noticeShown) 1f else 0f,
         FrameSpec.Tween(islandMs(if (noticeShown) 420 else 220)),
     )
@@ -288,8 +288,8 @@ fun DynamicIsland(
     SideEffect { if (privacyDot != null) heldDot.value = privacyDot }
     // Keeps its colour while fading out.
     val lastDot = privacyDot ?: heldDot.value
-    val dotInAlpha = frameAnimate(if (dotInside) 1f else 0f, FrameSpec.Tween(260))
-    val dotOutAlpha = frameAnimate(if (dotOutside) 1f else 0f, FrameSpec.Tween(260))
+    val dotInAlpha by frameAnimate(if (dotInside) 1f else 0f, FrameSpec.Tween(260))
+    val dotOutAlpha by frameAnimate(if (dotOutside) 1f else 0f, FrameSpec.Tween(260))
     val targetHeight = if (idleHidden) HiddenSize else when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
@@ -298,7 +298,7 @@ fun DynamicIsland(
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
     val glowSpring = rememberIslandSpring(0.8f, 120f)
-    val glow = frameAnimate(
+    val glow by frameAnimate(
         if (aiGlow) 1f else 0f,
         if (aiGlow) glowSpring else FrameSpec.Tween(360),
     )
@@ -308,7 +308,7 @@ fun DynamicIsland(
     val music = content as? IslandContent.Music
     val beatOn = beatRing && music?.playing == true && !aiGlow &&
         (presentation == Presentation.Compact || presentation == Presentation.Expanded)
-    val ringLevel = frameAnimate(
+    val ringLevel by frameAnimate(
         if (beatOn) 1f else 0f,
         FrameSpec.Tween(if (beatOn) 520 else 360),
     )
@@ -359,7 +359,7 @@ fun DynamicIsland(
     // Touch: the island swells under your finger and stretches when pulled.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val swell = frameAnimate(
+    val swell by frameAnimate(
         if (pressed && expandable) 1f else 0f,
         rememberIslandSpring(0.55f, 700f),
     )
@@ -384,7 +384,7 @@ fun DynamicIsland(
     var bubbleContent by remember { mutableStateOf<IslandContent?>(null) }
     LaunchedEffect(secondary) { if (secondary != null) bubbleContent = secondary }
     val showBubble = secondary != null && presentation == Presentation.Compact
-    val split = frameAnimate(
+    val split by frameAnimate(
         if (showBubble) 1f else 0f,
         if (showBubble) {
             rememberIslandSpring(0.58f, 150f)
