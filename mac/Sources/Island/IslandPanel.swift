@@ -126,9 +126,21 @@ final class IslandPanel: NSPanel {
 
     private func handleRightClick(_ event: NSEvent) -> Bool {
         let point = islandPoint(event)
+        guard let view = contentView else { return false }
         guard let target = IslandModel.shared.hitTargets.first(where: {
             $0.id.hasPrefix(ShelfItem.prefix) && $0.rect.contains(point)
-        }), let view = contentView else { return false }
+        }) else {
+            // Anywhere else on the island: Settings, Update and Quit, in case the
+            // menu bar icon is hidden behind other icons.
+            let app = NSApp.delegate as? AppDelegate
+            let menu = NSMenu()
+            menu.addItem(ClosureMenuItem(title: "Settings…") { app?.openSettings() })
+            menu.addItem(ClosureMenuItem(title: "Update to the Newest Version") { app?.update() })
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "Quit Island") { NSApp.terminate(nil) })
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+            return true
+        }
         let url = URL(fileURLWithPath: String(target.id.dropFirst(ShelfItem.prefix.count)))
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem(title: "Open") { NSWorkspace.shared.open(url) })
