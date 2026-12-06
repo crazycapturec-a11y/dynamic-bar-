@@ -145,7 +145,7 @@ object PanelOverlay {
      * panel grabbed). Without the helper, falls back to the old screens.
      */
     fun show(context: Context, kind: PanelKind) {
-        if (kind == PanelKind.Control) FrostedBackdrop.prepare(context)
+        FrostedBackdrop.prepare(context)
         if (!attach(kind)) {
             when (kind) {
                 PanelKind.Control -> ControlCenterActivity.open(context)
@@ -202,9 +202,10 @@ object PanelOverlay {
     }
 
     private fun dismissSystemShade() {
-        DepthCaptureService.dismissShade()
-        main.postDelayed({ if (mode == Mode.Open) DepthCaptureService.dismissShade() }, 280L)
-        main.postDelayed({ if (mode == Mode.Open) DepthCaptureService.dismissShade() }, 650L)
+        // Never while a Control Centre switch is pressed in Samsung's panel.
+        if (!SystemToggles.pressing) DepthCaptureService.dismissShade()
+        main.postDelayed({ if (mode == Mode.Open && !SystemToggles.pressing) DepthCaptureService.dismissShade() }, 280L)
+        main.postDelayed({ if (mode == Mode.Open && !SystemToggles.pressing) DepthCaptureService.dismissShade() }, 650L)
     }
 
     private fun range(): Float {

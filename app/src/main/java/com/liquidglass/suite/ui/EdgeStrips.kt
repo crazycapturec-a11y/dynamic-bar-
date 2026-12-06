@@ -162,8 +162,9 @@ object EdgeStrips {
                     tracker = VelocityTracker.obtain().also { it.addMovement(event) }
                     // If Samsung's panel opens from this swipe anyway, the helper closes it and opens ours.
                     DepthCaptureService.armCornerCatch(openFully)
-                    // Start the frosted snapshot as the finger lands, so the blur is ready.
-                    if (kind == PanelKind.Control) FrostedBackdrop.prepare(service)
+                    // Start the frosted snapshot as the finger lands, so the blur is ready
+                    // (Notification Centre uses it too when the wallpaper can't be read).
+                    FrostedBackdrop.prepare(service)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     tracker?.addMovement(event)

@@ -1,6 +1,19 @@
 # Changelog
 
-Each `## 1.41
+Each `## <version>` section becomes the GitHub release notes when that
+`versionName` reaches `main`.
+
+## 1.42
+
+Installs over 1.41 (or tap Install on the Software Update banner).
+
+**Important, once:** phone Settings → Accessibility → Installed apps → Liquid Glass lock screen depth → turn it OFF, then ON, and allow it. It now needs to see Samsung's quick panel so it can press switches there.
+
+- **Control Centre buttons really switch now** and the panel stays open, like iPhone: Wi-Fi, Bluetooth, Mobile data, Aeroplane mode, Hotspot, Location, Dark mode, Low Power, Rotation lock and Do Not Disturb. The helper quietly presses the same switch in Samsung's panel, hidden behind ours. If it can't, you get a short message and the old settings screen opens.
+- **Closing like iPhone:** swipe up anywhere, tap an empty space, or press Back, in both Control Centre and Notification Centre. Control Centre pages now change only with the dots on the right.
+- **Notification Centre background is your lock screen wallpaper, blurred**, like iPhone. It is saved the next time the lock screen depth effect runs; until then your home wallpaper is used.
+
+## 1.41
 
 **Fix: Samsung's panel opened instead of ours.** The real reason: after an error, Android quietly stops the accessibility helper but still shows its switch as ON. Without the helper nothing can sit above the status bar, so Samsung's panel won, the island pull opened Samsung's panel and "Try it now" opened the old page.
 - **Crash shield:** one error no longer takes the app (and the helper) down. The last error is shown in Settings → Control Centre → Last problem, with a Copy button.
@@ -9,9 +22,6 @@ Each `## 1.41
 - The top-edge strips now belong to the helper itself, so they are there whenever it runs (left half = Notification Centre, right half = Control Centre), and only switch off on the lock screen.
 - **Always replace Samsung's panel** (on by default): if Samsung's panel still opens somehow, it closes at once and ours opens. Buttons that open Samsung's panel on purpose still work.
 - **Show touch strips (test):** paints the strips red (Control Centre) and blue (Notifications) so you can see they are there.
-
-## <version>` section becomes the GitHub release notes when that
-`versionName` reaches `main`.
 
 ## 1.40
 
