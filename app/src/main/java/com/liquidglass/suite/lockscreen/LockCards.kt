@@ -96,7 +96,8 @@ object NoticeGrouping {
     }
 }
 
-private val CardCorner = 20.dp
+// iOS 26: rounder cards.
+private val CardCorner = 24.dp
 private val CardShape = RoundedCornerShape(CardCorner)
 
 /**
@@ -116,6 +117,17 @@ fun NoticeStacks(
     onOpen: (ActiveNotice) -> Unit,
 ) {
     val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // iOS "Options": the app's notification settings.
+    val options: (ActiveNotice) -> Unit = { notice ->
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, notice.packageName)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
     var expanded by remember { mutableStateOf<String?>(null) }
     val open = stacks.firstOrNull { it.first().packageName == expanded && it.size > 1 }
 
@@ -126,32 +138,57 @@ fun NoticeStacks(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (open != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // iOS 26: the app's name, then glass "Show less" and × pills.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     open.first().app,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "Show less",
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
+                Box(
+                    Modifier
+                        .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
                         .clickable { expanded = null }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                )
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text("Show less", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (open.none { it.ongoing }) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .glass(circle = true, tint = Color.White.copy(alpha = 0.14f), clear = true)
+                            .clickable {
+                                expanded = null
+                                NotificationRelay.dismiss(open.map { it.key })
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_cc_close),
+                            contentDescription = "Clear ${open.first().app}",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
             }
             // The stack fans out: each card drops out of the one above it.
             open.take(5).forEachIndexed { i, notice ->
-                Box(
-                    Modifier
-                        .cardAppear("open:" + notice.key, i, fromY = (-18 - 14 * i).dp)
-                        .swipeToClear(!notice.ongoing) { NotificationRelay.dismiss(listOf(notice.key)) },
+                SwipeCard(
+                    clearable = !notice.ongoing,
+                    onClear = { NotificationRelay.dismiss(listOf(notice.key)) },
+                    onOptions = { options(notice) },
+                    onOpen = { onOpen(notice) },
+                    modifier = Modifier.cardAppear("open:" + notice.key, i, fromY = (-18 - 14 * i).dp),
                 ) {
                     NoticeCard(notice, style, count = 1, onLongClick = onPreview?.let { { it(notice) } }) { onOpen(notice) }
                 }
@@ -159,10 +196,12 @@ fun NoticeStacks(
         } else {
             stacks.take(limit).forEachIndexed { i, stack ->
                 // A new notification rises into place; swipe a stack away to clear it.
-                Box(
-                    Modifier
-                        .cardAppear(stack.first().key, i)
-                        .swipeToClear(stack.none { it.ongoing }) { NotificationRelay.dismiss(stack.map { it.key }) },
+                SwipeCard(
+                    clearable = stack.none { it.ongoing },
+                    onClear = { NotificationRelay.dismiss(stack.map { it.key }) },
+                    onOptions = { options(stack.first()) },
+                    onOpen = { onOpen(stack.first()) },
+                    modifier = Modifier.cardAppear(stack.first().key, i),
                 ) {
                     NoticeStack(stack, style, onLongClick = onPreview?.let { { it(stack.first()) } }) {
                         if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
@@ -185,17 +224,18 @@ fun NoticeStacks(
 
 @Composable
 private fun NoticeStack(stack: List<ActiveNotice>, style: CardStyle, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    // iOS: up to two thinner glass cards peek out under the top one.
     val behind = (stack.size - 1).coerceIn(0, 2)
-    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp * behind)) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp * behind)) {
         for (layer in behind downTo 1) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = 6.dp * layer)
-                    .padding(horizontal = 9.dp * layer)
+                    .offset(y = 8.dp * layer)
+                    .padding(horizontal = 12.dp * layer)
                     .fillMaxWidth()
-                    .height(32.dp)
-                    .cardSurface(style, alphaScale = 0.75f - 0.15f * layer),
+                    .height(40.dp)
+                    .cardSurface(style, alphaScale = 0.8f - 0.2f * layer),
             )
         }
         NoticeCard(stack.first(), style, count = stack.size, onLongClick = onLongClick, onClick = onClick)
@@ -252,30 +292,33 @@ fun NoticeCard(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 12.dp * k, vertical = 9.dp * k),
+            .padding(start = 14.dp * k, end = 16.dp * k, top = 12.dp * k, bottom = 12.dp * k),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // iOS 26: a 38 pt app icon on the left, title and time on one line,
+        // up to four lines of text under it.
         Box(
             Modifier
-                .size(32.dp * k)
-                .clip(RoundedCornerShape(8.dp * k))
+                .size(38.dp * k)
+                .clip(RoundedCornerShape(9.dp * k))
                 .background(style.text.copy(alpha = 0.10f)),
         ) {
             notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
         }
-        Spacer(Modifier.width(10.dp * k))
+        Spacer(Modifier.width(12.dp * k))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = notice.title.ifBlank { notice.app },
                     color = style.text,
-                    fontSize = 14.sp * k,
+                    fontSize = 15.sp * k,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(ago(notice.postedAt), color = style.text.copy(alpha = 0.55f), fontSize = 12.sp * k)
+                Spacer(Modifier.width(8.dp))
+                Text(ago(notice.postedAt), color = style.text.copy(alpha = 0.6f), fontSize = 13.sp * k)
             }
             val body = when {
                 style.hideText -> if (count > 1) "$count notifications" else notice.app
@@ -284,10 +327,10 @@ fun NoticeCard(
             }
             Text(
                 text = body,
-                color = style.text.copy(alpha = if (style.hideText) 0.6f else 0.86f),
-                fontSize = 13.5.sp * k,
-                lineHeight = 17.sp * k,
-                maxLines = 2,
+                color = style.text.copy(alpha = if (style.hideText) 0.6f else 0.9f),
+                fontSize = 15.sp * k,
+                lineHeight = 19.sp * k,
+                maxLines = if (count > 1) 2 else 4,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -415,20 +458,22 @@ fun LockPlayer(
         Modifier
             .fillMaxWidth()
             .cardSurface(style)
-            .padding(horizontal = 14.dp * k, vertical = 11.dp * k),
+            .padding(start = 14.dp * k, end = 14.dp * k, top = 14.dp * k, bottom = 10.dp * k),
     ) {
+        // iOS 26 player: artwork, title and artist, the time bar with times,
+        // then big white controls with AirPlay on the right.
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showArt) {
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onArt)) {
-                    Artwork(music.artwork, 40.dp * k, 8.dp)
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onArt)) {
+                    Artwork(music.artwork, 54.dp * k, 12.dp)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     music.title,
                     color = style.text,
-                    fontSize = (14.5f * k).sp,
+                    fontSize = (16f * k).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -436,7 +481,7 @@ fun LockPlayer(
                 Text(
                     music.artist,
                     color = style.text.copy(alpha = 0.62f),
-                    fontSize = (13f * k).sp,
+                    fontSize = (15f * k).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -450,30 +495,31 @@ fun LockPlayer(
             )
         }
         if (music.durationMs > 0) {
-            Spacer(Modifier.height(6.dp * k))
+            Spacer(Modifier.height(12.dp * k))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(clock(position), color = style.text.copy(alpha = 0.55f), fontSize = 10.sp)
+                Text(clock(position), color = style.text.copy(alpha = 0.6f), fontSize = 11.sp)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     ScrubBar(position, music.durationMs, style.text) { MediaActions.seekTo(it) }
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("-" + clock(music.durationMs - position), color = style.text.copy(alpha = 0.55f), fontSize = 10.sp)
+                Text("-" + clock(music.durationMs - position), color = style.text.copy(alpha = 0.6f), fontSize = 11.sp)
             }
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp * k),
+                Modifier.padding(top = 4.dp * k),
+                horizontalArrangement = Arrangement.spacedBy(34.dp * k),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton(GlyphKind.Prev, 36.dp * k, Color.Transparent, style.text) { MediaActions.previous() }
+                RoundButton(GlyphKind.Prev, 42.dp * k, Color.Transparent, style.text) { MediaActions.previous() }
                 RoundButton(
                     if (music.playing) GlyphKind.Pause else GlyphKind.Play,
-                    42.dp * k,
+                    50.dp * k,
                     Color.Transparent,
                     style.text,
                 ) { MediaActions.toggle() }
-                RoundButton(GlyphKind.Next, 36.dp * k, Color.Transparent, style.text) { MediaActions.next() }
+                RoundButton(GlyphKind.Next, 42.dp * k, Color.Transparent, style.text) { MediaActions.next() }
             }
             Icon(
                 painter = painterResource(R.drawable.ic_cc_airplay),

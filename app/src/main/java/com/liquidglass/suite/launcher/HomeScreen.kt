@@ -807,7 +807,22 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     }
             ) {
                 if (shownPanel == HomePanel.Notification) {
-                    NotificationCentre(onDismiss = { panel = HomePanel.None })
+                    // Cards bend the same blurred lock wallpaper they sit on.
+                    val centreStyle = com.liquidglass.suite.ui.rememberGlassStyle()
+                    val centrePicture = rememberCentreWallpaper()
+                    val centreImages = com.liquidglass.suite.ui.rememberBackdropImages(centrePicture, centreStyle.blur)
+                    val centreArea = remember { com.liquidglass.suite.ui.BackdropArea() }
+                    val centreBackdrop = remember(centreImages) {
+                        centreImages?.let { com.liquidglass.suite.ui.Backdrop(it, centreArea) }
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.liquidglass.suite.ui.LocalBackdrop provides centreBackdrop,
+                        com.liquidglass.suite.ui.LocalGlassStyle provides centreStyle,
+                    ) {
+                        Box(Modifier.fillMaxSize().backdropArea(centreArea)) {
+                            NotificationCentre(onDismiss = { panel = HomePanel.None }, wallpaper = centrePicture)
+                        }
+                    }
                 } else {
                     ControlCenter(onDismiss = { panel = HomePanel.None })
                 }

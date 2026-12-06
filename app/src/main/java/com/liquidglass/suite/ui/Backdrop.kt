@@ -153,6 +153,10 @@ class BackdropImages(
             return BackdropImages(frosted, clear, source.width, source.height, heavy)
         }
 
+        /** A soft, blurred copy (like iOS behind Notification Centre). Blocking. */
+        fun soften(source: Bitmap, targetEdge: Int = 240, radius: Int = 9): Bitmap =
+            blurred(source, targetEdge, radius)
+
         private fun blurred(source: Bitmap, targetEdge: Int, radius: Int): Bitmap {
             val longest = max(source.width, source.height).coerceAtLeast(1)
             val ratio = (targetEdge.toFloat() / longest).coerceAtMost(1f)

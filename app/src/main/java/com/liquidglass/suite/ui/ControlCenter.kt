@@ -164,25 +164,39 @@ fun ControlCenter(onDismiss: () -> Unit) {
         state = QuickSettings.read(context)
     }
 
-    // Real switches: the helper presses the same switch in the phone's own
-    // panel, hidden behind ours, and our panel stays open. Without the helper
-    // (or if the switch can't be found) the old screens open instead.
-    fun flip(switch: SystemSwitch, fallback: () -> Unit) {
+    // A short message at the top of the panel (never a jump to Settings).
+    var message by remember { mutableStateOf<CcMessage?>(null) }
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(5_000L)
+            message = null
+        }
+    }
+
+    // Real switches: the switches helper presses the same switch in the
+    // phone's own panel, hidden behind ours, and our panel stays open.
+    // Bluetooth alone can still use Android's own Allow pop-up without it.
+    fun flip(switch: SystemSwitch, fallback: (() -> Unit)? = null) {
         if (SystemToggles.available()) {
             SystemToggles.press(switch) { ok ->
                 if (ok) {
                     refresh()
                 } else {
-                    android.widget.Toast.makeText(
-                        context,
-                        "Couldn't reach the phone's switch. Turn the Liquid Glass helper off and on in Accessibility.",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
-                    fallback()
+                    message = CcMessage(
+                        "Couldn\u2019t switch ${switch.label}",
+                        "Details saved in Settings \u2192 Control Centre \u2192 Helper report.",
+                        setup = false,
+                    )
                 }
             }
-        } else {
+        } else if (fallback != null) {
             fallback()
+        } else {
+            message = CcMessage(
+                "Turn on the switches helper",
+                "Needed to switch ${switch.label} here. One time only.",
+                setup = true,
+            )
         }
     }
     fun hasDndAccess(): Boolean = runCatching {
@@ -378,9 +392,9 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                     state = state,
                                     size = tall,
                                     gap = gap,
-                                    onAirplane = { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } },
-                                    onCellular = { flip(SystemSwitch.MobileData) { QuickSettings.openInternet(context) } },
-                                    onWifi = { flip(SystemSwitch.Wifi) { QuickSettings.openWifiPanel(context) } },
+                                    onAirplane = { flip(SystemSwitch.Airplane) },
+                                    onCellular = { flip(SystemSwitch.MobileData) },
+                                    onWifi = { flip(SystemSwitch.Wifi) },
                                     onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
                                 )
                                 if (showMusic) {
@@ -411,10 +425,8 @@ fun ControlCenter(onDismiss: () -> Unit) {
                         CcTile.DndHour -> if (hasDndAccess()) null else SystemSwitch.DoNotDisturb
                         else -> null
                     }
-                    if (viaPanel != null && SystemToggles.available()) {
-                        flip(viaPanel) {
-                            if (CcTileActions.perform(context, tile, state) { toast(context, it) }) onDismiss()
-                        }
+                    if (viaPanel != null) {
+                        flip(viaPanel)
                     } else {
                         val close = CcTileActions.perform(context, tile, state) { toast(context, it) }
                         refresh()
@@ -462,7 +474,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 QuickSettings.setSilent(context, !state.silent)
                                 refresh()
                             } else {
-                                flip(SystemSwitch.DoNotDisturb) { QuickSettings.setSilent(context, !state.silent) }
+                                flip(SystemSwitch.DoNotDisturb)
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -477,7 +489,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                     QuickSettings.setRotationLocked(context, !state.rotationLocked)
                                     refresh()
                                 } else {
-                                    flip(SystemSwitch.Rotation) { QuickSettings.setRotationLocked(context, !state.rotationLocked) }
+                                    flip(SystemSwitch.Rotation)
                                 }
                             }
                             CircleButton(
@@ -485,7 +497,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 label = "Aeroplane mode",
                                 size = unit,
                                 background = if (state.airplane) IosOrange else null,
-                            ) { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } }
+                            ) { flip(SystemSwitch.Airplane) }
                         }
                     }
                     VerticalSlider(
@@ -531,9 +543,9 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                 net = net,
                                 unit = unit,
                                 gap = gap,
-                                onAirplane = { flip(SystemSwitch.Airplane) { QuickSettings.openAirplane(context) } },
-                                onCellular = { flip(SystemSwitch.MobileData) { QuickSettings.openInternet(context) } },
-                                onWifi = { flip(SystemSwitch.Wifi) { QuickSettings.openWifiPanel(context) } },
+                                onAirplane = { flip(SystemSwitch.Airplane) },
+                                onCellular = { flip(SystemSwitch.MobileData) },
+                                onWifi = { flip(SystemSwitch.Wifi) },
                                 onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
                                 onVpn = { openVpnSettings(context) },
                             )
@@ -587,6 +599,66 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     }
                 },
                 onClose = { playerOpen = false },
+            )
+        }
+
+        // The message pill, iOS style, at the top.
+        AnimatedVisibility(
+            visible = message != null,
+            enter = fadeIn(tween(160)) + scaleIn(spring(0.7f, 420f), initialScale = 0.9f),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp, start = 18.dp, end = 18.dp),
+        ) {
+            val shown = message
+            if (shown != null) {
+                CcMessagePill(shown) {
+                    message = null
+                    // Straight to the switch in Accessibility settings.
+                    SwitchSetup.open(context)
+                }
+            }
+        }
+    }
+}
+
+/** A short note at the top of Control Centre. */
+private data class CcMessage(val title: String, val detail: String, val setup: Boolean)
+
+@Composable
+private fun CcMessagePill(message: CcMessage, onSetup: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xFF1C1C1E).copy(alpha = 0.92f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(start = 18.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(message.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(message.detail, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+        }
+        if (message.setup) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Set up",
+                color = Color.Black,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .clickable(onClick = onSetup)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
     }

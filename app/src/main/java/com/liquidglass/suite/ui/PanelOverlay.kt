@@ -60,7 +60,6 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.liquidglass.suite.launcher.NotificationCentre
 import com.liquidglass.suite.launcher.NotificationCentreActivity
-import com.liquidglass.suite.launcher.rememberHomeGlassPicture
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import android.util.Log
 import androidx.compose.runtime.Recomposer
@@ -411,7 +410,7 @@ private fun PanelLayer() {
 
                 PanelKind.Notifications -> {
                     val glassStyle = rememberGlassStyle()
-                    val picture = rememberHomeGlassPicture()
+                    val picture = com.liquidglass.suite.launcher.rememberCentreWallpaper()
                     val images = rememberBackdropImages(picture, glassStyle.blur)
                     val area = remember { BackdropArea() }
                     val backdrop = remember(images) { images?.let { Backdrop(it, area) } }
@@ -427,7 +426,7 @@ private fun PanelLayer() {
                                     alpha = (f.coerceIn(0f, 1f) * 2f).coerceIn(0f, 1f)
                                 },
                         ) {
-                            NotificationCentre(onDismiss = { PanelOverlay.close() })
+                            NotificationCentre(onDismiss = { PanelOverlay.close() }, wallpaper = picture)
                         }
                     }
                 }

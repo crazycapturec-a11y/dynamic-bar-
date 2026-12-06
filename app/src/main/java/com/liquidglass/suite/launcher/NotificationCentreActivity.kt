@@ -68,7 +68,7 @@ class NotificationCentreActivity : ComponentActivity() {
                 }
                 // The same Liquid Glass as the home screen: cards bend the wallpaper.
                 val glassStyle = rememberGlassStyle()
-                val picture = rememberHomeGlassPicture()
+                val picture = com.liquidglass.suite.launcher.rememberCentreWallpaper()
                 val images = rememberBackdropImages(picture, glassStyle.blur)
                 val area = remember { BackdropArea() }
                 val backdrop = remember(images) { images?.let { Backdrop(it, area) } }
@@ -85,7 +85,7 @@ class NotificationCentreActivity : ComponentActivity() {
                                 motionBlur(1f - f, 16.dp)
                             },
                     ) {
-                        NotificationCentre(onDismiss = { closing = true })
+                        NotificationCentre(onDismiss = { closing = true }, wallpaper = picture)
                     }
                 }
             }
