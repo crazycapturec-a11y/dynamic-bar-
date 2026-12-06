@@ -568,6 +568,12 @@ class NotificationRelay : NotificationListenerService() {
             }
         }
 
+        /** Clears these notifications (a card swiped away on the lock screen). */
+        fun dismiss(keys: List<String>) {
+            val relay = instance ?: return
+            keys.forEach { key -> runCatching { relay.cancelNotification(key) } }
+        }
+
         /** Clears every posted notification, like the system shade's "Clear all". */
         fun clearAll() {
             runCatching { instance?.cancelAllNotifications() }

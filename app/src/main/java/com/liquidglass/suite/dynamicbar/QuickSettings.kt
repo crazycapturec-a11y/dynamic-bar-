@@ -1,6 +1,7 @@
 package com.liquidglass.suite.dynamicbar
 
 import android.app.NotificationManager
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -56,10 +57,7 @@ object QuickSettings {
             Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
         }.getOrDefault(false)
 
-        // Reading the raw setting avoids the BLUETOOTH_CONNECT runtime prompt.
-        val bluetooth = runCatching {
-            Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0) == 1
-        }.getOrDefault(false)
+        val bluetooth = bluetoothOn(context)
 
         val silent = runCatching {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -300,6 +298,34 @@ object QuickSettings {
 
     private const val BLUETOOTH_REQUEST_ENABLE = "android.bluetooth.adapter.action.REQUEST_ENABLE"
     private const val BLUETOOTH_REQUEST_DISABLE = "android.bluetooth.adapter.action.REQUEST_DISABLE"
+
+    /**
+     * Whether Bluetooth is on right now. The adapter knows best (no permission
+     * needed); the raw setting is only a fallback. Samsung keeps values other
+     * than 1 there, which made the tile think Bluetooth was on while it was
+     * off — so tapping it asked to turn it OFF, which Samsung cannot do, and
+     * the app fell back to Bluetooth settings.
+     */
+    @SuppressLint("MissingPermission")
+    fun bluetoothOn(context: Context): Boolean {
+        val adapter = runCatching { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter }.getOrNull()
+        adapter?.let { a -> runCatching { return a.isEnabled } }
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0) == 1
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Pulls down the phone's own quick panel (where Bluetooth can always be
+     * switched) instead of leaving for the Settings app. False when the phone
+     * does not allow it.
+     */
+    @SuppressLint("WrongConstant")
+    fun expandSystemPanel(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService("statusbar") ?: return false
+        manager.javaClass.getMethod("expandSettingsPanel").invoke(manager)
+        true
+    }.getOrDefault(false)
 
     /** True when the Bluetooth popup may be shown (Android 12+ asks for Nearby devices first). */
     fun canRequestBluetooth(context: Context): Boolean =

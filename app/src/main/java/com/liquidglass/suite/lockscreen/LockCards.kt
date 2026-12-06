@@ -2,6 +2,11 @@ package com.liquidglass.suite.lockscreen
 
 import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
+import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -139,13 +144,27 @@ fun NoticeStacks(
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
-            open.take(5).forEach { notice ->
-                NoticeCard(notice, style, count = 1, onLongClick = onPreview?.let { { it(notice) } }) { onOpen(notice) }
+            // The stack fans out: each card drops out of the one above it.
+            open.take(5).forEachIndexed { i, notice ->
+                Box(
+                    Modifier
+                        .cardAppear("open:" + notice.key, i, fromY = (-18 - 14 * i).dp)
+                        .swipeToClear(!notice.ongoing) { NotificationRelay.dismiss(listOf(notice.key)) },
+                ) {
+                    NoticeCard(notice, style, count = 1, onLongClick = onPreview?.let { { it(notice) } }) { onOpen(notice) }
+                }
             }
         } else {
-            stacks.take(limit).forEach { stack ->
-                NoticeStack(stack, style, onLongClick = onPreview?.let { { it(stack.first()) } }) {
-                    if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
+            stacks.take(limit).forEachIndexed { i, stack ->
+                // A new notification rises into place; swipe a stack away to clear it.
+                Box(
+                    Modifier
+                        .cardAppear(stack.first().key, i)
+                        .swipeToClear(stack.none { it.ongoing }) { NotificationRelay.dismiss(stack.map { it.key }) },
+                ) {
+                    NoticeStack(stack, style, onLongClick = onPreview?.let { { it(stack.first()) } }) {
+                        if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
+                    }
                 }
             }
             val hidden = stacks.drop(limit).sumOf { it.size }
@@ -208,12 +227,29 @@ fun NoticeCard(
 ) {
     // iOS size: a compact card that scales a little with the screen.
     val k = (LocalConfiguration.current.screenHeightDp / 820f).coerceIn(0.88f, 1f)
+    // iOS: no ripple; the card sinks a little under the finger and springs back.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        if (pressed) 0.965f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 600f),
+        label = "cardPress",
+    )
     Row(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
+            }
             .cardSurface(style)
             .clip(CardShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 12.dp * k, vertical = 9.dp * k),
         verticalAlignment = Alignment.CenterVertically,
     ) {
