@@ -61,6 +61,8 @@ sealed interface IslandContent {
          * notification or a flaky battery reading does not replay it.
          */
         val since: Long = 0L,
+        /** How long the wide plug-in animation stays open. */
+        val alertMs: Long = 3_000L,
     ) : IslandContent
 
     /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
@@ -372,15 +374,18 @@ object IslandController {
         call.value = value
     }
 
-    fun showCharging(percent: Int, fast: Boolean, full: Boolean = false) {
+    fun showCharging(percent: Int, fast: Boolean, full: Boolean = false, alertMs: Long = WIDE_ALERT_MS) {
         // Same plug-in session keeps its start time, so its alert does not replay.
         val since = charging.value?.since ?: SystemClock.elapsedRealtime()
-        charging.value = IslandContent.Charging(percent, fast, full, since)
+        charging.value = IslandContent.Charging(percent, fast, full, since, alertMs)
     }
 
     fun clearCharging() {
         charging.value = null
     }
+
+    /** Alert length of the charging card on screen, null when there is none. */
+    fun chargingAlertMs(): Long? = charging.value?.alertMs
 
     fun showNotice(value: IslandContent.Notice) {
         notice.value = value

@@ -56,6 +56,7 @@ object IslandPrefs {
     private val noticeOutlinePref = IntPref("notice_outline", NoticeOutline.GLASS)
     private val motionStylePref = IntPref("motion_style", MotionStyle.IOS)
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
+    private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
@@ -63,7 +64,7 @@ object IslandPrefs {
         aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
         hideWhenIdlePref, motionBlurPref,
     )
-    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref)
+    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref)
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -99,6 +100,8 @@ object IslandPrefs {
     val motionStyle: StateFlow<Int> = motionStylePref.state
     /** How fast the island moves: [MotionSpeed]. */
     val motionSpeed: StateFlow<Int> = motionSpeedPref.state
+    /** How long the charging animation stays after plugging in ([ChargeHold]). */
+    val chargeHold: StateFlow<Int> = chargeHoldPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -146,6 +149,27 @@ object IslandPrefs {
     fun setNoticeOutline(value: Int) = noticeOutlinePref.set(prefs, value)
     fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
+    fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
+}
+
+/** How long the charging animation stays after plugging in. */
+object ChargeHold {
+    const val TWO = 0
+    const val THREE = 1
+    const val FIVE = 2
+    const val UNTIL_UNPLUGGED = 3
+    val labels = listOf("2 sec", "3 sec", "5 sec", "Always")
+
+    /** Milliseconds on screen, or null to stay until the cable comes out. Pure, for tests. */
+    fun millis(choice: Int): Long? = when (choice) {
+        THREE -> 3_000L
+        FIVE -> 5_000L
+        UNTIL_UNPLUGGED -> null
+        else -> 2_000L
+    }
+
+    /** "Fully charged" pops up for this long, then goes away again. */
+    const val FULL_MS = 2_000L
 }
 
 object NoticeOutline {

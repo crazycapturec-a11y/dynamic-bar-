@@ -51,7 +51,7 @@ internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
     is IslandContent.Charging -> IslandAlert(
         key = (if (content.full) "charging:full:" else "charging:") + content.since,
         style = AlertStyle.Wide,
-        durationMs = WIDE_ALERT_MS,
+        durationMs = content.alertMs,
     )
 
     // A ride or delivery opens into its card when it starts, like an iOS Live Activity.
