@@ -280,6 +280,7 @@ class NotificationRelay : NotificationListenerService() {
         }
         if (!IslandPrefs.notices.value || codeShown) return
 
+        rememberIntent(notice.key, notice.contentIntent)
         IslandController.showNotice(
             IslandContent.Notice(
                 app = notice.app,
@@ -573,6 +574,30 @@ class NotificationRelay : NotificationListenerService() {
                 relay.pickSession(relay.activeSessions())
                 relay.publish()
             }
+        }
+
+        /** Tap intents of the latest island previews, in case the notification is gone by the tap. */
+        private val recentIntents = java.util.concurrent.ConcurrentHashMap<String, android.app.PendingIntent>()
+
+        internal fun rememberIntent(key: String, intent: android.app.PendingIntent?) {
+            if (intent == null) return
+            if (recentIntents.size > 20) recentIntents.clear()
+            recentIntents[key] = intent
+        }
+
+        /**
+         * Opens a notification as tapping it in the shade would: its own intent
+         * (the chat, the email), cleared afterwards if the app asked for that.
+         */
+        fun open(context: Context, key: String): Boolean {
+            val relay = instance
+            val sbn = relay?.let { r -> runCatching { r.getActiveNotifications(arrayOf(key)) }.getOrNull()?.firstOrNull() }
+            val intent = sbn?.notification?.contentIntent ?: recentIntents[key]
+            if (!com.liquidglass.suite.dynamicbar.AppLaunch.send(context, intent)) return false
+            recentIntents.remove(key)
+            val autoCancel = sbn != null && (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
+            if (autoCancel && relay != null) runCatching { relay.cancelNotification(key) }
+            return true
         }
 
         /** Clears these notifications (a card swiped away on the lock screen). */

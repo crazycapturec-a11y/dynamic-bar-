@@ -116,8 +116,7 @@ object CallNotices {
 
     /** Presses one of the notification's own buttons. */
     fun send(intent: PendingIntent?): Boolean {
-        if (intent == null) return false
-        return runCatching { intent.send() }.isSuccess
+        return com.liquidglass.suite.dynamicbar.AppLaunch.send(null, intent)
     }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
