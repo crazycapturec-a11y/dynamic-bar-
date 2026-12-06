@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.liquidglass.suite.ui.motionBlur
 
 private val RestingHeight = 38.dp
 private val WideHeight = 44.dp
@@ -753,6 +754,7 @@ private fun Split(
                 .graphicsLayer {
                     translationX = (1f - emerge) * travel
                     alpha = emerge.coerceIn(0f, 1f)
+                    motionBlur(1f - emerge, 6.dp)
                 },
             contentAlignment = Alignment.CenterStart,
         ) { leading() }
@@ -763,6 +765,7 @@ private fun Split(
                 .graphicsLayer {
                     translationX = -(1f - emerge) * travel
                     alpha = emerge.coerceIn(0f, 1f)
+                    motionBlur(1f - emerge, 6.dp)
                 },
             contentAlignment = Alignment.CenterEnd,
         ) { trailing() }
@@ -783,6 +786,7 @@ private fun LockPill(badge: LockBadge, emerge: Float) {
             Modifier.graphicsLayer {
                 translationX = (1f - emerge) * travel
                 alpha = emerge.coerceIn(0f, 1f)
+                motionBlur(1f - emerge, 6.dp)
             }
         ) {
             PopIn { SpringLock(open = badge == LockBadge.Unlocked, color = Color.White, size = 17.dp) }
@@ -817,7 +821,10 @@ private fun FaceIdBody(scanning: Boolean, emerge: Float) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = emerge.coerceIn(0f, 1f) },
+            .graphicsLayer {
+                alpha = emerge.coerceIn(0f, 1f)
+                motionBlur(1f - emerge, 6.dp)
+            },
         contentAlignment = Alignment.Center,
     ) {
         CameraRing(

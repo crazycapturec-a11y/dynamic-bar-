@@ -170,6 +170,7 @@ object AppRepository {
                     .toBundle()
             }.getOrNull()
         }
+        HomeSignals.appLaunched()
         runCatching { context.startActivity(intent, options) }
             .onFailure { runCatching { context.startActivity(intent) } }
         HomeReturn.launched = true

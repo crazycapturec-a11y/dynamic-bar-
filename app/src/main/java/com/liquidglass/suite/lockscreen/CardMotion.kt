@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import com.liquidglass.suite.ui.motionBlur
 
 // iOS notification card motion: cards rise into place one after another,
 // fan out of their stack, and slide away when swiped.
@@ -36,6 +37,7 @@ internal fun Modifier.cardAppear(key: Any, index: Int, fromY: Dp = 26.dp): Modif
     graphicsLayer {
         val p = progress.value
         alpha = p.coerceIn(0f, 1f)
+        motionBlur(1f - p, 10.dp)
         translationY = (1f - p) * fromY.toPx()
         val s = 0.94f + 0.06f * p
         scaleX = s
@@ -87,5 +89,7 @@ internal fun Modifier.swipeToClear(enabled: Boolean, onClear: () -> Unit): Modif
             translationX = offset.value
             val width = size.width.coerceAtLeast(1f)
             alpha = (1f - abs(offset.value) / width * 0.8f).coerceIn(0f, 1f)
+            // Softens as it slides away, like iOS.
+            motionBlur(abs(offset.value) / width * 1.4f, 8.dp)
         }
 }

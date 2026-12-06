@@ -14,4 +14,13 @@ object HomeSignals {
     fun homePressed() {
         _homePresses.value += 1
     }
+
+    private val _launches = MutableStateFlow(0)
+
+    /** Goes up every time an app is opened from the home screen (for the iOS zoom). */
+    val launches: StateFlow<Int> = _launches.asStateFlow()
+
+    fun appLaunched() {
+        _launches.value += 1
+    }
 }
