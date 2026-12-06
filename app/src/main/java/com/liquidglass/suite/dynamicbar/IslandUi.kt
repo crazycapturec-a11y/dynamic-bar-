@@ -186,6 +186,12 @@ fun DynamicIsland(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val expandable = content != IslandContent.Idle
+    // Settings → Dynamic Island → Animations / Notifications.
+    val blurOn by IslandPrefs.motionBlur.collectAsState()
+    val outline by IslandPrefs.noticeOutline.collectAsState()
+    // Springs read style and speed when built; collecting them rebuilds them on a change.
+    IslandPrefs.motionStyle.collectAsState().value
+    IslandPrefs.motionSpeed.collectAsState().value
     // The unlock (Face ID) moment plays over anything the island shows, even music.
     val badge = when {
         lockBadge == LockBadge.Unlocked || lockBadge == LockBadge.Scanning -> lockBadge
@@ -276,6 +282,22 @@ fun DynamicIsland(
         if (idleHidden) delay(380)
         onHiddenChange(idleHidden)
     }
+    // Notification outline: Glow in the app's colour, or a glass rim.
+    val notice = content as? IslandContent.Notice
+    val noticeShown = notice != null && !idleHidden && (
+        presentation == Presentation.Compact || presentation == Presentation.CardAlert ||
+            presentation == Presentation.Expanded
+        )
+    val outlineLevel by animateFloatAsState(
+        if (noticeShown) 1f else 0f,
+        tween(islandMs(if (noticeShown) 420 else 220)),
+        label = "noticeOutline",
+    )
+    val noticeIcon = notice?.icon
+    val noticeColor = remember(noticeIcon) { noticeAccent(noticeIcon) }
+    val heldNoticeColor = remember { mutableStateOf(NoticeFallbackColor) }
+    SideEffect { if (notice != null) heldNoticeColor.value = noticeColor }
+    val glassOutline = outline == NoticeOutline.GLASS
     val heldDot = remember { mutableStateOf(PrivacyCamera) }
     SideEffect { if (privacyDot != null) heldDot.value = privacyDot }
     // Keeps its colour while fading out.
@@ -314,12 +336,12 @@ fun DynamicIsland(
     // iOS-like response (~0.45 s) with a small, soft overshoot; height trails width a touch.
     val width by animateDpAsState(
         targetWidth,
-        if (opening) spring(0.72f, 210f, 0.5.dp) else spring(0.86f, 300f, 0.5.dp),
+        if (opening) islandSpring(0.72f, 210f, 0.5.dp) else islandSpring(0.86f, 300f, 0.5.dp),
         label = "islandWidth",
     )
     val height by animateDpAsState(
         targetHeight,
-        if (opening) spring(0.78f, 185f, 0.5.dp) else spring(0.90f, 320f, 0.5.dp),
+        if (opening) islandSpring(0.78f, 185f, 0.5.dp) else islandSpring(0.90f, 320f, 0.5.dp),
         label = "islandHeight",
     )
 
@@ -445,6 +467,7 @@ fun DynamicIsland(
                 .width(boxWidth)
                 .height(boxHeight)
                 .beatHalo({ ringLevel }, beatClock, { bpm }, { cornerPx })
+                .noticeHalo({ if (glassOutline) 0f else outlineLevel }, { heldNoticeColor.value }, { cornerPx })
                 .shadow(
                     elevation = if (opening) 22.dp else 8.dp,
                     shape = shape,
@@ -521,7 +544,8 @@ fun DynamicIsland(
                         )
                     }
                 }
-                .beatRim({ ringLevel }, beatClock, { bpm }, { cornerPx }),
+                .beatRim({ ringLevel }, beatClock, { bpm }, { cornerPx })
+                .noticeRim({ outlineLevel }, { glassOutline }, { heldNoticeColor.value }, { cornerPx }),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -536,20 +560,20 @@ fun DynamicIsland(
                     // tail of the spring) and settles from slightly small.
                     // Cards unfold from the camera at the top and fold back up into it.
                     val origin = TransformOrigin(0.5f, 0.12f)
-                    val enter = fadeIn(tween(if (grows) 240 else 180, delayMillis = if (grows) 110 else 40)) +
-                        scaleIn(spring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f, transformOrigin = origin)
-                    val exit = fadeOut(tween(if (grows) 100 else 140)) +
-                        scaleOut(tween(180), targetScale = if (grows) 1.06f else 0.84f, transformOrigin = origin)
+                    val enter = fadeIn(tween(islandMs(if (grows) 240 else 180), delayMillis = islandMs(if (grows) 110 else 40))) +
+                        scaleIn(islandSpring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f, transformOrigin = origin)
+                    val exit = fadeOut(tween(islandMs(if (grows) 100 else 140))) +
+                        scaleOut(tween(islandMs(180)), targetScale = if (grows) 1.06f else 0.84f, transformOrigin = origin)
                     (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "islandBody",
             ) { state ->
                 val blur by transition.animateDp(
-                    transitionSpec = { tween(230) },
+                    transitionSpec = { tween(islandMs(230)) },
                     label = "islandBlur",
-                ) { if (it == EnterExitState.Visible) 0.dp else 10.dp }
+                ) { if (it == EnterExitState.Visible || !blurOn) 0.dp else 10.dp }
                 val emerge by transition.animateFloat(
-                    transitionSpec = { spring(0.68f, 300f) },
+                    transitionSpec = { islandSpring(0.68f, 300f) },
                     label = "islandEmerge",
                 ) { if (it == EnterExitState.Visible) 1f else 0f }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

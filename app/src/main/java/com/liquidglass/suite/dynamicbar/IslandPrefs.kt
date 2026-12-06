@@ -3,6 +3,7 @@ package com.liquidglass.suite.dynamicbar
 import android.content.Context
 import android.content.SharedPreferences
 import com.liquidglass.suite.prefs.BooleanPref
+import com.liquidglass.suite.prefs.IntPref
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,13 +51,18 @@ object IslandPrefs {
     private val unlockAnimationPref = BooleanPref("unlock_animation", true)
     private val liveActivitiesPref = BooleanPref("live_activities", true)
     private val hideWhenIdlePref = BooleanPref("hide_when_idle", true)
+    private val motionBlurPref = BooleanPref("motion_blur", true)
+    private val noticeOutlinePref = IntPref("notice_outline", NoticeOutline.GLASS)
+    private val motionStylePref = IntPref("motion_style", MotionStyle.IOS)
+    private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
         aiGlowPref, playSuggestionPref, beatRingPref, unlockAnimationPref, liveActivitiesPref,
-        hideWhenIdlePref,
+        hideWhenIdlePref, motionBlurPref,
     )
+    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref)
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -82,6 +88,14 @@ object IslandPrefs {
     val liveActivities: StateFlow<Boolean> = liveActivitiesPref.state
     /** The island only shows while something is running; at rest it hides in the camera. */
     val hideWhenIdle: StateFlow<Boolean> = hideWhenIdlePref.state
+    /** iOS motion blur on things that move in and out (island, cards, banners, home screen). */
+    val motionBlur: StateFlow<Boolean> = motionBlurPref.state
+    /** Edge of a notification in the island: [NoticeOutline.GLOW] or [NoticeOutline.GLASS]. */
+    val noticeOutline: StateFlow<Int> = noticeOutlinePref.state
+    /** How springy the island moves: [MotionStyle]. */
+    val motionStyle: StateFlow<Int> = motionStylePref.state
+    /** How fast the island moves: [MotionSpeed]. */
+    val motionSpeed: StateFlow<Int> = motionSpeedPref.state
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -94,6 +108,7 @@ object IslandPrefs {
             offsetX = p.getInt("offset_x_dp", 0),
         )
         all.forEach { it.load(p) }
+        ints.forEach { it.load(p) }
     }
 
     fun setGeometry(geometry: IslandGeometry) {
@@ -123,4 +138,42 @@ object IslandPrefs {
     fun setUnlockAnimation(value: Boolean) = unlockAnimationPref.set(prefs, value)
     fun setLiveActivities(value: Boolean) = liveActivitiesPref.set(prefs, value)
     fun setHideWhenIdle(value: Boolean) = hideWhenIdlePref.set(prefs, value)
+    fun setMotionBlur(value: Boolean) = motionBlurPref.set(prefs, value)
+    fun setNoticeOutline(value: Int) = noticeOutlinePref.set(prefs, value)
+    fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
+    fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
+}
+
+object NoticeOutline {
+    const val GLOW = 0
+    const val GLASS = 1
+    val labels = listOf("Glow", "Glass")
+}
+
+object MotionStyle {
+    const val SMOOTH = 0
+    const val IOS = 1
+    const val BOUNCY = 2
+    val labels = listOf("Smooth", "iOS", "Bouncy")
+
+    /** Spring damping for [style]: Smooth never overshoots, Bouncy overshoots more. Pure, for tests. */
+    fun damping(style: Int, base: Float): Float = when (style) {
+        SMOOTH -> maxOf(base, 0.96f)
+        BOUNCY -> (base * 0.68f).coerceAtLeast(0.34f)
+        else -> base
+    }
+}
+
+object MotionSpeed {
+    const val SLOW = 0
+    const val NORMAL = 1
+    const val FAST = 2
+    val labels = listOf("Slow", "Normal", "Fast")
+
+    /** Multiplier on spring stiffness (and divisor on fixed durations). */
+    fun factor(speed: Int): Float = when (speed) {
+        SLOW -> 0.55f
+        FAST -> 1.8f
+        else -> 1f
+    }
 }
