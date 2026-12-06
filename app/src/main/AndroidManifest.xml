@@ -139,6 +139,17 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:theme="@style/Theme.LiquidGlass.Panel" />
 
+        <!-- iOS 27 "Search or Ask": pull the island down. -->
+        <activity
+            android:name=".ui.IslandSearchActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
         <!-- StandByTrigger is registered at runtime by IslandService: manifest receivers
              do not get POWER_CONNECTED on Android 8+. -->
 

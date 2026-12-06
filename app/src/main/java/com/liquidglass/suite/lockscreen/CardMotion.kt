@@ -5,6 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -29,6 +31,10 @@ import com.liquidglass.suite.ui.motionBlur
  * A negative [fromY] drops it out of the card above (stack fanning out).
  */
 internal fun Modifier.cardAppear(key: Any, index: Int, fromY: Dp = 26.dp): Modifier = composed {
+    // iOS 27: new notifications slide in from the left side of the screen
+    // (a stack fanning out, fromY < 0, still drops down).
+    val fromLeft by com.liquidglass.suite.dynamicbar.IslandPrefs.slideFromLeft.collectAsState()
+    val sideways = fromLeft && fromY.value >= 0f
     val progress = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
         delay(45L * index.coerceAtMost(6))
@@ -38,7 +44,11 @@ internal fun Modifier.cardAppear(key: Any, index: Int, fromY: Dp = 26.dp): Modif
         val p = progress.value
         alpha = p.coerceIn(0f, 1f)
         motionBlur(1f - p, 10.dp)
-        translationY = (1f - p) * fromY.toPx()
+        if (sideways) {
+            translationX = -(1f - p) * size.width * 1.05f
+        } else {
+            translationY = (1f - p) * fromY.toPx()
+        }
         val s = 0.94f + 0.06f * p
         scaleX = s
         scaleY = s

@@ -88,7 +88,7 @@ fun FaceIdScanning(size: Dp, modifier: Modifier = Modifier, color: Color = Color
     Canvas(modifier.size(size)) { drawFace(color, k) }
 }
 
-private val FaceIdGreen = Color(0xFF34C759)
+internal val FaceIdGreen = Color(0xFF34C759)
 
 private fun DrawScope.drawFace(color: Color, k: Float) {
     val w = size.width
@@ -151,8 +151,9 @@ private fun DrawScope.drawTick(color: Color, k: Float, path: Path, circle: Boole
 }
 
 /**
- * The end of the Face ID square: the glyph's corners roll into a spinning
- * ring, which turns into a white tick that draws itself, like iPhone.
+ * The end of the Face ID square, in three steps like iPhone: "processing" (a
+ * ring with a bar spinning inside it), then the ring closes and a tick draws
+ * itself inside: unlocked.
  */
 @Composable
 fun AuthDone(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White) {
@@ -163,16 +164,31 @@ fun AuthDone(size: Dp, modifier: Modifier = Modifier, color: Color = Color.White
     val tickPath = remember { Path() }
     Canvas(modifier.size(size)) {
         val t = time.value
-        if (t < AUTH_RING_END) {
-            drawRing(color, t / AUTH_RING_END)
+        if (t < AUTH_PROCESS_END) {
+            drawProcessing(color, t / AUTH_PROCESS_END)
         } else {
-            drawTick(color, ((t - AUTH_RING_END) / (1f - AUTH_RING_END)).coerceIn(0f, 1f), tickPath, circle = false)
+            drawTick(color, ((t - AUTH_PROCESS_END) / (1f - AUTH_PROCESS_END)).coerceIn(0f, 1f), tickPath, circle = true)
         }
     }
 }
 
-private const val AUTH_DONE_MS = 620
-private const val AUTH_RING_END = 0.42f
+/** A ring with a bar across it, turning: Face ID "processing". */
+private fun DrawScope.drawProcessing(color: Color, k: Float) {
+    val w = size.width
+    val stroke = w * 0.08f
+    val radius = w * 0.40f
+    drawCircle(color, radius = radius, style = Stroke(stroke))
+    rotate(-45f + k * 300f) {
+        val c = Offset(w / 2f, w / 2f)
+        drawLine(color, c - Offset(radius * 0.62f, 0f), c + Offset(radius * 0.62f, 0f), stroke, StrokeCap.Round)
+    }
+}
+
+private const val AUTH_DONE_MS = 900
+private const val AUTH_PROCESS_END = 0.45f
+
+/** When the tick lands (for the success buzz). */
+internal const val AUTH_TICK_DELAY_MS = 520L
 
 /** Fingerprint ridges with a light sweeping up through them while it waits. */
 @Composable

@@ -61,14 +61,21 @@ object IslandPrefs {
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
+    private val islandLookPref = IntPref("island_look", IslandLook.GLASS)
+    private val glassTintPref = IntPref("island_glass_tint", 55)
+    private val pullActionPref = IntPref("island_pull", PullAction.SEARCH)
+    private val slideFromLeftPref = BooleanPref("slide_from_left", true)
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
         pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
         aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, appAuthPref, liveActivitiesPref,
-        hideWhenIdlePref, motionBlurPref, autoSizePref,
+        hideWhenIdlePref, motionBlurPref, autoSizePref, slideFromLeftPref,
     )
-    private val ints = listOf(noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref, openSizePref)
+    private val ints = listOf(
+        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref, openSizePref,
+        islandLookPref, glassTintPref, pullActionPref,
+    )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -115,6 +122,15 @@ object IslandPrefs {
     val autoSize: StateFlow<Boolean> = autoSizePref.state
     /** How wide the open island (cards) is: [OpenSize]. */
     val openSize: StateFlow<Int> = openSizePref.state
+
+    /** How the open island looks: [IslandLook.GLASS] (see-through, iOS 27) or [IslandLook.BLACK]. */
+    val islandLook: StateFlow<Int> = islandLookPref.state
+    /** Glass tint, 0 (clear) to 100 (tinted), like the iOS 27 Liquid Glass slider. */
+    val glassTint: StateFlow<Int> = glassTintPref.state
+    /** What pulling the island down opens: [PullAction]. */
+    val pullAction: StateFlow<Int> = pullActionPref.state
+    /** iOS 27: banners and Notification Centre slide in from the left side. */
+    val slideFromLeft: StateFlow<Boolean> = slideFromLeftPref.state
 
     /** The width multiplier the island really uses on a screen [screenWidthDp] wide. */
     fun widthScaleFor(geometry: IslandGeometry, auto: Boolean, screenWidthDp: Int): Float =
@@ -171,6 +187,31 @@ object IslandPrefs {
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
     fun setAutoSize(value: Boolean) = autoSizePref.set(prefs, value)
     fun setOpenSize(value: Int) = openSizePref.set(prefs, value)
+    fun setIslandLook(value: Int) = islandLookPref.set(prefs, value)
+    fun setGlassTint(value: Int) = glassTintPref.set(prefs, value.coerceIn(0, 100))
+    fun setPullAction(value: Int) = pullActionPref.set(prefs, value)
+    fun setSlideFromLeft(value: Boolean) = slideFromLeftPref.set(prefs, value)
+}
+
+/** How the open island looks. */
+object IslandLook {
+    const val GLASS = 0
+    const val BLACK = 1
+    val labels = listOf("Glass", "Black")
+
+    /**
+     * How much black is left in the open card for a glass [tint] (0..100):
+     * clear glass still keeps enough to read white text over any app.
+     * Pure, for tests.
+     */
+    fun glassAlpha(tint: Int): Float = 0.38f + 0.5f * (tint.coerceIn(0, 100) / 100f)
+}
+
+/** Pull down on the island. */
+object PullAction {
+    const val SEARCH = 0
+    const val CONTROL_CENTRE = 1
+    val labels = listOf("Search or Ask", "Control Centre")
 }
 
 /** Island sizes worked out from the screen, like the iPhone's. Pure, for tests. */

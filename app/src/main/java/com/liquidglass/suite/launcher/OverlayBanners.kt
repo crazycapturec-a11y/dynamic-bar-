@@ -91,11 +91,17 @@ fun OverlayBanners() {
     val current = items.firstOrNull() ?: return
     val context = LocalContext.current
     val style = rememberLockCardStyle().copy(glass = true)
+    // iOS 27: banners slide in from the left side of the screen.
+    val fromLeft by com.liquidglass.suite.dynamicbar.IslandPrefs.slideFromLeft.collectAsState()
+    val screenWidthPx = with(LocalDensity.current) {
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx()
+    }
 
     key(current.key + current.postedAt) {
         val density = LocalDensity.current
         val hidden = with(density) { -160.dp.toPx() }
-        val offset = remember { Animatable(hidden) }
+        val offset = remember { Animatable(if (fromLeft) 0f else hidden) }
+        val slideX = remember { Animatable(if (fromLeft) -screenWidthPx else 0f) }
         val scope = rememberCoroutineScope()
         var leaving by remember { mutableStateOf(false) }
         var expanded by remember { mutableStateOf(false) }
@@ -110,11 +116,27 @@ fun OverlayBanners() {
             }
         }
 
+        // Timed out: back out to the left it came from (a flick up still sends it up).
+        fun slideAway() {
+            if (leaving) return
+            if (!fromLeft) {
+                dismiss()
+                return
+            }
+            leaving = true
+            BannerQueue.setFocus(false)
+            scope.launch {
+                slideX.animateTo(-screenWidthPx, tween(260))
+                BannerQueue.remove(current.key)
+            }
+        }
+
         LaunchedEffect(expanded) {
+            if (slideX.value != 0f) launch { slideX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 380f)) }
             if (offset.value != 0f) offset.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = 420f))
             if (expanded) return@LaunchedEffect
             delay(BannerRules.SHOW_MS)
-            dismiss()
+            slideAway()
         }
 
         Box(
@@ -123,7 +145,9 @@ fun OverlayBanners() {
                 .padding(horizontal = 10.dp, vertical = 4.dp)
                 .graphicsLayer {
                     translationY = offset.value
-                    val pull = (offset.value / hidden).coerceIn(0f, 1f)
+                    translationX = slideX.value
+                    val side = if (screenWidthPx > 0f) (-slideX.value / screenWidthPx).coerceIn(0f, 1f) else 0f
+                    val pull = maxOf((offset.value / hidden).coerceIn(0f, 1f), side)
                     alpha = 1f - pull * 0.6f
                     motionBlur(pull, 12.dp)
                     val s = 1f - pull * 0.06f

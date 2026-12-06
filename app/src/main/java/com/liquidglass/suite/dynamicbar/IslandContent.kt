@@ -39,6 +39,10 @@ sealed interface IslandContent {
         val speed: Float = 1f,
         val accent: Color = Color(0xFF6EE7C7),
         val packageName: String? = null,
+        /** The player's own Like / Favourite / Save button (a media custom action), if it has one. */
+        val likeAction: String? = null,
+        /** True when that button says the song is already liked. */
+        val liked: Boolean = false,
     ) : IslandContent
 
     data class Call(
@@ -66,7 +70,14 @@ sealed interface IslandContent {
     ) : IslandContent
 
     /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
-    data class Timer(val endsAt: Long, val totalMs: Long) : IslandContent
+    data class Timer(
+        val endsAt: Long,
+        val totalMs: Long,
+        /** Time left while paused (the iPhone's orange pause button); -1 while it runs. */
+        val pausedLeftMs: Long = -1L,
+    ) : IslandContent {
+        val paused: Boolean get() = pausedLeftMs >= 0L
+    }
 
     data class Notice(
         val app: String,
@@ -465,11 +476,21 @@ object IslandController {
      */
     fun startTimer(minutes: Int, onFinished: () -> Unit = {}) {
         val total = minutes * 60_000L
-        timerJob?.cancel()
         clearStatus(StatusKind.TimerDone)
-        timer.value = IslandContent.Timer(SystemClock.elapsedRealtime() + total, total)
+        timerFinished = onFinished
+        runTimer(total, total)
+    }
+
+    private var timerFinished: () -> Unit = {}
+
+    /** Counts down [left] of a [total]-long timer, then shows "Timer done". */
+    private fun runTimer(left: Long, total: Long) {
+        timerJob?.cancel()
+        val onFinished = timerFinished
+        val minutes = (total / 60_000L).coerceAtLeast(1L)
+        timer.value = IslandContent.Timer(SystemClock.elapsedRealtime() + left, total)
         timerJob = scope.launch {
-            delay(total)
+            delay(left)
             timer.value = null
             showStatus(
                 IslandContent.Status(
@@ -483,6 +504,19 @@ object IslandController {
             launch(Dispatchers.Main) { runCatching(onFinished) }
             delay(TIMER_DONE_SHOW_MS)
             clearStatus(StatusKind.TimerDone)
+        }
+    }
+
+    /** The orange button: pauses the countdown, or carries on from where it stopped. */
+    fun toggleTimerPause() {
+        val current = timer.value ?: return
+        if (current.paused) {
+            runTimer(current.pausedLeftMs.coerceAtLeast(1_000L), current.totalMs)
+        } else {
+            timerJob?.cancel()
+            timerJob = null
+            val left = IslandMath.remaining(current.endsAt, SystemClock.elapsedRealtime())
+            timer.value = current.copy(pausedLeftMs = left)
         }
     }
 

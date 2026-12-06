@@ -103,6 +103,9 @@ internal enum class GlyphKind {
     Moon,
     /** AirPlay audio: two arcs over a triangle. */
     AirPlay,
+    /** ☆ Favourite (outline) and ★ (filled, already liked). */
+    Star,
+    StarFilled,
 }
 
 @Composable
@@ -137,6 +140,34 @@ internal fun Glyph(kind: GlyphKind, color: Color, size: Dp, modifier: Modifier =
                     size = Size(barWidth, h * 0.64f),
                     cornerRadius = CornerRadius(barWidth / 3f, barWidth / 3f),
                 )
+            }
+
+            GlyphKind.Star, GlyphKind.StarFilled -> {
+                val path = Path()
+                val cx = w / 2f
+                val cy = h * 0.53f
+                val outer = w * 0.42f
+                val inner = outer * 0.45f
+                for (i in 0 until 10) {
+                    val r = if (i % 2 == 0) outer else inner
+                    val angle = Math.toRadians(-90.0 + i * 36.0)
+                    val x = cx + (r * kotlin.math.cos(angle)).toFloat()
+                    val y = cy + (r * kotlin.math.sin(angle)).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                if (kind == GlyphKind.StarFilled) {
+                    drawPath(path, color)
+                } else {
+                    drawPath(
+                        path,
+                        color,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = w * 0.08f,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                    )
+                }
             }
 
             GlyphKind.Next, GlyphKind.Prev -> {
