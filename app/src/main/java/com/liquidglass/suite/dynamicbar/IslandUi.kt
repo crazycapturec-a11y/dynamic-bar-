@@ -1,11 +1,22 @@
 package com.liquidglass.suite.dynamicbar
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -36,7 +47,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
@@ -82,7 +92,6 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.liquidglass.suite.ui.motionBlur
-import com.liquidglass.suite.ui.renderEffectSupported
 
 private val RestingHeight = 38.dp
 private val WideHeight = 44.dp
@@ -180,6 +189,9 @@ fun DynamicIsland(
     // Settings → Dynamic Island → Animations / Notifications.
     val blurOn by IslandPrefs.motionBlur.collectAsState()
     val outline by IslandPrefs.noticeOutline.collectAsState()
+    // Springs read style and speed when built; collecting them rebuilds them on a change.
+    IslandPrefs.motionStyle.collectAsState().value
+    IslandPrefs.motionSpeed.collectAsState().value
     // The unlock (Face ID) moment plays over anything the island shows, even music.
     val badge = when {
         lockBadge == LockBadge.Unlocked || lockBadge == LockBadge.Scanning -> lockBadge
@@ -260,9 +272,10 @@ fun DynamicIsland(
         ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * widthScale +
             if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(maxWidth)
     }
-    val shownLevel = frameAnimate(
+    val shownLevel by animateFloatAsState(
         if (idleHidden) 0f else 1f,
-        if (idleHidden) FrameSpec.Tween(200, delayMs = 140) else FrameSpec.Tween(110),
+        if (idleHidden) tween(200, delayMillis = 140) else tween(110),
+        label = "islandShown",
     )
     LaunchedEffect(idleHidden) {
         // Let touches through only once it has gone; take them back at once.
@@ -275,9 +288,10 @@ fun DynamicIsland(
         presentation == Presentation.Compact || presentation == Presentation.CardAlert ||
             presentation == Presentation.Expanded
         )
-    val outlineLevel = frameAnimate(
+    val outlineLevel by animateFloatAsState(
         if (noticeShown) 1f else 0f,
-        FrameSpec.Tween(islandMs(if (noticeShown) 420 else 220)),
+        tween(islandMs(if (noticeShown) 420 else 220)),
+        label = "noticeOutline",
     )
     val noticeIcon = notice?.icon
     val noticeColor = remember(noticeIcon) { noticeAccent(noticeIcon) }
@@ -288,8 +302,8 @@ fun DynamicIsland(
     SideEffect { if (privacyDot != null) heldDot.value = privacyDot }
     // Keeps its colour while fading out.
     val lastDot = privacyDot ?: heldDot.value
-    val dotInAlpha = frameAnimate(if (dotInside) 1f else 0f, FrameSpec.Tween(260))
-    val dotOutAlpha = frameAnimate(if (dotOutside) 1f else 0f, FrameSpec.Tween(260))
+    val dotInAlpha by animateFloatAsState(if (dotInside) 1f else 0f, tween(260), label = "dotIn")
+    val dotOutAlpha by animateFloatAsState(if (dotOutside) 1f else 0f, tween(260), label = "dotOut")
     val targetHeight = if (idleHidden) HiddenSize else when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
@@ -297,10 +311,10 @@ fun DynamicIsland(
         Presentation.FaceId -> RestingHeight
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
-    val glowSpring = rememberIslandSpring(0.8f, 120f)
-    val glow = frameAnimate(
+    val glow by animateFloatAsState(
         if (aiGlow) 1f else 0f,
-        if (aiGlow) glowSpring else FrameSpec.Tween(360),
+        if (aiGlow) spring(0.8f, 120f) else tween(360),
+        label = "islandAiGlow",
     )
     val glowPhase = if (glow > 0.001f) rememberGlowPhase() else 0f
 
@@ -308,9 +322,10 @@ fun DynamicIsland(
     val music = content as? IslandContent.Music
     val beatOn = beatRing && music?.playing == true && !aiGlow &&
         (presentation == Presentation.Compact || presentation == Presentation.Expanded)
-    val ringLevel = frameAnimate(
+    val ringLevel by animateFloatAsState(
         if (beatOn) 1f else 0f,
-        FrameSpec.Tween(if (beatOn) 520 else 360),
+        tween(if (beatOn) 520 else 360),
+        label = "beatRing",
     )
     val beatClock = rememberFrameMillis(active = ringLevel > 0.001f)
     val bpm = remember(music?.title) { BeatPulse.bpmFor(music?.title.orEmpty()) }
@@ -318,25 +333,17 @@ fun DynamicIsland(
     // Opening: soft and bouncy, width slightly ahead of height so it stretches
     // like liquid. Closing: firmer, with only a hint of overshoot.
     val opening = presentation >= Presentation.WideAlert && presentation != Presentation.FaceId
-    // iOS-like response (~0.45 s) with a small, soft overshoot; height trails
-    // width a touch. This spring runs on the raw frame clock (FrameAnimatable),
-    // so Android's animator duration scale cannot turn it into a jump.
-    val widthAnim = rememberFrameAnimatable(targetWidth.value)
-    val heightAnim = rememberFrameAnimatable(targetHeight.value)
-    val widthSpec = rememberIslandSpring(
-        damping = if (opening) 0.72f else 0.86f,
-        stiffness = if (opening) 210f else 300f,
+    // iOS-like response (~0.45 s) with a small, soft overshoot; height trails width a touch.
+    val width by animateDpAsState(
+        targetWidth,
+        if (opening) islandSpring(0.72f, 210f, 0.5.dp) else islandSpring(0.86f, 300f, 0.5.dp),
+        label = "islandWidth",
     )
-    val heightSpec = rememberIslandSpring(
-        damping = if (opening) 0.78f else 0.90f,
-        stiffness = if (opening) 185f else 320f,
+    val height by animateDpAsState(
+        targetHeight,
+        if (opening) islandSpring(0.78f, 185f, 0.5.dp) else islandSpring(0.90f, 320f, 0.5.dp),
+        label = "islandHeight",
     )
-    LaunchedEffect(targetWidth, targetHeight, widthSpec, heightSpec) {
-        launch { widthAnim.springTo(targetWidth.value, widthSpec.damping, widthSpec.stiffness) }
-        launch { heightAnim.springTo(targetHeight.value, heightSpec.damping, heightSpec.stiffness) }
-    }
-    val width = widthAnim.value.dp
-    val height = heightAnim.value.dp
 
     // The overlay window wraps this composable, and resizing a window on every
     // frame is what made the island stutter. So the frame jumps straight to the
@@ -349,8 +356,7 @@ fun DynamicIsland(
         frameWidth = maxOf(frameWidth, targetWidth + FrameSlackWidth)
         frameHeight = maxOf(frameHeight, targetHeight + FrameSlackHeight)
         snapshotFlow {
-            abs(widthAnim.value - targetWidth.value) < 0.6f &&
-                abs(heightAnim.value - targetHeight.value) < 0.6f
+            abs((width - targetWidth).value) < 0.6f && abs((height - targetHeight).value) < 0.6f
         }.first { it }
         frameWidth = targetWidth + 12.dp
         frameHeight = targetHeight + 4.dp
@@ -359,9 +365,10 @@ fun DynamicIsland(
     // Touch: the island swells under your finger and stretches when pulled.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val swell = frameAnimate(
+    val swell by animateFloatAsState(
         if (pressed && expandable) 1f else 0f,
-        rememberIslandSpring(0.55f, 700f),
+        spring(0.55f, 700f),
+        label = "islandSwell",
     )
     val pull = remember { Animatable(0f) }
     val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
@@ -384,13 +391,10 @@ fun DynamicIsland(
     var bubbleContent by remember { mutableStateOf<IslandContent?>(null) }
     LaunchedEffect(secondary) { if (secondary != null) bubbleContent = secondary }
     val showBubble = secondary != null && presentation == Presentation.Compact
-    val split = frameAnimate(
+    val split by animateFloatAsState(
         if (showBubble) 1f else 0f,
-        if (showBubble) {
-            rememberIslandSpring(0.58f, 150f)
-        } else {
-            rememberIslandSpring(0.9f, 320f)
-        },
+        if (showBubble) spring(0.58f, 150f) else spring(0.9f, 320f),
+        label = "islandSplit",
     )
     val bubble = bubbleContent
     val bubbleOn = split > 0.001f && bubble != null
@@ -544,123 +548,44 @@ fun DynamicIsland(
                 .noticeRim({ outlineLevel }, { glassOutline }, { heldNoticeColor.value }, { cornerPx }),
             contentAlignment = Alignment.Center,
         ) {
-            IslandBodies(
-                target = BodyState(presentation, content, badge, targetWidth, targetHeight),
-                blurOn = blurOn,
+            AnimatedContent(
+                targetState = BodyState(presentation, content, badge, targetWidth, targetHeight),
                 modifier = Modifier.fillMaxSize(),
-            ) { state, emerge ->
-                Body(state, emerge, onAction, onSeek)
-            }
-        }
-    }
-}
-
-/**
- * The island's body swap on the raw frame clock (see [FrameAnimatable]). The
- * body that was on screen fades and scales away underneath while the new one
- * waits for the shape to open, then rises in, settles from slightly small and
- * sharpens out of the motion blur. Cards unfold from the camera at the top and
- * fold back up into it. None of it depends on Android's animator duration
- * scale, so it plays even when that setting is 0.
- */
-@Composable
-private fun IslandBodies(
-    target: BodyState,
-    blurOn: Boolean,
-    modifier: Modifier = Modifier,
-    body: @Composable (BodyState, emerge: Float) -> Unit,
-) {
-    var shown by remember { mutableStateOf(target) }
-    var leaving by remember { mutableStateOf<BodyState?>(null) }
-    // 1 while opening, 0 while closing: sets the direction of the transition.
-    var grows by remember { mutableStateOf(true) }
-    // Bumped on every swap, so the arriving body starts its own animation.
-    var generation by remember { mutableIntStateOf(0) }
-    val targetKey = bodyKey(target)
-    // Same body with new content (a ticking timer, a new song): update in place.
-    val current = if (bodyKey(shown) == targetKey) target else shown
-    LaunchedEffect(targetKey) {
-        if (bodyKey(shown) == targetKey) return@LaunchedEffect
-        grows = target.presentation >= shown.presentation
-        leaving = shown
-        shown = target
-        generation++
-    }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        leaving?.let { old ->
-            key(old) {
-                IslandBodyLayer(
-                    state = old,
-                    entering = false,
-                    grows = grows,
-                    blurOn = blurOn,
-                    onGone = { leaving = null },
-                    body = body,
-                )
-            }
-        }
-        key(generation) {
-            IslandBodyLayer(
-                state = current,
-                entering = true,
-                grows = grows,
-                blurOn = blurOn,
-                body = body,
-            )
-        }
-    }
-}
-
-/** One body in a swap: its own alpha, scale, blur and emerge, all on the frame clock. */
-@Composable
-private fun IslandBodyLayer(
-    state: BodyState,
-    entering: Boolean,
-    grows: Boolean,
-    blurOn: Boolean,
-    onGone: () -> Unit = {},
-    body: @Composable (BodyState, emerge: Float) -> Unit,
-) {
-    val alpha = remember { FrameAnimatable(if (entering) 0f else 1f) }
-    val scale = remember {
-        FrameAnimatable(if (!entering) 1f else if (grows) 0.86f else 1.08f)
-    }
-    val blur = remember { FrameAnimatable(if (entering && blurOn) 10f else 0f) }
-    val emerge = remember { FrameAnimatable(if (entering) 0f else 1f) }
-    val emergeSpec = rememberIslandSpring(0.68f, 300f)
-    LaunchedEffect(Unit) {
-        if (entering) {
-            delay(islandMs(if (grows) 110 else 40).toLong())
-            launch { scale.tweenTo(1f, islandMs(if (grows) 240 else 180)) }
-            launch { alpha.tweenTo(1f, islandMs(if (grows) 240 else 180)) }
-            launch { blur.tweenTo(0f, islandMs(230)) }
-            emerge.springTo(1f, emergeSpec.damping, emergeSpec.stiffness, rest = 0.002f, restVelocity = 0.02f)
-        } else {
-            // iOS: the old content blurs away at once while it scales back.
-            launch { scale.tweenTo(if (grows) 1.06f else 0.84f, islandMs(180)) }
-            launch { blur.tweenTo(if (blurOn) 10f else 0f, islandMs(180)) }
-            launch { emerge.springTo(0f, emergeSpec.damping, emergeSpec.stiffness, rest = 0.002f, restVelocity = 0.02f) }
-            alpha.tweenTo(0f, islandMs(if (grows) 100 else 140))
-            onGone()
-        }
-    }
-    val radius = if (blurOn && renderEffectSupported) blur.value.coerceAtLeast(0f) else 0f
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .requiredSize(state.width, state.height)
-                .graphicsLayer {
-                    this.alpha = alpha.value.coerceIn(0f, 1f)
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    // Cards unfold from the camera at the top.
-                    transformOrigin = TransformOrigin(0.5f, 0.12f)
+                contentKey = { bodyKey(it) },
+                contentAlignment = Alignment.Center,
+                transitionSpec = {
+                    val grows = targetState.presentation >= initialState.presentation
+                    // iOS: the old content blurs away at once, the new content
+                    // arrives once the shape has mostly opened (it rides the
+                    // tail of the spring) and settles from slightly small.
+                    // Cards unfold from the camera at the top and fold back up into it.
+                    val origin = TransformOrigin(0.5f, 0.12f)
+                    val enter = fadeIn(tween(islandMs(if (grows) 240 else 180), delayMillis = islandMs(if (grows) 110 else 40))) +
+                        scaleIn(islandSpring(0.82f, 260f), initialScale = if (grows) 0.86f else 1.08f, transformOrigin = origin)
+                    val exit = fadeOut(tween(islandMs(if (grows) 100 else 140))) +
+                        scaleOut(tween(islandMs(180)), targetScale = if (grows) 1.06f else 0.84f, transformOrigin = origin)
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                label = "islandBody",
+            ) { state ->
+                val blur by transition.animateDp(
+                    transitionSpec = { tween(islandMs(230)) },
+                    label = "islandBlur",
+                ) { if (it == EnterExitState.Visible || !blurOn) 0.dp else 10.dp }
+                val emerge by transition.animateFloat(
+                    transitionSpec = { islandSpring(0.68f, 300f) },
+                    label = "islandEmerge",
+                ) { if (it == EnterExitState.Visible) 1f else 0f }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .requiredSize(state.width, state.height)
+                            .blur(blur, BlurredEdgeTreatment.Unbounded)
+                    ) {
+                        Body(state, emerge, onAction, onSeek)
+                    }
                 }
-                .then(
-                    if (radius > 0.01f) Modifier.blur(radius.dp, BlurredEdgeTreatment.Unbounded) else Modifier
-                ),
-        ) {
-            body(state, emerge.value)
+            }
         }
     }
 }

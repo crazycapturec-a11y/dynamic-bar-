@@ -227,7 +227,13 @@ struct MusicCompact: View {
         Wings {
             Artwork(image: track?.artwork, size: 20, corner: 5)
         } right: {
-            Bars(color: track?.accent ?? defaultAccent, playing: track?.playing ?? false)
+            if track?.playing ?? false {
+                Bars(color: track?.accent ?? defaultAccent, playing: true)
+            } else {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor((track?.accent ?? defaultAccent).opacity(0.85))
+            }
         }
     }
 }

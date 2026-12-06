@@ -48,7 +48,7 @@ final class Prefs: ObservableObject {
     @Published var calendar: Bool { didSet { defaults.set(calendar, forKey: "calendar") } }
     @Published var shelf: Bool { didSet { defaults.set(shelf, forKey: "shelf") } }
     @Published var notifications: Bool { didSet { defaults.set(notifications, forKey: "notifications") } }
-    @Published var hoverToOpen: Bool { didSet { defaults.set(hoverToOpen, forKey: "hoverToOpen") } }
+    @Published var hoverToOpen: Bool { didSet { defaults.set(hoverToOpen, forKey: "hoverToOpen2") } }
     @Published var hideWhenIdle: Bool { didSet { defaults.set(hideWhenIdle, forKey: "hideWhenIdle") } }
     @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
     @Published var motionBlur: Bool { didSet { defaults.set(motionBlur, forKey: "motionBlur") } }
@@ -59,7 +59,7 @@ final class Prefs: ObservableObject {
     private init() {
         defaults.register(defaults: [
             "music": true, "charging": true, "hud": true, "calendar": true, "shelf": true,
-            "notifications": true, "hoverToOpen": true, "hideWhenIdle": true, "haptics": true,
+            "notifications": true, "hoverToOpen2": false, "hideWhenIdle": true, "haptics": true,
             "motionBlur": true, "motionStyle": MotionStyle.ios.rawValue,
             "motionSpeed": MotionSpeed.normal.rawValue, "outline": Outline.glass.rawValue,
         ])
@@ -69,7 +69,8 @@ final class Prefs: ObservableObject {
         calendar = defaults.bool(forKey: "calendar")
         shelf = defaults.bool(forKey: "shelf")
         notifications = defaults.bool(forKey: "notifications")
-        hoverToOpen = defaults.bool(forKey: "hoverToOpen")
+        // Opening is click-only by default (v1.2); a new key so 1.0/1.1 settings don't carry over.
+        hoverToOpen = defaults.bool(forKey: "hoverToOpen2")
         hideWhenIdle = defaults.bool(forKey: "hideWhenIdle")
         haptics = defaults.bool(forKey: "haptics")
         motionBlur = defaults.bool(forKey: "motionBlur")

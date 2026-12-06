@@ -3,6 +3,7 @@ package com.liquidglass.suite.dynamicbar
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -42,6 +43,16 @@ import com.liquidglass.suite.ui.motionBlur
 // Dynamic Island: soft, slightly bouncy springs, content that blooms out of the
 // camera, a bell that rings, a lock that pops open, a battery that fills.
 
+/** A spring shaped by Settings → Dynamic Island → Animations (style and speed). */
+internal fun <T> islandSpring(damping: Float, stiffness: Float, visibilityThreshold: T? = null): SpringSpec<T> =
+    spring(
+        dampingRatio = MotionStyle.damping(IslandPrefs.motionStyle.value, damping),
+        stiffness = stiffness * MotionSpeed.factor(IslandPrefs.motionSpeed.value) *
+            // Bouncy feels livelier with a slightly softer spring.
+            (if (IslandPrefs.motionStyle.value == MotionStyle.BOUNCY) 0.9f else 1f),
+        visibilityThreshold = visibilityThreshold,
+    )
+
 /** A fixed duration scaled by the Animations speed. */
 internal fun islandMs(ms: Int): Int = (ms / MotionSpeed.factor(IslandPrefs.motionSpeed.value)).toInt()
 
@@ -57,13 +68,10 @@ internal fun PopIn(
     from: Float = 0.45f,
     content: @Composable () -> Unit,
 ) {
-    // Frame clock, not Compose's animation clock: Android's animator duration
-    // scale cannot skip this (see FrameAnimatable).
-    val scale = rememberFrameAnimatable(from)
-    val spec = rememberIslandSpring(0.52f, 420f)
+    val scale = remember { Animatable(from) }
     LaunchedEffect(Unit) {
         if (delayMs > 0) delay(delayMs)
-        scale.springTo(1f, spec.damping, spec.stiffness, rest = 0.002f, restVelocity = 0.02f)
+        scale.animateTo(1f, islandSpring(0.52f, 420f))
     }
     Box(
         modifier.graphicsLayer {
@@ -87,11 +95,10 @@ internal fun StaggerIn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val progress = rememberFrameAnimatable(0f)
-    val spec = rememberIslandSpring(0.8f, 340f)
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(islandMs(70 + 55 * index).toLong())
-        progress.springTo(1f, spec.damping, spec.stiffness, rest = 0.002f, restVelocity = 0.02f)
+        progress.animateTo(1f, islandSpring(0.8f, 340f))
     }
     Box(
         modifier.graphicsLayer {

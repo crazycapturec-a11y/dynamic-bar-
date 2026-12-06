@@ -35,7 +35,7 @@ struct GeneralTab: View {
                 Text("Live Pills")
             }
             Section {
-                Toggle("Open when the pointer is over the island", isOn: $prefs.hoverToOpen)
+                Toggle("Also open when the pointer is over it (otherwise click to open)", isOn: $prefs.hoverToOpen)
                 Toggle("Hide when nothing is happening (no-notch screens)", isOn: $prefs.hideWhenIdle)
                 Toggle("Trackpad tap when it opens", isOn: $prefs.haptics)
             } header: {

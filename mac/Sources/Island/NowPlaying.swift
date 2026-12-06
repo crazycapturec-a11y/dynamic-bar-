@@ -43,6 +43,8 @@ final class NowPlaying {
     private var artworkKey = ""
     private var artwork: NSImage?
     private var accent = defaultAccent
+    /** When a track was last reported (see nothingPlaying). */
+    private var lastSeen = Date()
 
     func start() {
         if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW) {
@@ -68,7 +70,7 @@ final class NowPlaying {
                 self?.refresh()
             }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
         refresh()
     }
 
@@ -95,6 +97,7 @@ final class NowPlaying {
             if key != self.artworkKey, let data = info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data {
                 self.setArtwork(NSImage(data: data), key: key)
             }
+            self.lastSeen = Date()
             IslandModel.shared.nowPlaying = NowPlayingInfo(
                 title: title, artist: artist, album: album,
                 artwork: key == self.artworkKey ? self.artwork : nil,
@@ -136,12 +139,33 @@ final class NowPlaying {
 
     // MARK: Spotify and Music
 
+    /**
+     * Nothing is reported as playing. Apps (Safari especially) often stop
+     * reporting a paused track, so the last one stays in the island, paused,
+     * for up to 30 minutes, or until Spotify/Music quits if it came from there.
+     */
+    private func nothingPlaying() {
+        let model = IslandModel.shared
+        guard var last = model.nowPlaying else { return }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        let appQuit = (last.source == .spotify && !running.contains("com.spotify.client"))
+            || (last.source == .music && !running.contains("com.apple.Music"))
+        if appQuit || Date().timeIntervalSince(lastSeen) > 30 * 60 {
+            model.nowPlaying = nil
+        } else if last.playing {
+            last.elapsed = last.position(at: Date())
+            last.timestamp = Date()
+            last.playing = false
+            model.nowPlaying = last
+        }
+    }
+
     private func readApps() {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
         let spotify = running.contains("com.spotify.client")
         let music = running.contains("com.apple.Music")
         guard spotify || music else {
-            IslandModel.shared.nowPlaying = nil
+            nothingPlaying()
             return
         }
         guard Date().timeIntervalSince(lastScript) > 1.5 else { return }
@@ -168,9 +192,10 @@ final class NowPlaying {
 
     private func publish(_ track: AppTrack?) {
         guard let track else {
-            IslandModel.shared.nowPlaying = nil
+            nothingPlaying()
             return
         }
+        lastSeen = Date()
         let key = track.title + "|" + track.artist
         if key != artworkKey {
             setArtwork(nil, key: key)

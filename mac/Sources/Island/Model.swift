@@ -137,7 +137,8 @@ final class IslandModel: ObservableObject {
         if hud != nil { return .hud }
         if notice != nil { return .notice }
         if chargingFlash { return .charging }
-        if prefs.music, let playing = nowPlaying?.playing, playing { return .music }
+        // Paused music stays in the island (with a pause sign) instead of disappearing.
+        if prefs.music, nowPlaying != nil { return .music }
         if !geometry.hasNotch && prefs.hideWhenIdle { return .hidden }
         return .idle
     }
@@ -229,7 +230,7 @@ final class IslandModel: ObservableObject {
                 self.tab = .home
             }
             leaveWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
         }
     }
 
