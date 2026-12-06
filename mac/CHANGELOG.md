@@ -1,5 +1,15 @@
 # Island for Mac
 
+## 1.2
+
+- **Opens only when you click it.** Moving the pointer over the island no longer opens it; it stays small until you click. (Want the old way? Settings → General → "Also open when the pointer is over it".) It closes when the pointer leaves.
+- **Paused music stays.** When you pause, the island keeps the song's artwork with a ⏸ sign instead of disappearing, so play is one click away. It goes away 30 minutes after nothing is reported, or when Spotify/Music quits.
+- **Quicker to notice changes:** play, pause and new songs show up within a second.
+
+**Update:** capsule icon in the menu bar → Quit Island, then in Terminal:
+
+`curl -L -o /tmp/Island.zip https://github.com/crazycapturec-a11y/dynamic-bar-/releases/download/mac-v1.2/Island-mac.zip && rm -rf /Applications/Island.app && ditto -x -k /tmp/Island.zip /Applications && open /Applications/Island.app`
+
 ## 1.1
 
 **Fixed: the island's buttons now work.** Play/pause, next, previous, the Home and Shelf tabs and the shelf buttons didn't respond to clicks (most visible on macOS 12). The island now catches every click itself.
