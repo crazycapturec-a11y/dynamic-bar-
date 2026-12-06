@@ -45,12 +45,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -447,6 +449,21 @@ fun DynamicIsland(
     val pull = remember { Animatable(0f) }
     val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
 
+    // iOS 27 Liquid Glass: the open card turns see-through (Settings →
+    // Position & Camera → Open island look). The resting pill stays black over the camera.
+    val islandLook by IslandPrefs.islandLook.collectAsState()
+    val glassTint by IslandPrefs.glassTint.collectAsState()
+    val glassOn = islandLook == IslandLook.GLASS && !idleHidden &&
+        (presentation == Presentation.Expanded || presentation == Presentation.CardAlert)
+    val glassLevel by frameAnimate(
+        if (glassOn) 1f else 0f,
+        FrameSpec.Tween(if (glassOn) 380 else 200),
+    )
+    val fillAlpha = 1f - (1f - IslandLook.glassAlpha(glassTint)) * glassLevel
+    // Pull down: "Search or Ask" (iOS 27) or Control Centre (Settings → Dynamic Island).
+    val pullAction by IslandPrefs.pullAction.collectAsState()
+    val pullNow by rememberUpdatedState(pullAction)
+
     val boxWidth = width + (if (opening) 5.dp else 10.dp) * swell + maxOf(stretch, 0.dp) * 0.3f
     val boxHeight = (height + 3.dp * swell + stretch).coerceAtLeast(HiddenSize)
     val corner = minOf(boxHeight / 2, 44.dp)
@@ -594,18 +611,34 @@ fun DynamicIsland(
                 .beatHalo({ ringLevel }, beatClock, { bpm }, { cornerPx })
                 .noticeHalo({ if (glassOutline) 0f else outlineLevel }, { heldNoticeColor.value }, { cornerPx })
                 .shadow(
-                    elevation = if (opening) 22.dp else 8.dp,
+                    // No shadow under glass: it would show through as a smudge.
+                    elevation = (if (opening) 22.dp else 8.dp) * (1f - glassLevel),
                     shape = shape,
                     clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.55f),
                     spotColor = Color.Black.copy(alpha = 0.65f),
                 )
                 .clip(shape)
-                .background(PureBlack)
+                .drawBehind {
+                    drawRect(PureBlack.copy(alpha = fillAlpha))
+                    if (glassLevel > 0.01f) {
+                        // Light catching the top of the glass, a little at the bottom edge.
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.13f * glassLevel),
+                                0.35f to Color.White.copy(alpha = 0.03f * glassLevel),
+                                1f to Color.White.copy(alpha = 0.07f * glassLevel),
+                            )
+                        )
+                    }
+                }
                 .border(
-                    width = 0.7.dp,
+                    width = 0.7.dp + 0.4.dp * glassLevel,
                     brush = Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f))
+                        listOf(
+                            Color.White.copy(alpha = 0.11f + 0.37f * glassLevel),
+                            Color.White.copy(alpha = 0.02f + 0.12f * glassLevel),
+                        )
                     ),
                     shape = shape,
                 )
@@ -649,7 +682,9 @@ fun DynamicIsland(
                             if (p > 34.dp.toPx()) {
                                 setExpanded(false)
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAction(IslandAction.OpenControlCenter)
+                                onAction(
+                                    if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch else IslandAction.OpenControlCenter
+                                )
                             }
                             if (p < -22.dp.toPx()) setExpanded(false)
                             settle()
@@ -1111,7 +1146,7 @@ private fun AuthBody(state: AuthState, emerge: Float) {
     val context = LocalContext.current
     LaunchedEffect(state.done) {
         if (state.done) {
-            delay(240)
+            delay(AUTH_TICK_DELAY_MS)
             IosHaptics.success(context)
         }
     }
@@ -1128,12 +1163,13 @@ private fun AuthBody(state: AuthState, emerge: Float) {
             },
         contentAlignment = Alignment.Center,
     ) {
+        // Scanning → processing → unlocked, all in Face ID green.
         if (state.done) {
-            key("done") { AuthDone(AuthGlyphSize) }
+            key("done") { AuthDone(AuthGlyphSize, color = FaceIdGreen) }
         } else if (state.kind == AuthKind.Face) {
-            FaceIdScanning(AuthGlyphSize)
+            FaceIdScanning(AuthGlyphSize, color = FaceIdGreen)
         } else {
-            FingerprintScanning(AuthGlyphSize)
+            FingerprintScanning(AuthGlyphSize, color = FaceIdGreen)
         }
     }
 }
@@ -1242,7 +1278,7 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
         }
 
         is IslandContent.Timer -> {
-            val remaining by rememberRemaining(content.endsAt)
+            val remaining by rememberRemaining(content)
             Split(
                 emerge,
                 leading = { TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 17.dp) },
@@ -1415,7 +1451,7 @@ private fun BubbleContent(content: IslandContent) {
             }
         is IslandContent.Call -> Glyph(GlyphKind.Answer, IosGreen, 15.dp)
         is IslandContent.Timer -> {
-            val remaining by rememberRemaining(content.endsAt)
+            val remaining by rememberRemaining(content)
             TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 20.dp)
         }
         is IslandContent.Status -> Glyph(statusGlyph(content.kind), content.accent, 15.dp)
@@ -1531,6 +1567,16 @@ private fun ExpandedMusic(
                 Spacer(Modifier.width(26.dp))
                 PopIn(delayMs = 190L, from = 0.6f) {
                     PlainButton(GlyphKind.Next, 30.dp) { onAction(IslandAction.Next) }
+                }
+            }
+            // ☆ on the left (the player's own Like / Favourite), AirPlay on the right.
+            Box(Modifier.align(Alignment.CenterStart)) {
+                PopIn(delayMs = 90L, from = 0.6f) {
+                    PlainButton(
+                        if (content.liked) GlyphKind.StarFilled else GlyphKind.Star,
+                        22.dp,
+                        tint = if (content.liked) content.accent else Color.White.copy(alpha = 0.86f),
+                    ) { onAction(IslandAction.ToggleLike) }
                 }
             }
             Box(Modifier.align(Alignment.CenterEnd)) {
@@ -1682,12 +1728,12 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
 }
 
 /**
- * iOS timer card: the round grey X on the left, and on the right a small
- * orange "Timer" over the big orange countdown.
+ * iPhone timer card: the orange pause (or play) button and the grey X on the
+ * left, a small orange "Timer" over the big orange countdown on the right.
  */
 @Composable
 private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction) -> Unit) {
-    val remaining by rememberRemaining(content.endsAt)
+    val remaining by rememberRemaining(content)
     Row(
         Modifier
             .fillMaxSize()
@@ -1695,18 +1741,30 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PopIn(delayMs = 90L, from = 0.5f) {
+            RoundButton(
+                if (content.paused) GlyphKind.Play else GlyphKind.Pause,
+                50.dp,
+                IosOrange.copy(alpha = 0.26f),
+                iconColor = IosOrange,
+            ) { onAction(IslandAction.PauseTimer) }
+        }
+        Spacer(Modifier.width(12.dp))
+        PopIn(delayMs = 130L, from = 0.5f) {
             RoundButton(GlyphKind.Decline, 50.dp, Color.White.copy(alpha = 0.18f), iconColor = Color.White) {
                 onAction(IslandAction.CancelTimer)
             }
         }
-        Spacer(Modifier.width(12.dp))
-        TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 24.dp)
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.End) {
-            Text(text = "Timer", color = IosOrange, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (content.paused) "Paused" else "Timer",
+                color = IosOrange,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
             Text(
                 text = formatTime(remaining),
-                color = IosOrange,
+                color = IosOrange.copy(alpha = if (content.paused) 0.7f else 1f),
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Light,
                 style = TabularDigits,
@@ -1866,11 +1924,14 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
 /* ------------------------------------------------------------------ */
 
 @Composable
-private fun rememberRemaining(endsAt: Long): State<Long> {
-    val remaining = remember(endsAt) {
-        mutableLongStateOf(IslandMath.remaining(endsAt, SystemClock.elapsedRealtime()))
+private fun rememberRemaining(timer: IslandContent.Timer): State<Long> {
+    val endsAt = timer.endsAt
+    val paused = timer.pausedLeftMs
+    val remaining = remember(endsAt, paused) {
+        mutableLongStateOf(if (paused >= 0L) paused else IslandMath.remaining(endsAt, SystemClock.elapsedRealtime()))
     }
-    LaunchedEffect(endsAt) {
+    LaunchedEffect(endsAt, paused) {
+        if (paused >= 0L) return@LaunchedEffect
         while (remaining.longValue > 0L) {
             delay(250L)
             remaining.longValue = IslandMath.remaining(endsAt, SystemClock.elapsedRealtime())

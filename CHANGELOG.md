@@ -3,6 +3,17 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.37
+
+Installs over 1.36 (or tap Install on the Software Update banner). The island looks like your iOS 27 pictures.
+
+- **Glass island:** when the island opens, the card turns see-through Liquid Glass, like the iOS 27 concept, with a bright glass edge. The small island stays black over the camera. Settings → Position & Camera → Open island look: Glass or Black, and a Clear ↔ Tinted slider.
+- **Music card:** ☆ on the left presses your player's own Like / Favourite button (Spotify Liked Songs, YouTube Music thumbs up …) and fills in when the song is liked. Then ⏪ ⏸ ⏩, and AirPlay on the right. If the player has no Like button, ☆ opens the player.
+- **Timer card like iPhone:** an orange pause button and a grey X on the left, "Timer 1:23" on the right. Pause, then tap again to carry on.
+- **Face ID in 3 steps, in green:** scanning → processing (a turning ring) → unlocked (a tick in a circle), for unlocking and for apps.
+- **Notifications slide in from the left (iOS 27):** banners, the Lock Screen and Notification Centre. Turn off in Settings → Dynamic Island → Notifications.
+- **"Search or Ask" (iOS 27):** pull the island down and a search bar grows out of it, with your most used apps, app results, Ask rows for your AI apps (Gemini, ChatGPT, Claude …), the web and the Play Store. Control Centre still opens from the top-right corner. To get Control Centre back on the island: Settings → Dynamic Island → General → Pull down on the island.
+
 ## 1.36
 
 Installs over 1.35 (or tap Install on the Software Update banner). The open island now looks like the iPhone.

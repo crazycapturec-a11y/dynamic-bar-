@@ -80,6 +80,8 @@ internal fun SpotlightSearch(
     onDismiss: () -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
+    /** "Search or Ask" when it comes out of the Dynamic Island (iOS 27). */
+    placeholder: String = "Search",
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -175,7 +177,7 @@ internal fun SpotlightSearch(
                     }),
                     modifier = Modifier.weight(1f).focusRequester(focus),
                     decorationBox = { inner ->
-                        if (query.isEmpty()) Text("Search", color = Faint, fontSize = 17.sp)
+                        if (query.isEmpty()) Text(placeholder, color = Faint, fontSize = 17.sp)
                         inner()
                     },
                 )

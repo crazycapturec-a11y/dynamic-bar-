@@ -486,6 +486,10 @@ class NotificationRelay : NotificationListenerService() {
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
 
         val art = artworkFor(session.packageName, title, artist, duration, metadata)
+        // Spotify, YouTube Music, Apple Music …: their heart / thumbs up / star button.
+        val like = state?.customActions.orEmpty()
+            .map { it.action to it.name?.toString().orEmpty() }
+            .let { MediaLike.pick(it) }
         IslandController.setMedia(
             IslandContent.Music(
                 title = title,
@@ -501,6 +505,8 @@ class NotificationRelay : NotificationListenerService() {
                 positionUpdatedAt = state?.lastPositionUpdateTime ?: 0L,
                 speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
                 packageName = session.packageName,
+                likeAction = like?.first,
+                liked = like?.second ?: false,
             )
         )
     }

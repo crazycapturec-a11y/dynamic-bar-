@@ -476,6 +476,18 @@ private fun BehaviorPage(
     Spacer(Modifier.height(14.dp))
 
     if (tab == 0) {
+        val pull by IslandPrefs.pullAction.collectAsState()
+        SectionHeader("Pull down on the island")
+        SegmentedCard(com.liquidglass.suite.dynamicbar.PullAction.labels, pull) { IslandPrefs.setPullAction(it) }
+        Footnote(
+            if (pull == com.liquidglass.suite.dynamicbar.PullAction.SEARCH) {
+                "iOS 27: a Search or Ask bar grows out of the island, with your apps, AI apps and the web. " +
+                    "Control Centre still opens from the top-right corner."
+            } else {
+                "Control Centre opens from the island and from the top-right corner."
+            }
+        )
+        RowGap()
         NavRow(
             "Animations",
             R.drawable.ic_set_tune,
@@ -665,6 +677,14 @@ private fun IslandNotificationsTab(access: Access, actions: SettingsActions) {
     val notices by IslandPrefs.notices.collectAsState()
     val banners by com.liquidglass.suite.notify.NotifyPrefs.bannersEverywhere.collectAsState()
     val outline by IslandPrefs.noticeOutline.collectAsState()
+
+    val fromLeft by IslandPrefs.slideFromLeft.collectAsState()
+    ToggleRow(
+        title = "Slide in from the left",
+        subtitle = "iOS 27: banners, the Lock Screen and Notification Centre bring new notifications in from the left side of the screen.",
+        checked = fromLeft,
+        onCheckedChange = { IslandPrefs.setSlideFromLeft(it) },
+    )
 
     SectionHeader("Notification style")
     GroupCard {
@@ -965,6 +985,33 @@ private fun PositionPage() {
             com.liquidglass.suite.dynamicbar.OpenSize.BIGGER -> "Almost touching the screen edges."
             else -> "Like iPhone: a card just inside the screen edges, with the camera inside it at the top."
         } + " Applies when the island opens: music, calls, timers, notifications and everything else."
+    )
+
+    // iOS 27 Liquid Glass: the open card see-through, or black like before.
+    val look by IslandPrefs.islandLook.collectAsState()
+    val tint by IslandPrefs.glassTint.collectAsState()
+    SectionHeader("Open island look")
+    SegmentedCard(com.liquidglass.suite.dynamicbar.IslandLook.labels, look) { IslandPrefs.setIslandLook(it) }
+    if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLASS) {
+        RowGap()
+        IosSlider(
+            label = "Glass",
+            value = tint / 100f,
+            onValueChange = { IslandPrefs.setGlassTint((it * 100).roundToInt()) },
+            valueText = when {
+                tint < 34 -> "Clear"
+                tint < 67 -> "Balanced"
+                else -> "Tinted"
+            },
+        )
+    }
+    Footnote(
+        if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLASS) {
+            "Glass: the open island is see-through, like the iOS 27 concept. Clear shows more of what is behind; " +
+                "Tinted is easier to read. The small island stays black over the camera."
+        } else {
+            "Black: the solid black island of the iPhone 14 to 17."
+        }
     )
     RowGap()
     SetRow(

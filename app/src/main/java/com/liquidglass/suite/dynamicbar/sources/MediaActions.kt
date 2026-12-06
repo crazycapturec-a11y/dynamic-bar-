@@ -47,8 +47,46 @@ object MediaActions {
         }
     }
 
+    /** Presses the player's own Like / Favourite button. Returns false when it has none. */
+    fun like(action: String?): Boolean {
+        val session = controller ?: return false
+        if (action.isNullOrBlank()) return false
+        return runCatching { session.transportControls.sendCustomAction(action, null) }.isSuccess
+    }
+
     /** Jump to a position picked by dragging the progress bar. */
     fun seekTo(positionMs: Long) {
         controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+}
+
+/**
+ * Finds the player's Like / Favourite button among its media custom actions.
+ * Pure, for tests: [actions] are (action id, label) pairs. Returns the action
+ * id and whether the song is already liked (the label then reads "Unlike",
+ * "Remove from Liked Songs", "Liked" …).
+ */
+object MediaLike {
+    private val likeTokens = setOf(
+        "like", "liked", "unlike", "heart", "favorite", "favourite", "favorited", "favourited",
+        "unfavorite", "unfavourite", "love", "loved", "unlove", "save", "saved", "unsave",
+    )
+    private val likedTokens = setOf("unlike", "remove", "unfavorite", "unfavourite", "unlove", "unsave", "undo")
+    private val likedFirst = setOf("liked", "loved", "saved", "favorited", "favourited")
+
+    private fun tokens(text: String): List<String> =
+        text.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+
+    fun pick(actions: List<Pair<String, String>>): Pair<String, Boolean>? {
+        for ((id, label) in actions) {
+            val words = tokens("$id $label")
+            if ("dislike" in words || "down" in words) continue
+            val thumbsUp = ("thumb" in words || "thumbs" in words) && "up" in words
+            if (!thumbsUp && words.none { it in likeTokens }) continue
+            val labelWords = tokens(label)
+            val liked = words.any { it in likedTokens } || labelWords.firstOrNull() in likedFirst
+            return id to liked
+        }
+        return null
     }
 }

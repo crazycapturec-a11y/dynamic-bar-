@@ -35,6 +35,12 @@ enum class IslandAction {
     Screenshot,
     /** AirPlay button on the player: the phone's cast / audio output screen. */
     Cast,
+    /** ☆ on the player: the app's own Like / Favourite button. */
+    ToggleLike,
+    /** Orange button on the timer: pause / carry on. */
+    PauseTimer,
+    /** Pull the island down (iOS 27): the "Search or Ask" bar. */
+    OpenSearch,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -65,6 +71,16 @@ object IslandActions {
             IslandAction.Screenshot -> IslandScreenshot.take(context)
             IslandAction.Cast -> QuickSettings.openCast(context)
             IslandAction.OpenControlCenter -> com.liquidglass.suite.ui.ControlCenterActivity.open(context)
+            IslandAction.ToggleLike -> {
+                val music = IslandController.content.value as? IslandContent.Music
+                    ?: IslandController.nowPlaying.value
+                // A player without a Like button: open it, so the song can be saved there.
+                if (!MediaActions.like(music?.likeAction)) {
+                    if (!AppLaunch.app(context, music?.packageName)) goHome(context)
+                }
+            }
+            IslandAction.PauseTimer -> IslandController.toggleTimerPause()
+            IslandAction.OpenSearch -> com.liquidglass.suite.ui.IslandSearchActivity.open(context)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
                 IslandController.clearStatus(StatusKind.Headset)
