@@ -1,6 +1,5 @@
 package com.liquidglass.suite.dynamicbar
 
-import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -13,6 +12,7 @@ import com.liquidglass.suite.dynamicbar.sources.BatteryWatcher
 import com.liquidglass.suite.dynamicbar.sources.CallActions
 import com.liquidglass.suite.dynamicbar.sources.LiveActivities
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
+import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
 
 enum class IslandAction {
     PlayPause,
@@ -53,10 +53,8 @@ object IslandActions {
                     IslandController.clearStatus(StatusKind.Code)
                 }
             }
-            IslandAction.OpenSettings -> runCatching {
-                context.startActivity(
-                    Intent(context, com.liquidglass.suite.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+            IslandAction.OpenSettings -> {
+                AppLaunch.start(context, Intent(context, com.liquidglass.suite.MainActivity::class.java))
             }
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
@@ -105,52 +103,31 @@ object IslandActions {
 
     /** Opens what the app's own notification opens (the trip, the route, the timer). */
     fun openLive(context: Context, live: IslandContent.Live) {
-        val pending = LiveActivities.intentFor(live.key)
-        val sent = pending != null && runCatching {
-            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                    .toBundle()
-            } else {
-                null
-            }
-            pending.send(context, 0, null, null, null, null, options)
-        }.isSuccess
-        if (sent) return
-        val intent = context.packageManager.getLaunchIntentForPackage(live.packageName) ?: return
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        if (AppLaunch.send(context, LiveActivities.intentFor(live.key))) return
+        AppLaunch.app(context, live.packageName)
     }
 
     private fun openSource(context: Context) {
-        val content = IslandController.content.value
-        if (content is IslandContent.Call) {
-            val call = com.liquidglass.suite.dynamicbar.sources.CallNotices.current
-            val app = call?.takeIf { !it.telephony }?.packageName
-                ?.let { context.packageManager.getLaunchIntentForPackage(it) }
-            if (app != null) {
-                runCatching { context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            } else {
-                CallActions.openCallScreen(context)
+        when (val content = IslandController.content.value) {
+            is IslandContent.Call -> {
+                val call = com.liquidglass.suite.dynamicbar.sources.CallNotices.current
+                val app = call?.takeIf { !it.telephony }?.packageName
+                if (!AppLaunch.app(context, app)) CallActions.openCallScreen(context)
             }
-            return
+            is IslandContent.Live -> openLive(context, content)
+            is IslandContent.Notice -> {
+                IslandController.clearNotice()
+                // Like tapping it in the shade: straight into that chat / email / post.
+                val key = content.key
+                if (key != null && NotificationRelay.open(context, key)) return
+                if (!AppLaunch.app(context, content.packageName)) goHome(context)
+            }
+            is IslandContent.Music -> if (!AppLaunch.app(context, content.packageName)) goHome(context)
+            else -> goHome(context)
         }
-        if (content is IslandContent.Live) {
-            openLive(context, content)
-            return
-        }
+    }
 
-        val target = when (content) {
-            is IslandContent.Music -> content.packageName
-            is IslandContent.Notice -> content.packageName
-            else -> null
-        }
-        IslandController.clearNotice()
-
-        val intent = target?.let { context.packageManager.getLaunchIntentForPackage(it) }
-            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-
-        runCatching {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+    private fun goHome(context: Context) {
+        AppLaunch.start(context, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
     }
 }

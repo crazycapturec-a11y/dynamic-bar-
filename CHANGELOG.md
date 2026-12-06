@@ -3,6 +3,14 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.22.1
+
+Installs over 1.22. Fix: tapping a notification in the island didn't open anything.
+
+- Tapping a message in the island now opens it exactly as tapping it in the notification shade would: straight into that chat, email or post, not just the app's home screen. The notification is then cleared, if the app asked for that.
+- Android blocks apps from opening other apps from the background, and that silently stopped the tap. The island now opens apps through its accessibility service (when that's on) and passes Android the permission to start them, so the tap goes through. Music, calls, Live Activities and the "Open" button use the same path.
+- Answer / Decline from WhatsApp-style call notifications use the same fix.
+
 ## 1.22
 
 Installs over 1.21. Calls in the island: answer works, the caller's name shows, and long press does something.
