@@ -96,8 +96,8 @@ object NoticeGrouping {
     }
 }
 
-// iOS 26: rounder cards.
-private val CardCorner = 24.dp
+// iOS 26/27: rounder cards.
+private val CardCorner = 26.dp
 private val CardShape = RoundedCornerShape(CardCorner)
 
 /**

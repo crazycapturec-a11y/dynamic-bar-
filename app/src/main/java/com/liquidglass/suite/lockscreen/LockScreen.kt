@@ -316,6 +316,18 @@ private fun LockScreen(
     var torchOn by remember { mutableStateOf(QuickSettings.read(context).torch) }
     // Where the clock ends, so the widgets can sit right under it (on top of the person).
     var clockBottom by remember { mutableStateOf(0.dp) }
+    // iOS: switching the screen on, the clock wakes up with the display — it
+    // rises out of the wallpaper and settles, instead of being there already.
+    val wake = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        wake.animateTo(
+            1f,
+            androidx.compose.animation.core.tween(
+                durationMillis = 620,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            ),
+        )
+    }
 
     // Clock & Widgets.
     val customClock by LockStyle.customClock.collectAsState()
@@ -431,7 +443,15 @@ private fun LockScreen(
         Column(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationY = pull * 0.45f }
+                .graphicsLayer {
+                    val w = wake.value
+                    translationY = pull * 0.45f + (1f - w) * 22.dp.toPx()
+                    alpha = 0.15f + 0.85f * w
+                    val s = 0.93f + 0.07f * w
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                }
                 .statusBarsPadding()
                 .padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
