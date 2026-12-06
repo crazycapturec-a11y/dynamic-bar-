@@ -443,8 +443,8 @@ private fun AppLogo() {
             .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        // Lidox: the gold L app icon.
-        Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(54.dp))
+        // Lidox: the app icon.
+        Image(painterResource(R.drawable.lidox_logo), contentDescription = null, modifier = Modifier.size(54.dp))
     }
 }
 
@@ -1107,8 +1107,20 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
             onCheckedChange = { StandByPrefs.setEnabled(it) },
         )
         RowGap()
+        val standbyNight by StandByPrefs.nightMode.collectAsState()
+        ToggleRow(
+            title = "Night Mode",
+            subtitle = "In a dark room StandBy turns dim red, so it doesn't light up the bedroom.",
+            checked = standbyNight,
+            onCheckedChange = { StandByPrefs.setNightMode(it) },
+        )
+        RowGap()
         SetRow("Preview StandBy", action = "Open", onClick = { StandByTrigger.show(context, preview = true) })
-        Footnote("Pull the cable or tap the screen to leave StandBy.")
+        Footnote(
+            "Swipe sideways for Widgets, Clock and Now Playing. On the clock, swipe up or down for " +
+                "Digital, Analog, Solar or Floating, and long press to change its colour. Swipe a widget " +
+                "up or down for the next one. Pull the cable or tap the screen to leave StandBy."
+        )
     } else {
         ToggleRow(
             title = "Clock behind the person",

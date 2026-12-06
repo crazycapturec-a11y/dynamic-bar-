@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lidox: the gold L picture, filling the whole icon. -->
+<!-- Lidox: the blue glass L icon, whole, in the middle of the icon. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/lidox_icon_background" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />
