@@ -29,8 +29,8 @@ object PrivacyWatch {
     private var started = false
     private const val HOTWORD_SOURCE = 1999
 
-    private const val SHOW_AFTER_MS = 250L
-    private const val CLEAR_AFTER_MS = 500L
+    private const val SHOW_AFTER_MS = 1_000L
+    private const val CLEAR_AFTER_MS = 2_000L
 
     private var cameraLit = false
     private var micLit = false
