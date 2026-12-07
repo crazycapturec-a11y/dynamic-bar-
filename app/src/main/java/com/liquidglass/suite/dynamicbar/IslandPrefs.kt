@@ -217,8 +217,28 @@ object PullAction {
 
 /** Island sizes worked out from the screen, like the iPhone's. Pure, for tests. */
 object IslandSizing {
-    /** The screen width (dp) the 104 dp resting island was drawn for (an iPhone is 393 pt). */
+    /** The screen width (dp) the resting island was drawn for (an iPhone is 393 pt). */
     const val REFERENCE_WIDTH_DP = 393f
+
+    /** iPhone resting island: 126 x 37 pt on that 393 pt screen. */
+    const val RESTING_WIDTH_DP = 126f
+    const val RESTING_HEIGHT_DP = 37f
+
+    /**
+     * iPhone compact island: how far the leading and trailing views reach out
+     * of each side of the resting pill, in dp, for an activity [kind]. Artwork
+     * and a waveform need about 52 pt; a timer or call time a little more.
+     */
+    fun compactSide(kind: String): Float = when (kind) {
+        "music" -> 52f
+        "call" -> 62f
+        "charging" -> 46f
+        "timer" -> 56f
+        "notice" -> 68f
+        "status" -> 58f
+        "live" -> 56f
+        else -> 0f
+    }
 
     /** Resting island width multiplier for a screen [screenWidthDp] wide. */
     fun autoScale(screenWidthDp: Int): Float =

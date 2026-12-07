@@ -1553,8 +1553,9 @@ private fun PermissionsPage(access: Access, actions: SettingsActions) {
 @Composable
 private fun TipsPage() {
     val tips = listOf(
-        "Tap the island" to "Opens the card for whatever is live: player, call, timer or charging.",
-        "Pull the island down" to "Opens it too, and it stretches under your finger. Push up to close it.",
+        "Tap the island" to "Opens the app behind it, like iPhone: Music, the call, the chat or the trip. Timer and charging open their card.",
+        "Touch and hold the island" to "Opens the card with its controls: player, Answer / Decline, timer. Tap it again to close.",
+        "Pull the island down" to "Control Centre or Search, and it stretches under your finger. Push up to close the card.",
         "Two things at once" to "Music plus a timer or a call: the second one splits off into a small bubble beside the island.",
         "Control Center" to "In any app, swipe down from the right half of the top edge (left half: Notification Centre).",
         "Notification Center" to "Swipe down from the left or middle of the top edge.",
@@ -1573,11 +1574,11 @@ private fun listenerEnabled(context: android.content.Context): Boolean =
 
 private fun hint(content: IslandContent): String = when (content) {
     IslandContent.Idle -> "Nothing live right now \u2014 this is the resting pill on your camera."
-    is IslandContent.Music -> "Playing from your media session. Tap to open the player."
-    is IslandContent.Call -> "A call is ringing or active."
+    is IslandContent.Music -> "Playing from your media session. Tap to open the music app, touch and hold for the player."
+    is IslandContent.Call -> "A call is ringing or active. Tap for the call screen, touch and hold for Answer / Decline."
     is IslandContent.Charging -> "Charger plugged in."
     is IslandContent.Timer -> "Timer running. Tap for the countdown."
     is IslandContent.Notice -> "A notification just arrived."
     is IslandContent.Status -> "A quick status pill. Tap it for the card."
-    is IslandContent.Live -> "${content.app}: ${content.kind.label.lowercase()} live activity. Tap it for the card."
+    is IslandContent.Live -> "${content.app}: ${content.kind.label.lowercase()} live activity. Tap to open the app, touch and hold for the card."
 }

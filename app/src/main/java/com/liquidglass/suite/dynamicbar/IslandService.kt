@@ -570,7 +570,7 @@ class IslandService : Service() {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         val half = screenWidth / 2f
         val scale = IslandPrefs.widthScaleFor(geometry, IslandPrefs.autoSize.value, resources.configuration.screenWidthDp)
-        val restingWidth = 104f * scale * resources.displayMetrics.density
+        val restingWidth = IslandSizing.RESTING_WIDTH_DP * scale * resources.displayMetrics.density
         val limit = (half - restingWidth / 2f - dp(6)).coerceAtLeast(0f)
         val cutout = anchor.cutout
         val camera = if (IslandPrefs.autoAnchor.value && cutout != null) cutout.centerX() - half else 0f
@@ -578,11 +578,11 @@ class IslandService : Service() {
     }
 
     /**
-     * Centre the 38dp pill on the camera hole (or in the status band when there
+     * Centre the 37dp pill on the camera hole (or in the status band when there
      * is none), then apply the user's up/down fine-tuning.
      */
     private fun restingY(geometry: IslandGeometry, anchor: IslandAnchor): Int {
-        val islandHeight = dp(38)
+        val islandHeight = dp(IslandSizing.RESTING_HEIGHT_DP.toInt())
         val bandCentre = if (IslandPrefs.autoAnchor.value && anchor.cutout != null) {
             anchor.centerY
         } else {

@@ -43,4 +43,21 @@ class IslandSizingTest {
         assertEquals(1.3f, IslandPrefs.widthScaleFor(geometry, auto = false, screenWidthDp = 393), 0.001f)
         assertEquals(1f, IslandPrefs.widthScaleFor(geometry, auto = true, screenWidthDp = 393), 0.001f)
     }
+
+    @Test
+    fun restingIslandIsThePhonesPill() {
+        assertEquals(126f, IslandSizing.RESTING_WIDTH_DP, 0.001f)
+        assertEquals(37f, IslandSizing.RESTING_HEIGHT_DP, 0.001f)
+    }
+
+    @Test
+    fun compactViewsGrowOutOfBothSides() {
+        assertEquals(0f, IslandSizing.compactSide("idle"), 0.001f)
+        // Music: artwork and waveform, about 230 pt in all, like iPhone.
+        assertEquals(230f, IslandSizing.RESTING_WIDTH_DP + 2 * IslandSizing.compactSide("music"), 0.001f)
+        for (kind in listOf("music", "call", "charging", "timer", "notice", "status", "live")) {
+            val total = IslandSizing.RESTING_WIDTH_DP + 2 * IslandSizing.compactSide(kind)
+            assertTrue(kind, total in 200f..270f)
+        }
+    }
 }

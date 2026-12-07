@@ -95,10 +95,16 @@ import kotlin.math.roundToInt
 import com.liquidglass.suite.ui.motionBlur
 import com.liquidglass.suite.ui.renderEffectSupported
 
-private val RestingHeight = 38.dp
+// iPhone 15/16/17 Pro: the resting island is 126 x 37 pt on a 393 pt screen.
+private val RestingWidth = IslandSizing.RESTING_WIDTH_DP.dp
+private val RestingHeight = IslandSizing.RESTING_HEIGHT_DP.dp
 private val WideHeight = 44.dp
 private val CameraGap = 34.dp
 private val BubbleGap = 7.dp
+
+/** iOS island springs: (2 pi / 0.5 s)^2 opening, (2 pi / 0.4 s)^2 closing. */
+private const val IOS_OPEN_STIFFNESS = 158f
+private const val IOS_CLOSE_STIFFNESS = 247f
 private val PrivacyDotRoom = 14.dp
 private val PrivacyDotSize = 6.dp
 internal val PrivacyCamera = Color(0xFF30D158)
@@ -342,12 +348,12 @@ fun DynamicIsland(
     val opensWide = presentation == Presentation.Expanded || presentation == Presentation.CardAlert
     val baseWidth = when (presentation) {
         Presentation.Expanded, Presentation.CardAlert -> openWidth
-        Presentation.WideAlert -> 292.dp
+        Presentation.WideAlert -> 310.dp
         Presentation.FaceId -> FaceIdWidth
         Presentation.Auth -> AuthSize
-        Presentation.Lock -> if (badge == LockBadge.Unlocked) 150.dp else 128.dp
-        Presentation.Resting -> 104.dp
-        Presentation.Compact -> if (pinch) 104.dp else compactWidth(content)
+        Presentation.Lock -> RestingWidth + if (badge == LockBadge.Unlocked) 46.dp else 24.dp
+        Presentation.Resting -> RestingWidth
+        Presentation.Compact -> if (pinch) RestingWidth else compactWidth(content)
     }
     // iOS 27 Siri: the resting island swells into a wider lens while it listens.
     val siriSwell = aiGlow && (presentation == Presentation.Resting || presentation == Presentation.Compact)
@@ -451,13 +457,16 @@ fun DynamicIsland(
     // so Android's animator duration scale cannot turn it into a jump.
     val widthAnim = rememberFrameAnimatable(targetWidth.value)
     val heightAnim = rememberFrameAnimatable(targetHeight.value)
+    // iOS 27 numbers: opening is a 0.5 s response spring with a soft bounce
+    // (stiffness = (2 pi / response)^2), height a hair behind width so it
+    // stretches like liquid; closing is quicker (0.4 s) and barely bounces.
     val widthSpec = islandSpring(
-        damping = if (opening) 0.72f else 0.86f,
-        stiffness = if (opening) 210f else 300f,
+        damping = if (opening) 0.76f else 0.90f,
+        stiffness = if (opening) IOS_OPEN_STIFFNESS else IOS_CLOSE_STIFFNESS,
     )
     val heightSpec = islandSpring(
-        damping = if (opening) 0.78f else 0.90f,
-        stiffness = if (opening) 185f else 320f,
+        damping = if (opening) 0.80f else 0.92f,
+        stiffness = if (opening) IOS_OPEN_STIFFNESS * 0.9f else IOS_CLOSE_STIFFNESS * 0.95f,
     )
     LaunchedEffect(targetWidth, targetHeight, widthSpec, heightSpec) {
         launch { widthAnim.springTo(targetWidth.value, widthSpec.damping, widthSpec.stiffness) }
@@ -692,17 +701,22 @@ fun DynamicIsland(
                     ),
                     shape = shape,
                 )
-                // A tap opens the island into its card (controls, Answer /
-                // Decline, …) and a second tap folds it; a long press opens the
-                // app behind the activity (Music, the call, the chat, the trip).
+                // Exactly like iPhone: a tap opens the app behind the activity
+                // (Music, the call, the chat, the trip), a touch and hold opens
+                // the island into its card (controls, Answer / Decline, ...).
+                // Things with no app (timer, charging, status) open their card
+                // on a tap too, and a tap on an open card folds it.
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
                     onClick = {
                         when {
+                            opensApp(content) -> {
+                                setExpanded(false)
+                                onAction(IslandAction.OpenSource)
+                            }
                             !expandable -> Unit
-                            expanded -> setExpanded(false)
-                            else -> setExpanded(true)
+                            else -> setExpanded(!expanded)
                         }
                     },
                     // Double-tap: the island steps aside, the screenshot is taken, it comes back.
@@ -714,16 +728,12 @@ fun DynamicIsland(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         when {
                             !expandable -> onAction(IslandAction.OpenSettings)
-                            opensApp(content) -> {
-                                setExpanded(false)
-                                onAction(IslandAction.OpenSource)
-                            }
                             else -> setExpanded(!expanded)
                         }
                     },
                 )
-                // Pull the island down: Control Centre (the tap already opens the
-                // card). Push it up: fold the card away.
+                // Pull the island down: Control Centre or Search (touch and hold
+                // opens the card). Push it up: fold the card away.
                 .pointerInput(Unit) {
                     val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }
                     detectVerticalDragGestures(
@@ -1056,15 +1066,22 @@ private fun rubberBand(distance: Dp, limit: Dp): Dp {
 /* Sizing                                                              */
 /* ------------------------------------------------------------------ */
 
-private fun compactWidth(content: IslandContent): Dp = when (content) {
-    IslandContent.Idle -> 104.dp
-    is IslandContent.Music -> 196.dp
-    is IslandContent.Call -> 206.dp
-    is IslandContent.Charging -> 168.dp
-    is IslandContent.Timer -> 186.dp
-    is IslandContent.Notice -> 214.dp
-    is IslandContent.Status -> 200.dp
-    is IslandContent.Live -> 196.dp
+/**
+ * iPhone compact island: the 126 pt pill stays over the camera and a leading
+ * and a trailing view grow out of each side of it (see [IslandSizing.compactSide]).
+ */
+private fun compactWidth(content: IslandContent): Dp =
+    RestingWidth + IslandSizing.compactSide(compactKind(content)).dp * 2
+
+private fun compactKind(content: IslandContent): String = when (content) {
+    IslandContent.Idle -> "idle"
+    is IslandContent.Music -> "music"
+    is IslandContent.Call -> "call"
+    is IslandContent.Charging -> "charging"
+    is IslandContent.Timer -> "timer"
+    is IslandContent.Notice -> "notice"
+    is IslandContent.Status -> "status"
+    is IslandContent.Live -> "live"
 }
 
 /**

@@ -3,6 +3,18 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.54
+
+Installs over 1.53. **Test build first** — this one goes out only after you try it.
+
+**The Dynamic Island now works and moves like iPhone (iOS 27).**
+- **Tap** the island to open the app behind it: Music, the call, the chat, the trip. Timer, charging and status pills (no app behind them) open their card on a tap.
+- **Touch and hold** the island to open the card with its controls (player, Answer / Decline, timer), with a little buzz. Tap it again to close. Holding the plain pill still opens Settings.
+- The resting pill is now the iPhone's shape, 126 x 37 (scaled to your screen), and the music, call, timer and other small islands grow out of both sides of it by the same amounts as on iPhone.
+- New iOS springs: the island opens with Apple's half-second spring and a soft bounce (height a hair behind width, so it stretches like liquid) and closes faster with almost no bounce.
+- The open card keeps the see-through glass look.
+- If you set the island width by hand (Automatic size off), check it once: the pill is a little longer now.
+
 ## 1.53
 
 Installs over 1.52 (or tap Install on the Software Update banner).

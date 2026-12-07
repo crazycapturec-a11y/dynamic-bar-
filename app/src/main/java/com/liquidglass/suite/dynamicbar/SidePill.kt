@@ -70,10 +70,10 @@ internal class SidePill(private val context: Context) {
             // The portrait width, so the pill is as long as the portrait island.
             context.resources.configuration.screenHeightDp,
         )
-        // The portrait resting pill (104 × 34 dp), stood upright, and always
+        // The portrait resting pill (126 x 37 dp, like iPhone), stood upright, and always
         // big enough to hide the camera.
-        val width = maxOf((34 * density).toInt(), box.width + (10 * density).toInt())
-        val height = maxOf((104 * scale * density).toInt(), box.height + (24 * density).toInt())
+        val width = maxOf((IslandSizing.RESTING_HEIGHT_DP * density).toInt(), box.width + (10 * density).toInt())
+        val height = maxOf((IslandSizing.RESTING_WIDTH_DP * scale * density).toInt(), box.height + (24 * density).toInt())
         val (screenWidth, screenHeight) = CutoutAnchor.screenSize(context)
         val (left, top) = CutoutMath.sidePill(box, width, height, screenWidth, screenHeight)
 
