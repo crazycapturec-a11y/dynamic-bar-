@@ -5,6 +5,7 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 ## 1.57
 
+- Fix: the island no longer drifts left and right on its own on Samsung phones. Some configuration changes make Android describe the same camera hole slightly differently, and the island followed every description; now only a rotation or a display-size change may move it, and it re-centres itself if the window is ever moved.
 - Smaller APK: release builds are now shrunk and optimised.
 - Security codes are no longer copied to the clipboard by themselves. The island shows the code with a Copy button, and Settings → Smart → Security codes has the old automatic copy as an opt-in. Copying in the background leaked one-time codes to clipboard history, and to whatever app was in front on older Android.
 - Privacy: notification history, notifications held for the Scheduled Summary, the last weather location, wallpapers kept by Lidox and the crash notes are no longer included in Android's cloud backup or in a phone-to-phone transfer.

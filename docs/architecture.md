@@ -49,6 +49,20 @@ paint the old frame at the new window's left edge for a few frames, which looked
 like the island jumping sideways. With it, the island is centred inside a
 full-width view and never moves.
 
+Because the window is screen-wide and horizontally centred, the pill's whole
+horizontal position is the window's `x` offset, and only `applyGeometry()` sets
+it. That matters for two reasons: a width mismatch cannot move the pill (the
+gravity centres it), and any sideways drift must come from a change of `x`.
+`x` is derived from the cutout, and the cutout is re-read on every
+configuration change — which Samsung sends constantly (keyboard, edge panel,
+multi-window, dark mode). Some of those readings describe the same camera hole a
+little differently, so following them unconditionally made the island step left
+and right and return to the centre when a later reading was normal again.
+`AnchorRules` now decides: only a rotation or a display-size change may move the
+anchor, a reading that repeats is believed, and a reading that would shift the
+pill without either is ignored and noted in the Helper report. `placeTouch()`
+also re-centres the window if it ever disagrees with the anchor.
+
 A separate, transient banner window (`BannerQueue` / `OverlayBanners`) shows
 heads-up cards and takes focus only while an inline reply is open.
 

@@ -90,6 +90,10 @@ class IslandService : Service() {
     private var anchorOrientation = -1
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
+    /** Screen width [anchor] was read at, so a display-size change can re-anchor. */
+    private var anchorScreenWidth = 0
+    /** Centre of a cutout reading we ignored once; the same value twice is believed. */
+    private var pendingAnchorX: Int? = null
     private var bannerView: ComposeView? = null
     private var bannerParams: WindowManager.LayoutParams? = null
     /** The upright island on the side camera while the phone is sideways. */
@@ -282,16 +286,49 @@ class IslandService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Rotation moves the camera hole; re-read it and re-anchor the pill.
-        // Samsung sends many other config changes too, and for a moment Android
-        // can report no cutout at all: then keep the camera we already know
-        // instead of jumping the island to the middle and back.
-        val fresh = CutoutAnchor.find(this)
-        val known = anchor
-        val sameTurn = newConfig.orientation == anchorOrientation
-        anchor = if (known?.cutout != null && fresh.cutout == null && sameTurn) known else fresh
+        // Samsung sends many other config changes too (keyboard, edge panel,
+        // multi-window, dark mode), and the cutout reading can differ slightly
+        // between them for the same hole. Only a rotation or a display-size
+        // change may move the island; anything else has to repeat before it is
+        // believed. See [AnchorRules].
+        val rotated = newConfig.orientation != anchorOrientation
+        anchor = chooseAnchor(CutoutAnchor.find(this), rotated)
         anchorOrientation = newConfig.orientation
         applyGeometry(IslandPrefs.geometry.value)
         applyOrientation()
+    }
+
+    /**
+     * Decides whether a fresh cutout reading may replace the one in use.
+     * A phone's camera hole does not move on its own: a reading that would shift
+     * the pill sideways without a rotation is noise, and following it made the
+     * island drift left and right on Samsung builds. Ignoring it keeps the pill
+     * still; a reading that repeats is still taken, so a real change gets through.
+     */
+    private fun chooseAnchor(fresh: IslandAnchor, rotated: Boolean): IslandAnchor {
+        val known = anchor
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val verdict = AnchorRules.verdict(
+            hasKnown = known != null,
+            rotated = rotated,
+            screenChanged = anchorScreenWidth != 0 && anchorScreenWidth != screenWidth,
+            candidateHasCutout = fresh.cutout != null,
+            previousCenterX = known?.centerX ?: fresh.centerX,
+            candidateCenterX = fresh.centerX,
+            tolerancePx = AnchorRules.tolerancePx(resources.displayMetrics.density),
+            repeated = known != null && pendingAnchorX == fresh.centerX,
+        )
+        anchorScreenWidth = screenWidth
+        if (known == null || verdict == AnchorRules.Verdict.Accept) {
+            pendingAnchorX = null
+            return fresh
+        }
+        pendingAnchorX = fresh.centerX
+        IslandMotionLog.note(
+            "cutout reading ignored: x ${known.centerX} -> ${fresh.centerX}, " +
+                (if (fresh.cutout == null) "no cutout reported" else "not a rotation"),
+        )
+        return known
     }
 
     /**
@@ -343,6 +380,8 @@ class IslandService : Service() {
         val cutout = CutoutAnchor.find(this)
         anchor = cutout
         anchorOrientation = resources.configuration.orientation
+        anchorScreenWidth = CutoutAnchor.screenSize(this).first
+        pendingAnchorX = null
 
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner
@@ -546,6 +585,20 @@ class IslandService : Service() {
             runCatching { manager.updateViewLayout(composeView, draw) }
         }
         val width = (if (touchWidth > 0) touchWidth else dp(140)).coerceIn(1, screenWidth)
+        // The drawing window's x is the pill's only horizontal control (the
+        // window is screen-wide and centred, so a width mismatch cannot shift
+        // it). If it ever disagrees with the anchor - some builds move overlay
+        // windows themselves - put it back so the island stays centred on the
+        // camera and the touch window keeps covering it.
+        if (fixedWidth && anchorOrientation == resources.configuration.orientation) {
+            val known = anchor ?: CutoutAnchor.find(this).also { anchor = it }
+            val expectedX = anchorOffsetX(known)
+            if (draw.x != expectedX) {
+                IslandMotionLog.window("x ${draw.x} -> $expectedX (re-centred)")
+                draw.x = expectedX
+                runCatching { manager.updateViewLayout(composeView, draw) }
+            }
+        }
         val height = (if (touchHeight > 0) touchHeight else dp(48)).coerceAtLeast(1)
         val x = screenWidth / 2 + draw.x - width / 2
         val y = draw.y
