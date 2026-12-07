@@ -106,6 +106,8 @@ class IslandService : Service() {
      */
     private var fixedWidth = false
     private var touchView: TouchProxy? = null
+    /** The Compose view inside [composeView]. */
+    private var islandView: ComposeView? = null
     private var touchParams: WindowManager.LayoutParams? = null
     private var touchWidth = 0
     private var touchHeight = 0
@@ -339,6 +341,12 @@ class IslandService : Service() {
                 )
             }
         }
+        // With the helper on, the island's view is as wide as the screen-wide
+        // window too, so nothing is ever re-centred when the island changes
+        // size: the island is centred inside the view by Compose, in the same
+        // frame it is drawn. (A wrap-content view was re-centred a frame late,
+        // which showed as a small sideways bump on every open and close.)
+        val steadyWidth = host != null
         // A tap anywhere outside the island folds it back to the resting pill.
         val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
             setViewTreeLifecycleOwner(owner)
@@ -347,12 +355,13 @@ class IslandService : Service() {
             addView(
                 compose,
                 FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    if (steadyWidth) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.CENTER_HORIZONTAL or Gravity.TOP,
                 ),
             )
         }
+        islandView = compose
 
         // With the helper on, the drawing window is screen-wide and never
         // resizes sideways (no more jumping), and lets touches through: the
@@ -455,6 +464,11 @@ class IslandService : Service() {
             draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             draw.width = WindowManager.LayoutParams.WRAP_CONTENT
+            islandView?.let { island ->
+                island.layoutParams = (island.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = FrameLayout.LayoutParams.WRAP_CONTENT
+                }
+            }
             runCatching { manager.updateViewLayout(composeView, draw) }
         }
     }
@@ -644,6 +658,7 @@ class IslandService : Service() {
         touchParams = null
         composeView?.let { view -> runCatching { windowManager?.removeView(view) } }
         composeView = null
+        islandView = null
         overlayOwner?.detach()
         overlayOwner = null
         recomposer?.cancel()

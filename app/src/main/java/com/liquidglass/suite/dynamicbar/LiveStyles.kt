@@ -87,20 +87,24 @@ internal object LiveShapes {
 
     /** The symbol a notification button gets in the island, or null to show its words. */
     fun buttonGlyph(label: String): GlyphKind? {
-        val b = label.trim().lowercase()
+        val words = words(label)
         return when {
-            "pause" in b -> GlyphKind.Pause
-            "resume" in b || b == "start" || b == "play" || "continue" in b -> GlyphKind.Play
-            listOf("cancel", "stop", "reset", "delete", "dismiss", "exit", "end", "close").any { it in b } -> GlyphKind.Close
+            "pause" in words -> GlyphKind.Pause
+            listOf("resume", "start", "play", "continue").any { it in words } -> GlyphKind.Play
+            listOf("cancel", "stop", "reset", "delete", "dismiss", "exit", "end", "close").any { it in words } -> GlyphKind.Close
             else -> null
         }
     }
 
     /** True for a button that ends the activity (shown red, like the iPhone's). */
     fun endsIt(label: String): Boolean {
-        val b = label.lowercase()
-        return listOf("exit", "end", "stop", "cancel").any { it in b }
+        val words = words(label)
+        return listOf("exit", "end", "stop", "cancel").any { it in words }
     }
+
+    /** Whole words only: "Send" is not "end", "Extend" is not "end". */
+    private fun words(label: String): Set<String> =
+        label.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }.toSet()
 }
 
 /** Height of the opened live activity. */

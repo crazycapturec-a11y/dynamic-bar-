@@ -7,6 +7,12 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 
+**Test 5 fixes**
+- **The island no longer bumps sideways when it opens, closes or changes.** With the helper on, the window was already screen-wide, but the island's own view inside it still changed width and was put back in the centre one frame late, so it bumped a little on every change. Now that view is screen-wide too and never moves; the island is centred inside it in the same frame it is drawn.
+- Watches and other Bluetooth accessories no longer pop the island again and again: a watch that drops and re-makes its link stays quiet. Only a change that lasts (2.5 s for connected, 15 s for disconnected) shows, and nothing shows for devices already connected when the island starts.
+- Plugging in no longer shows "Charging On Hold" by mistake: Samsung says "not charging" for a moment after the cable goes in, so that is ignored for the first 15 seconds.
+- Live activity buttons: "Send" or "Extend" no longer get an X symbol (only whole words like End, Stop, Exit count).
+
 **The Dynamic Island now covers the iPhone's events.**
 
 *Charging*

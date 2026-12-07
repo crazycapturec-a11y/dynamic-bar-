@@ -99,7 +99,11 @@ internal object BatteryRules {
  * "Fully charged" once for 2 s. "Always" keeps the old card until unplugged.
  * Pure (no Android), so it is unit tested.
  */
-internal class ChargePopup(private val holdMs: () -> Long?) {
+internal class ChargePopup(
+    private val holdMs: () -> Long?,
+    /** Clock for the plug-in grace time (elapsedRealtime on the phone, fake in tests). */
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+) {
 
     sealed interface Act {
         /** Show [card]; hide it again after [hideAfterMs] (null = keep it up). */
@@ -114,10 +118,18 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
     private var visible = false
     private var fullShown = false
     private var pausedShown = false
+    private var sessionStart = 0L
 
-    /** One battery reading; [card] is null when unplugged (or charging cards are off). */
-    fun read(card: IslandContent.Charging?, first: Boolean): Act {
-        if (card == null) {
+    /**
+     * Samsung often says "not charging" for a moment right after the cable goes
+     * in. That is not "On Hold": for the first seconds of a plug-in it counts as charging.
+     */
+    private fun steady(card: IslandContent.Charging): IslandContent.Charging =
+        if (card.paused && now() - sessionStart < PAUSE_GRACE_MS) card.copy(paused = false) else card
+
+    /** One battery reading; [reading] is null when unplugged (or charging cards are off). */
+    fun read(reading: IslandContent.Charging?, first: Boolean): Act {
+        if (reading == null) {
             session = false
             visible = false
             fullShown = false
@@ -127,13 +139,17 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
         val hold = holdMs()
         if (!session) {
             session = true
+            sessionStart = now()
+            val card = steady(reading)
             fullShown = card.full
-            pausedShown = card.paused
+            // Already on hold when the island started: no popup for that.
+            pausedShown = reading.paused && first
             // Already charging when the island started: no replay (unless "Always").
             if (first && hold != null) return Act.None
             visible = true
             return Act.Show(card, hold)
         }
+        val card = steady(reading)
         if (visible) {
             if (card.full) fullShown = true
             if (card.paused) pausedShown = true
@@ -158,6 +174,11 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
         if (!visible) return Act.None
         visible = false
         return Act.Hide
+    }
+
+    private companion object {
+        /** How long after plugging in a "not charging" reading is ignored. */
+        const val PAUSE_GRACE_MS = 15_000L
     }
 }
 

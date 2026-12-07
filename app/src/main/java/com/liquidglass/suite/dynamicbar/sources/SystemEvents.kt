@@ -183,9 +183,15 @@ private object HotspotWatch {
 private object AccessoryWatch {
     private const val SHOW_MS = 3_500L
     private var receiver: BroadcastReceiver? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var startedAt = 0L
+    /** Last state shown per device address, so a watch that blinks its link on and off stays quiet. */
+    private val shown = HashMap<String, Boolean>()
+    private val pending = HashMap<String, Runnable>()
 
     fun start(context: Context) {
         if (receiver != null) return
+        startedAt = android.os.SystemClock.elapsedRealtime()
         // Android 12+: the name of a Bluetooth device needs \"Nearby devices\".
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
@@ -210,6 +216,9 @@ private object AccessoryWatch {
     fun stop(context: Context) {
         receiver?.let { runCatching { context.unregisterReceiver(it) } }
         receiver = null
+        handler.removeCallbacksAndMessages(null)
+        pending.clear()
+        shown.clear()
         Pills.clearAll()
     }
 
@@ -231,6 +240,31 @@ private object AccessoryWatch {
         if (!watch && major != BluetoothClass.Device.Major.PERIPHERAL && major != BluetoothClass.Device.Major.HEALTH) return
         val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: if (watch) "Watch" else "Accessory"
+        val address = runCatching { device.address }.getOrNull() ?: name
+        // Devices already connected when the island starts say hello again: quiet.
+        if (android.os.SystemClock.elapsedRealtime() - startedAt < START_QUIET_MS) {
+            shown[address] = connected
+            return
+        }
+        // Watches drop and re-make their link all the time. Only a change that
+        // lasts a few seconds is shown, and only if it differs from the last one shown.
+        pending.remove(address)?.let { handler.removeCallbacks(it) }
+        if (shown[address] == connected) return
+        val show = Runnable {
+            pending.remove(address)
+            shown[address] = connected
+            showPill(connected, watch, name)
+        }
+        pending[address] = show
+        handler.postDelayed(show, if (connected) CONNECT_SETTLE_MS else DISCONNECT_SETTLE_MS)
+    }
+
+    private const val START_QUIET_MS = 20_000L
+    private const val CONNECT_SETTLE_MS = 2_500L
+    private const val DISCONNECT_SETTLE_MS = 15_000L
+
+    private fun showPill(connected: Boolean, watch: Boolean, name: String) {
+        if (!IslandPrefs.pills.value) return
         Pills.show(
             IslandContent.Status(
                 kind = StatusKind.Bluetooth,

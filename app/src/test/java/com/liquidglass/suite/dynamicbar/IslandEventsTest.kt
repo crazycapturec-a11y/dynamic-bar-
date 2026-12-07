@@ -87,6 +87,10 @@ class IslandEventsTest {
         assertEquals(GlyphKind.Close, LiveShapes.buttonGlyph("Cancel"))
         assertNull(LiveShapes.buttonGlyph("Call driver"))
         assertTrue(LiveShapes.endsIt("Exit navigation"))
+        // Whole words only.
+        assertNull(LiveShapes.buttonGlyph("Send"))
+        assertNull(LiveShapes.buttonGlyph("Extend delivery"))
+        assertFalse(LiveShapes.endsIt("Send message"))
     }
 
     @Test
