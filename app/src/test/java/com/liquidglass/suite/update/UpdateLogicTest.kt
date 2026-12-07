@@ -62,11 +62,15 @@ class UpdateLogicTest {
             )
         )
         assertTrue(UpdateLogic.isAllowedDownloadUrl("https://objects.githubusercontent.com/a/b.apk"))
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/a/b.apk"))
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://github-releases.githubusercontent.com/a/b.apk"))
         assertTrue(UpdateLogic.isAllowedDownloadUrl("https://API.GitHub.com/repos/o/r/releases"))
         // http, other hosts, look-alike hosts and non-URLs are all refused.
         assertFalse(UpdateLogic.isAllowedDownloadUrl("http://github.com/o/r/x.apk"))
         assertFalse(UpdateLogic.isAllowedDownloadUrl("https://evil.example/x.apk"))
         assertFalse(UpdateLogic.isAllowedDownloadUrl("https://github.com.evil.example/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://evilgithubusercontent.com/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://githubusercontent.com.evil.example/x.apk"))
         assertFalse(UpdateLogic.isAllowedDownloadUrl("file:///sdcard/x.apk"))
         assertFalse(UpdateLogic.isAllowedDownloadUrl("not a url"))
     }

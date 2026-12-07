@@ -48,16 +48,23 @@ object UpdateLogic {
     private val PHONE_TAG = Regex("^v(\\d+(?:\\.\\d+)*)$")
 
     /**
-     * Only these hosts may serve an update: the release API, the download link
-     * on github.com and the CDN it redirects to. Anything else (an http link,
-     * a mirror, a typo'd host) is refused before a byte is downloaded.
+     * An update may only come from GitHub itself: the release API, the download
+     * link on github.com, and whatever CDN host it redirects to. GitHub has
+     * served assets from `objects.githubusercontent.com`,
+     * `release-assets.githubusercontent.com` and `github-releases.githubusercontent.com`
+     * over the years, so any `*.githubusercontent.com` is accepted and the rest
+     * is refused before a byte is downloaded (an http link, a mirror, a
+     * look-alike host such as github.com.evil.example).
      */
-    val DOWNLOAD_HOSTS = setOf("api.github.com", "github.com", "objects.githubusercontent.com")
+    private val GITHUB_HOSTS = setOf("github.com", "api.github.com")
+    private const val GITHUB_CDN_SUFFIX = ".githubusercontent.com"
 
-    /** True for an https URL on one of [DOWNLOAD_HOSTS]. */
+    /** True for an https URL on GitHub or its release CDN. */
     fun isAllowedDownloadUrl(url: String): Boolean = runCatching {
         val parsed = URI(url.trim())
-        parsed.scheme?.lowercase() == "https" && parsed.host?.lowercase() in DOWNLOAD_HOSTS
+        val host = parsed.host?.lowercase() ?: return@runCatching false
+        parsed.scheme?.lowercase() == "https" &&
+            (host in GITHUB_HOSTS || host.endsWith(GITHUB_CDN_SUFFIX))
     }.getOrDefault(false)
 
     /** "v1.32" → [1, 32]; Mac tags (`mac-v1.5`) and anything else → null. */
