@@ -96,6 +96,8 @@ class LockActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // Our lock screen going away is not a pull on the shade.
+        DepthCaptureService.quietShade()
         unlockWatcher?.let { runCatching { unregisterReceiver(it) } }
         unlockWatcher = null
         LockTrigger.showing = false

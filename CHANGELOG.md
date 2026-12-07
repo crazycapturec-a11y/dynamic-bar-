@@ -4,6 +4,8 @@ Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
 ## 1.54
+- New: hold the Control Centre connectivity block (or tap between its buttons) and it grows into the big iOS card: Aeroplane Mode, Quick Share, Mobile Data, Personal Hotspot, Wi-Fi and Bluetooth, each with its name and status. Hold Wi-Fi for nearby networks or Bluetooth for your paired devices.
+- Fix: Notification Centre no longer drops down by itself right after you unlock.
 - New: notification cards look like iOS 16+: light grey frosted glass with dark text (lock screen and Notification Centre). Your old colour is still in Lock Screen → Cards.
 - New: Display As (Lock Screen → Notifications): Stack (default; newest on top, "6 more from Slack, Yelp and LinkedIn"), List (grouped by app), or Count ("8 Notifications"). Tap to see them all, "Show less" to fold them back.
 - New: red number badges on home screen icons and folders, from your notifications (switch in home screen Customise).

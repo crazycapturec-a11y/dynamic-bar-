@@ -42,6 +42,7 @@ class DepthCaptureService : AccessibilityService() {
         runCatching { com.liquidglass.suite.ui.EdgeStrips.attach(this) }
             .onFailure { com.liquidglass.suite.ui.HelperLog.note(this, "Strips failed: $it") }
         _connected.value = true
+        watchScreen()
         com.liquidglass.suite.ui.HelperLog.note(this, "Depth helper connected")
     }
 
@@ -107,7 +108,16 @@ class DepthCaptureService : AccessibilityService() {
         if (SystemClock.uptimeMillis() < allowShadeUntil) return
         if (com.liquidglass.suite.ui.PanelOverlay.isShowing) return
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-        if (keyguard?.isKeyguardLocked == true) return
+        val power = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (keyguard?.isKeyguardLocked == true || power?.isInteractive == false) {
+            quietShade()
+            return
+        }
+        // Just unlocked (or the screen just came on): Samsung's lock screen is
+        // itself the "notification shade" window, and it sends shade events as
+        // it slides away. That is not a pull, so never open our Notification
+        // Centre for it.
+        if (SystemClock.uptimeMillis() < quietUntil) return
         val words = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
         val kind = when {
             ShadeRules.isQuickPanel(words) -> com.liquidglass.suite.ui.PanelKind.Control
@@ -119,8 +129,36 @@ class DepthCaptureService : AccessibilityService() {
             }
             else -> return
         }
+        com.liquidglass.suite.ui.HelperLog.note(this, "Samsung panel replaced by ours: $kind")
         dismissShade()
         com.liquidglass.suite.ui.PanelOverlay.show(this, kind)
+    }
+
+    /** Screen on/off and unlock: a few quiet seconds for the shade replacement. */
+    private var screenWatch: android.content.BroadcastReceiver? = null
+
+    private fun watchScreen() {
+        if (screenWatch != null) return
+        val watcher = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: android.content.Intent?) {
+                quietShade()
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, watcher, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onSuccess { screenWatch = watcher }
+    }
+
+    private fun stopWatchingScreen() {
+        screenWatch?.let { runCatching { unregisterReceiver(it) } }
+        screenWatch = null
     }
 
     private fun isKeyboard(pkg: String): Boolean = runCatching {
@@ -133,6 +171,7 @@ class DepthCaptureService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         com.liquidglass.suite.ui.HelperLog.note(this, "Depth helper unbound")
+        stopWatchingScreen()
         com.liquidglass.suite.ui.EdgeStrips.detach()
         instance = null
         _connected.value = false
@@ -142,6 +181,7 @@ class DepthCaptureService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        stopWatchingScreen()
         com.liquidglass.suite.ui.EdgeStrips.detach()
         instance = null
         _connected.value = false
@@ -271,6 +311,17 @@ class DepthCaptureService : AccessibilityService() {
         /** Samsung's panel opened on purpose (a Control Centre button): don't replace it. */
         @Volatile
         private var allowShadeUntil = 0L
+
+        /** Until then, shade events are the lock screen going away, not a pull (see replaceShade). */
+        @Volatile
+        private var quietUntil = 0L
+
+        /** Unlock, screen on/off or our lock screen closing: no Notification Centre for a moment. */
+        fun quietShade() {
+            quietUntil = SystemClock.uptimeMillis() + UNLOCK_QUIET_MS
+        }
+
+        private const val UNLOCK_QUIET_MS = 3_500L
 
         /** For a few seconds Samsung's panel may stay open (we opened it on purpose). */
         fun allowShade() {

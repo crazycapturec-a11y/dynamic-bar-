@@ -24,6 +24,7 @@ enum class SystemSwitch(val label: String, val labels: List<String>) {
     PowerSaving("Low Power", listOf("power saving", "battery saver", "low power mode", "power saving mode", "power mode")),
     Rotation("Rotation lock", listOf("auto rotate", "auto-rotate", "portrait", "landscape", "rotation lock", "lock rotation", "screen rotation")),
     DoNotDisturb("Do Not Disturb", listOf("do not disturb", "dnd")),
+    QuickShare("Quick Share", listOf("quick share", "nearby share")),
 }
 
 /** Matching a switch in Samsung's panel by its label (pure, for tests). */

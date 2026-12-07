@@ -42,6 +42,8 @@
     <!-- Software Update: opens Android's installer for the APK downloaded from GitHub releases. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Control Centre: the list of nearby Wi-Fi networks (asked only when that list is opened). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Devices / Batteries widgets: connected Bluetooth headphones and watches. -->
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -137,6 +139,13 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
+        <activity
+            android:name=".ui.PermissionAskActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:theme="@style/Theme.LiquidGlass.Panel" />
 
         <activity
