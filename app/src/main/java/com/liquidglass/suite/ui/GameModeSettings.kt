@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 internal fun GameModePage() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    remember { GameMode.init(context) }
     val enabled by GameMode.enabled.collectAsState()
     val toasts by GameMode.toasts.collectAsState()
     val added by GameMode.added.collectAsState()
