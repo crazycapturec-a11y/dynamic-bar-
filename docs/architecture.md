@@ -41,20 +41,26 @@ helper connects or goes away:
 
 | Helper | Window type | Behaviour |
 | --- | --- | --- |
-| off | `TYPE_APPLICATION_OVERLAY` | window is screen-wide and never resizes (`fixedWidth`), passes touches through, and a small invisible `TouchProxy` window takes the island's taps |
-| on | `TYPE_ACCESSIBILITY_OVERLAY` (via `DepthCaptureService.overlayContext()`) | same steady window; an accessibility overlay sits above the status bar, an app overlay below it |
+| off | `TYPE_APPLICATION_OVERLAY` | window is only as wide as the island and takes its own taps (`FLAG_WATCH_OUTSIDE_TOUCH` catches taps outside it) |
+| on | `TYPE_ACCESSIBILITY_OVERLAY` (via `DepthCaptureService.overlayContext()`) | window is screen-wide and never resizes (`fixedWidth`), passes touches through, and a small invisible `TouchProxy` window takes the island's taps; also sits above the status bar |
 
 The screen-wide window exists because resizing an overlay window made Android
 paint the old frame at the new window's left edge for a few frames, which looked
 like the island jumping sideways. With it, the island is centred inside a
 full-width view and never moves.
 
-Until 1.58 that steady window was only used when the depth helper was bound, so
-every phone without it resized the window on each content change and still
-danced on every event. `attachTouch()` now runs for both window types; if the
-touch window cannot be added it converts the drawing window back to the old
-wrap-content, touchable, follow-the-island mode (and says so in the Helper
-report).
+Only the accessibility overlay uses the steady window, because that is the only
+place the touch window is proven to deliver touches: v1.58 tried it for app
+overlays too and left those phones with a pill that drew and animated but
+ignored every tap, which is why 1.60 put the app-overlay case back on the
+directly touchable window. `ensureReachable()` is the invariant that keeps this
+honest: before any geometry or touchability write, if there is no touch window
+in place the drawing window is made touchable again.
+
+The remaining known gap is the app-overlay case: its wrap-content window is
+resized on each content change, which is what makes the island step sideways on
+One UI. Fixing that without the touch window needs the expanded card in its own
+window.
 
 Because the window is screen-wide and horizontally centred, the pill's whole
 horizontal position is the window's `x` offset, and only `applyGeometry()` sets
