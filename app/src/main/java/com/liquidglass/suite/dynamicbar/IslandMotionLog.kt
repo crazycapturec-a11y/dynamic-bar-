@@ -18,7 +18,7 @@ object IslandMotionLog {
     private val windowChanges = ArrayDeque<Long>()
     private val format = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
-    /** Whether the island's window is screen-wide and steady (helper on) right now. */
+    /** Whether the island's window is screen-wide and steady (not the resize fallback) right now. */
     @Volatile
     var steady: Boolean = false
 
@@ -46,7 +46,7 @@ object IslandMotionLog {
 
     @Synchronized
     fun report(): String = buildString {
-        append("Island window: ").append(if (steady) "steady, screen-wide (helper)" else "follows the island (no helper)").append('\n')
+        append("Island window: ").append(if (steady) "steady, screen-wide" else "follows the island (fallback)").append('\n')
         append("Window changes in the last minute: ").append(windowChangesLastMinute()).append('\n')
         append("Island motion (newest last):\n")
         if (lines.isEmpty()) append("  (empty)\n")

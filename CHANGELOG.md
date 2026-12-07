@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.58
+
+- Fix: the island no longer steps left and right when something happens. The app only stopped resizing the island's window on phones where the depth helper was connected; everywhere else every notification, song change or charge opened a window resize, and Samsung paints a resized overlay window's old frame at its new left edge for a few frames. The screen-wide, never-resized window is now used with or without the helper (with the old behaviour kept as a fallback if the touch window cannot be added), so the island stays where it is on every phone.
+- The island also stays put when the phone reports its camera hole slightly differently after a keyboard, edge panel or multi-window change (see 1.57); both causes of the "dancing" island are now gone.
+
 ## 1.57
 
 - Fix: the island no longer drifts left and right on its own on Samsung phones. Some configuration changes make Android describe the same camera hole slightly differently, and the island followed every description; now only a rotation or a display-size change may move it, and it re-centres itself if the window is ever moved.

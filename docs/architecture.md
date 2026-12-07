@@ -41,13 +41,20 @@ helper connects or goes away:
 
 | Helper | Window type | Behaviour |
 | --- | --- | --- |
-| off | `TYPE_APPLICATION_OVERLAY` | window is only as wide as the island; taps outside it are caught with `FLAG_WATCH_OUTSIDE_TOUCH` |
-| on | `TYPE_ACCESSIBILITY_OVERLAY` (via `DepthCaptureService.overlayContext()`) | window is screen-wide and never resizes (`fixedWidth`), passes touches through, and a small invisible `TouchProxy` window takes the island's taps |
+| off | `TYPE_APPLICATION_OVERLAY` | window is screen-wide and never resizes (`fixedWidth`), passes touches through, and a small invisible `TouchProxy` window takes the island's taps |
+| on | `TYPE_ACCESSIBILITY_OVERLAY` (via `DepthCaptureService.overlayContext()`) | same steady window; an accessibility overlay sits above the status bar, an app overlay below it |
 
 The screen-wide window exists because resizing an overlay window made Android
 paint the old frame at the new window's left edge for a few frames, which looked
 like the island jumping sideways. With it, the island is centred inside a
 full-width view and never moves.
+
+Until 1.58 that steady window was only used when the depth helper was bound, so
+every phone without it resized the window on each content change and still
+danced on every event. `attachTouch()` now runs for both window types; if the
+touch window cannot be added it converts the drawing window back to the old
+wrap-content, touchable, follow-the-island mode (and says so in the Helper
+report).
 
 Because the window is screen-wide and horizontally centred, the pill's whole
 horizontal position is the window's `x` offset, and only `applyGeometry()` sets
