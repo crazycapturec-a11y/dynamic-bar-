@@ -3,6 +3,10 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.61
+
+- Fix: the last of the island's sideways wobble on phones without the depth helper. Every frame of the opening and closing animation asked for a new window width, and each of those resizes made the system lay the window out at the new width a frame before it moved it, so the pill stepped sideways and back for the whole animation. The window now grows in a few coarse steps, so an opening card is never clipped, and shrinks once, 650 ms after the island has settled.
+
 ## 1.60
 
 - Fix: the island answers to taps again. 1.58 moved the island's taps into a separate invisible window on every phone, but that window only works when the depth helper is connected, so phones without it got an island that drew and opened by itself yet ignored every tap. Those phones are back to the directly touchable window they have always used, and Lidox now checks before every move that the island can still be touched, so no fallback can leave it deaf again.
