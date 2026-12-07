@@ -86,6 +86,8 @@ class IslandService : Service() {
     private var recomposer: Recomposer? = null
     private var recomposerJob: Job? = null
     private var params: WindowManager.LayoutParams? = null
+    /** The orientation [anchor] was read in. */
+    private var anchorOrientation = -1
     private var scope: CoroutineScope? = null
     private var anchor: IslandAnchor? = null
     private var bannerView: ComposeView? = null
@@ -280,7 +282,14 @@ class IslandService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Rotation moves the camera hole; re-read it and re-anchor the pill.
-        anchor = CutoutAnchor.find(this)
+        // Samsung sends many other config changes too, and for a moment Android
+        // can report no cutout at all: then keep the camera we already know
+        // instead of jumping the island to the middle and back.
+        val fresh = CutoutAnchor.find(this)
+        val known = anchor
+        val sameTurn = newConfig.orientation == anchorOrientation
+        anchor = if (known?.cutout != null && fresh.cutout == null && sameTurn) known else fresh
+        anchorOrientation = newConfig.orientation
         applyGeometry(IslandPrefs.geometry.value)
         applyOrientation()
     }
@@ -333,6 +342,7 @@ class IslandService : Service() {
         // Find the real camera hole instead of assuming a status bar height.
         val cutout = CutoutAnchor.find(this)
         anchor = cutout
+        anchorOrientation = resources.configuration.orientation
 
         val owner = OverlayOwner().also { it.attach() }
         overlayOwner = owner

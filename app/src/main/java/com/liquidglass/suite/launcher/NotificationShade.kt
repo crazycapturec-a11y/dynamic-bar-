@@ -163,12 +163,18 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
         onDismiss()
     }
 
+    // iOS 16 Haptic Touch: hold a card for the big preview (full text, Reply, Mute).
+    var previewing by remember { mutableStateOf<ActiveNotice?>(null) }
+    // A pull down at the top of the list folds the open Stack back.
+    var collapseTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+
     // iOS: a swipe up anywhere puts it away, also over the notification
     // list (the part of the swipe the list doesn't use closes it).
     val dismissNow by androidx.compose.runtime.rememberUpdatedState(onDismiss)
     val closeOnSwipeUp = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             var pulled = 0f
+            var pulledDown = 0f
 
             override fun onPostScroll(
                 consumed: androidx.compose.ui.geometry.Offset,
@@ -184,6 +190,15 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
                 } else if (consumed.y != 0f || available.y > 0f) {
                     pulled = 0f
                 }
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y > 0f) {
+                    pulledDown += available.y
+                    if (pulledDown > 180f) {
+                        pulledDown = 0f
+                        collapseTick++
+                    }
+                } else if (consumed.y != 0f) {
+                    pulledDown = 0f
+                }
                 return androidx.compose.ui.geometry.Offset.Zero
             }
 
@@ -192,6 +207,7 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
                 available: androidx.compose.ui.unit.Velocity,
             ): androidx.compose.ui.unit.Velocity {
                 pulled = 0f
+                pulledDown = 0f
                 if (available.y < -1500f) dismissNow()
                 return androidx.compose.ui.unit.Velocity.Zero
             }
@@ -283,6 +299,8 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
                                 group = true,
                                 messengersFirst = messengersFirst,
                                 limit = Int.MAX_VALUE,
+                                onPreview = { previewing = it },
+                                collapseTick = collapseTick,
                                 onOpen = open,
                             )
                             if (recent.isNotEmpty()) SectionLabel("Today")
@@ -295,6 +313,8 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
                                 messengersFirst = messengersFirst,
                                 limit = Int.MAX_VALUE,
                                 display = displayAs,
+                                onPreview = { previewing = it },
+                                collapseTick = collapseTick,
                                 onOpen = open,
                             )
                         }
@@ -305,6 +325,19 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
 
             // Torch and camera in the bottom corners, with the home bar between.
             BottomBar(context)
+        }
+
+        val shownPreview = previewing
+        if (shownPreview != null) {
+            com.liquidglass.suite.lockscreen.NoticePreviewOverlay(
+                notice = shownPreview,
+                style = cardStyle,
+                onOpen = {
+                    previewing = null
+                    open(shownPreview)
+                },
+                onDismiss = { previewing = null },
+            )
         }
     }
 }

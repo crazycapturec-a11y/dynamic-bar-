@@ -381,11 +381,14 @@ fun DynamicIsland(
     // this the pill fades out and back in again whenever a notification, a status
     // pill or the privacy dot flickers for a frame, which reads as blinking.
     val idleHidden = rememberSteadyHidden(wantHidden)
-    val targetWidth = if (idleHidden) {
+    // The privacy dot sits inside the pill's right end; it no longer widens the
+    // island, so a microphone or camera that keeps switching on and off cannot
+    // make the idle pill grow and shrink.
+    val wantedWidth = if (idleHidden) {
         HiddenSize
     } else {
-        ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * (if (opensWide) 1f else widthScale) +
-            if (dotInside) PrivacyDotRoom else 0.dp).coerceAtMost(if (opensWide) openWidth else maxWidth)
+        ((baseWidth + if (siriSwell) AiExtraWidth else 0.dp) * (if (opensWide) 1f else widthScale))
+            .coerceAtMost(if (opensWide) openWidth else maxWidth)
     }
     val shownLevel by frameAnimate(
         if (idleHidden) 0f else 1f,
@@ -418,7 +421,7 @@ fun DynamicIsland(
     val lastDot = privacyDot ?: heldDot.value
     val dotInAlpha by frameAnimate(if (dotInside) 1f else 0f, FrameSpec.Tween(260))
     val dotOutAlpha by frameAnimate(if (dotOutside) 1f else 0f, FrameSpec.Tween(260))
-    val targetHeight = if (idleHidden) HiddenSize else when (presentation) {
+    val wantedHeight = if (idleHidden) HiddenSize else when (presentation) {
         Presentation.Expanded -> expandedHeight(content)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
@@ -426,6 +429,37 @@ fun DynamicIsland(
         Presentation.Auth -> AuthSize
         else -> RestingHeight + if (siriSwell) AiExtraHeight else 0.dp
     }
+    // Anti-dance: if the small island keeps flipping between sizes by itself,
+    // it holds the bigger one until the flipping stops (see IslandCalm).
+    val calm = remember { IslandCalm() }
+    var calmTick by remember { mutableIntStateOf(0) }
+    val userDriven = presentation == Presentation.Expanded || presentation == Presentation.CardAlert ||
+        presentation == Presentation.WideAlert || presentation == Presentation.FaceId ||
+        presentation == Presentation.Auth || forceExpanded
+    val wasHolding = calm.holding
+    // calmTick is read here so the release timer below recomposes this.
+    val calmNow = SystemClock.uptimeMillis() + calmTick * 0L
+    val calmSize = calm.update(calmNow, wantedWidth.value, wantedHeight.value, userDriven)
+    val holdingNow = calm.holding
+    val targetWidth = calmSize.first.dp
+    val targetHeight = calmSize.second.dp
+    LaunchedEffect(holdingNow, wantedWidth, wantedHeight) {
+        if (holdingNow) {
+            if (!wasHolding) {
+                IslandMotionLog.note(
+                    "calm: island kept flipping by itself (${calm.describe()}); held still. " +
+                        "shows ${presentation.name} $activity, dot=${privacyDot != null}, siri=$aiGlow, hidden=$idleHidden",
+                )
+            }
+            // Let go once it has been quiet long enough.
+            delay((calm.releaseAt - SystemClock.uptimeMillis()).coerceAtLeast(0L) + 50L)
+            calmTick++
+        }
+    }
+    // For the Helper report: the things that change the small island's size.
+    LaunchedEffect(privacyDot != null) { IslandMotionLog.note("privacy dot ${if (privacyDot != null) "on" else "off"}") }
+    LaunchedEffect(aiGlow) { IslandMotionLog.note("siri glow ${if (aiGlow) "on" else "off"}") }
+    LaunchedEffect(idleHidden) { IslandMotionLog.note(if (idleHidden) "hidden (idle)" else "visible") }
     // Settings → Launcher → Motion. Read here, in this composable's
     // own scope: a read inside a helper only recomposes the helper, so the
     // island would keep the style and speed it started with.

@@ -3,6 +3,13 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.55
+
+- Notifications now move like iOS 16, on the lock screen and in Notification Centre: swipe up on the cards to open the full list (it scrolls), swipe down to fold it into a Stack and then into a count.
+- Swipe a card left for Options and Clear (a stack says Clear All); Options now opens the iOS menu: Mute for 1 Hour, Mute for Today, View Settings. Swipe right to open.
+- Hold a card for the big preview in Notification Centre too (it was lock screen only), with a haptic tick. "N more" is now tappable.
+- Fix: the island no longer "dances" (grows and shrinks again and again on its own). If something keeps switching on and off, the island now holds still at one size until it calms down. The camera/microphone dot sits inside the pill instead of widening it, and needs a real use of a second before it shows. The island also keeps its place when Android briefly forgets where the camera is. Each time it calms itself, the Helper report says what was flipping.
+
 ## 1.54
 - New: hold the Control Centre connectivity block (or tap between its buttons) and it grows into the big iOS card: Aeroplane Mode, Quick Share, Mobile Data, Personal Hotspot, Wi-Fi and Bluetooth, each with its name and status. Hold Wi-Fi for nearby networks or Bluetooth for your paired devices.
 - Fix: Notification Centre no longer drops down by itself right after you unlock.

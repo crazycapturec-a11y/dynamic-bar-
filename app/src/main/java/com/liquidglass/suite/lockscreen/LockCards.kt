@@ -22,6 +22,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Velocity
+import com.liquidglass.suite.notify.MuteRules
+import com.liquidglass.suite.notify.SmartPrefs
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -120,8 +136,28 @@ private val CardCorner = 26.dp
 private val CardShape = RoundedCornerShape(CardCorner)
 
 /**
+ * iOS 16 view steps for the lock-screen notifications (pure, unit tested).
+ * Swipe up: Count or Stack opens into the full list. Swipe down: the list
+ * folds into a Stack, a Stack folds into just the count.
+ */
+object NoticeView {
+    fun next(view: Int, up: Boolean): Int = if (up) {
+        DisplayAs.LIST
+    } else {
+        when (view) {
+            DisplayAs.LIST -> DisplayAs.STACK
+            else -> DisplayAs.COUNT
+        }
+    }
+}
+
+/**
  * The notification area of the lock screen. Each app's notifications form a
  * stack; tap a stack to fan it out, tap a card to open it.
+ *
+ * iOS 16 control: swipe up on the cards to open the full list (and scroll it),
+ * swipe down to fold it back into a stack and then into a count. Swipe a card
+ * left for Options (mute, settings) and Clear, right to open; hold for the preview.
  */
 @Composable
 fun NoticeStacks(
@@ -135,42 +171,127 @@ fun NoticeStacks(
     onPreview: ((ActiveNotice) -> Unit)? = null,
     /** iOS Display As: [DisplayAs.STACK], [DisplayAs.COUNT] or [DisplayAs.LIST]. */
     display: Int = DisplayAs.LIST,
+    /** Lock screen: the open list scrolls inside this height, and a pull down at its top folds it. */
+    scrollMax: androidx.compose.ui.unit.Dp? = null,
+    /** Notification Centre: each new value folds the open list back (its own scroll saw a pull down). */
+    collapseTick: Int = 0,
     onOpen: (ActiveNotice) -> Unit,
 ) {
     val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // iOS "Options": the app's notification settings.
+    val haptics = LocalHapticFeedback.current
+    // iOS "Options": a small glass menu under the card (mute, settings).
+    var optionsFor by remember { mutableStateOf<String?>(null) }
     val options: (ActiveNotice) -> Unit = { notice ->
-        runCatching {
-            context.startActivity(
-                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, notice.packageName)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
+        optionsFor = if (optionsFor == notice.key) null else notice.key
     }
     var expanded by remember { mutableStateOf<String?>(null) }
     val open = stacks.firstOrNull { it.first().packageName == expanded && it.size > 1 }
 
-    // Stack and Count fold everything into one place; a tap opens the full list.
-    var showAll by remember { mutableStateOf(false) }
-    LaunchedEffect(notices.isEmpty()) { if (notices.isEmpty()) showAll = false }
-    if (display != DisplayAs.LIST && notices.isNotEmpty()) {
-        if (!showAll) {
-            if (display == DisplayAs.COUNT) {
-                CountPill(notices.size, style) { showAll = true }
-            } else {
-                OneStack(notices, style, onPreview, onOptions = options, onExpand = { showAll = true }, onOpen = onOpen)
-            }
-            return
+    // What shows right now: starts as the Display As setting, swipes change it.
+    var view by remember(display) { mutableIntStateOf(display) }
+    // "N more" tapped, or swiped up past the end: every stack shows.
+    var moreOpen by remember { mutableStateOf(false) }
+    fun step(up: Boolean) {
+        val next = NoticeView.next(view, up)
+        if (next != view) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            view = next
+            expanded = null
+            optionsFor = null
+            if (!up) moreOpen = false
         }
+    }
+    LaunchedEffect(notices.isEmpty()) {
+        if (notices.isEmpty()) {
+            view = display
+            moreOpen = false
+        }
+    }
+    val seenTick = remember { mutableIntStateOf(collapseTick) }
+    LaunchedEffect(collapseTick) {
+        if (collapseTick != seenTick.intValue) {
+            seenTick.intValue = collapseTick
+            if (view == DisplayAs.LIST && display != DisplayAs.LIST) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                view = display
+                expanded = null
+                moreOpen = false
+            }
+        }
+    }
+
+    if (view != DisplayAs.LIST && notices.isNotEmpty()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalSwipe(view) { up -> step(up) }
+                .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f)),
+        ) {
+            if (view == DisplayAs.COUNT) {
+                CountPill(notices.size, style) { step(up = true) }
+            } else {
+                val top = notices.maxByOrNull { it.postedAt }
+                OneStack(
+                    notices,
+                    style,
+                    onPreview,
+                    onOptions = options,
+                    clearLabel = if (notices.size > 1) "Clear All" else "Clear",
+                    onExpand = { step(up = true) },
+                    onOpen = onOpen,
+                )
+                if (top != null && optionsFor == top.key) {
+                    OptionsMenu(top, style) { optionsFor = null }
+                }
+            }
+        }
+        return
+    }
+
+    // The open list. On the lock screen it scrolls; a pull down at its top folds it,
+    // a push up past its end shows the stacks that were folded into "N more".
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pullLimit = with(density) { 64.dp.toPx() }
+    val hidden = if (moreOpen) 0 else stacks.drop(limit).sumOf { it.size }
+    val hiddenNow by rememberUpdatedState(hidden)
+    val fold = remember(view) {
+        object : NestedScrollConnection {
+            var down = 0f
+            var up = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f) down += available.y else if (consumed.y != 0f) down = 0f
+                if (available.y < 0f) up -= available.y else if (consumed.y != 0f) up = 0f
+                if (down > pullLimit) {
+                    down = 0f
+                    step(up = false)
+                } else if (up > pullLimit && hiddenNow > 0) {
+                    up = 0f
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    moreOpen = true
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                down = 0f
+                up = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
+    if (display != DisplayAs.LIST && notices.isNotEmpty()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
             Box(
                 Modifier
                     .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
                     .clickable {
                         expanded = null
-                        showAll = false
+                        moreOpen = false
+                        view = display
                     }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
@@ -182,7 +303,17 @@ fun NoticeStacks(
     Column(
         Modifier
             .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f)),
+            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))
+            .then(
+                if (scrollMax != null) {
+                    Modifier
+                        .heightIn(max = scrollMax)
+                        .nestedScroll(fold)
+                        .verticalScroll(scroll)
+                } else {
+                    Modifier
+                }
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (open != null) {
@@ -230,7 +361,7 @@ fun NoticeStacks(
                 }
             }
             // The stack fans out: each card drops out of the one above it.
-            open.take(5).forEachIndexed { i, notice ->
+            open.take(if (scrollMax != null) open.size else 5).forEachIndexed { i, notice ->
                 SwipeCard(
                     clearable = !notice.ongoing,
                     onClear = { NotificationRelay.dismiss(listOf(notice.key)) },
@@ -240,34 +371,121 @@ fun NoticeStacks(
                 ) {
                     NoticeCard(notice, style, count = 1, onLongClick = onPreview?.let { { it(notice) } }) { onOpen(notice) }
                 }
+                if (optionsFor == notice.key) OptionsMenu(notice, style) { optionsFor = null }
             }
         } else {
-            stacks.take(limit).forEachIndexed { i, stack ->
+            stacks.take(if (moreOpen) stacks.size else limit).forEachIndexed { i, stack ->
                 // A new notification rises into place; swipe a stack away to clear it.
                 SwipeCard(
                     clearable = stack.none { it.ongoing },
                     onClear = { NotificationRelay.dismiss(stack.map { it.key }) },
                     onOptions = { options(stack.first()) },
                     onOpen = { onOpen(stack.first()) },
+                    clearLabel = if (stack.size > 1) "Clear All" else "Clear",
                     modifier = Modifier.cardAppear(stack.first().key, i),
                 ) {
                     NoticeStack(stack, style, onLongClick = onPreview?.let { { it(stack.first()) } }) {
                         if (stack.size > 1) expanded = stack.first().packageName else onOpen(stack.first())
                     }
                 }
+                if (optionsFor == stack.first().key) OptionsMenu(stack.first(), style) { optionsFor = null }
             }
-            val hidden = stacks.drop(limit).sumOf { it.size }
             if (hidden > 0) {
+                // Tap (or push the list up) to see the rest.
                 Text(
                     "$hidden more",
                     color = Color.White.copy(alpha = 0.8f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { moreOpen = true }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
         }
     }
+}
+
+/** A vertical swipe on folded cards: up opens the list, down folds further. Taps and side swipes still reach the cards. */
+private fun Modifier.verticalSwipe(key: Any, onSwipe: (up: Boolean) -> Unit): Modifier = pointerInput(key) {
+    val limit = 36.dp.toPx()
+    var total = 0f
+    detectVerticalDragGestures(
+        onDragStart = { total = 0f },
+        onDragEnd = {
+            if (total < -limit) onSwipe(true) else if (total > limit) onSwipe(false)
+            total = 0f
+        },
+        onDragCancel = { total = 0f },
+    ) { change, delta ->
+        // Taken here, so the lock screen does not unlock and the page does not scroll.
+        change.consume()
+        total += delta
+    }
+}
+
+/**
+ * iOS 16 "Options" after a swipe left: Mute for 1 Hour, Mute for Today and
+ * View Settings, in a small glass menu under the card.
+ */
+@Composable
+private fun OptionsMenu(notice: ActiveNotice, style: CardStyle, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun muteFor(ms: Long, said: String) {
+        SmartPrefs.mute(notice.packageName, ms)
+        android.widget.Toast.makeText(context, "${notice.app} $said", android.widget.Toast.LENGTH_SHORT).show()
+        onClose()
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            Modifier
+                .padding(top = 2.dp, end = 6.dp)
+                .width(250.dp)
+                .cardSurface(style)
+                .clip(CardShape),
+        ) {
+            OptionsRow("Mute for 1 Hour", "\uD83D\uDD15", style) {
+                muteFor(MuteRules.HOUR_MS, "muted for an hour")
+            }
+            OptionsLine(style)
+            OptionsRow("Mute for Today", "\uD83D\uDD15", style) {
+                val now = System.currentTimeMillis()
+                muteFor(MuteRules.untilMidnight(now, java.util.TimeZone.getDefault().getOffset(now).toLong()), "muted until tomorrow")
+            }
+            OptionsLine(style)
+            OptionsRow("View Settings", "\u2699\uFE0F", style) {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, notice.packageName)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                onClose()
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionsRow(label: String, glyph: String, style: CardStyle, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = style.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(glyph, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun OptionsLine(style: CardStyle) {
+    Box(Modifier.fillMaxWidth().height(0.6.dp).background(style.text.copy(alpha = 0.15f)))
 }
 
 /**
@@ -281,6 +499,7 @@ private fun OneStack(
     style: CardStyle,
     onPreview: ((ActiveNotice) -> Unit)?,
     onOptions: (ActiveNotice) -> Unit,
+    clearLabel: String = "Clear",
     onExpand: () -> Unit,
     onOpen: (ActiveNotice) -> Unit,
 ) {
@@ -297,6 +516,7 @@ private fun OneStack(
         onClear = { NotificationRelay.dismiss(clearable.map { it.key }) },
         onOptions = { onOptions(top) },
         onOpen = tap,
+        clearLabel = clearLabel,
         modifier = Modifier.cardAppear("stack:" + top.key, 0),
     ) {
         Box(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))) {
@@ -436,6 +656,7 @@ fun NoticeCard(
     val k = (LocalConfiguration.current.screenHeightDp / 820f).coerceIn(0.88f, 1f)
     // iOS: no ripple; the card sinks a little under the finger and springs back.
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(
         if (pressed) 0.965f else 1f,
@@ -455,7 +676,13 @@ fun NoticeCard(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
-                onLongClick = onLongClick,
+                // iOS Haptic Touch: a firm tick as the preview opens.
+                onLongClick = onLongClick?.let { preview ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        preview()
+                    }
+                },
             )
             .padding(start = 14.dp * k, end = 16.dp * k, top = 12.dp * k, bottom = 12.dp * k),
         verticalAlignment = Alignment.CenterVertically,
