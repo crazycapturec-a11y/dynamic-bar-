@@ -407,13 +407,15 @@ class IslandService : Service() {
                 )
             }
         }
-        // The island's view is as wide as the screen-wide window, so nothing is
-        // ever re-centred when the island changes size: the island is centred
-        // inside the view by Compose, in the same frame it is drawn. (A
-        // wrap-content view was re-centred a frame late, which showed as a small
-        // sideways bump on every open and close.) attachTouch() puts this back
-        // to wrap-content if the steady window has to be abandoned.
-        val steadyWidth = true
+        // Inside the steady window the island's view is as wide as the window,
+        // so nothing is ever re-centred when the island changes size: Compose
+        // centres it in the same frame it is drawn. (A wrap-content view was
+        // re-centred a frame late, which showed as a small sideways bump on
+        // every open and close.) The touch window is only proven to deliver
+        // touches on accessibility overlays, so the app-overlay case keeps the
+        // wrap-content, directly-touchable window it has always used.
+        val steady = windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        val steadyWidth = steady
         // A tap anywhere outside the island folds it back to the resting pill.
         val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
             setViewTreeLifecycleOwner(owner)
@@ -430,22 +432,31 @@ class IslandService : Service() {
         }
         islandView = compose
 
-        // The drawing window is screen-wide and never resizes sideways: the
-        // island is centred inside it, and a small invisible window takes the
+        // The steady window is screen-wide and never resizes sideways: the
+        // island is centred inside it and a small invisible window takes the
         // taps. Resizing an overlay window on every content change is what made
         // the island step left and right on One UI - the system paints the old
-        // frame at the new window's left edge for a few frames - and that only
-        // ever worked when the depth helper was bound. It is now used for both
-        // overlay types. If the touch window cannot be added, attachTouch
-        // falls back to the old follow-the-island window.
-        fixedWidth = true
+        // frame at the new window's left edge for a few frames.
+        //
+        // v1.58 enabled it for app overlays too and left such phones deaf: the
+        // touch window is only proven to deliver touches on an accessibility
+        // overlay, so an app overlay keeps a directly touchable window. See
+        // attachTouch() for the fallback and applyGeometry() for the invariant
+        // that keeps an app-overlay window touchable at all times.
+        fixedWidth = steady
         val layout = WindowManager.LayoutParams(
-            CutoutAnchor.screenSize(this).first,
+            if (fixedWidth) CutoutAnchor.screenSize(this).first else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                (
+                    if (fixedWidth) {
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    } else {
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                    }
+                    ) or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -503,10 +514,10 @@ class IslandService : Service() {
                 IslandMotionLog.window("size $size")
             }
         }
-        attachTouch(manager, windowType)
+        if (fixedWidth) attachTouch(manager, windowType)
         IslandMotionLog.steady = fixedWidth
         IslandMotionLog.note(
-            "island window added: " + if (fixedWidth) "steady screen-wide" else "app overlay, follows the island",
+            "island window added: " + if (fixedWidth) "steady screen-wide, taps via touch window" else "app overlay, follows the island, taps direct",
         )
         attachBanner(manager, windowType, owner)
         sidePill.attach(manager, windowType)
@@ -568,6 +579,36 @@ class IslandService : Service() {
         touchWidth = widthPx
         touchHeight = heightPx
         placeTouch()
+    }
+
+    /**
+     * The island must always be able to take a tap. A window is only allowed to
+     * be touch-through while a touch window is actually in place to take the
+     * taps; anything else is a pill that draws and animates but never answers,
+     * which is exactly what v1.58 produced on phones without the depth helper.
+     * Called before every geometry and touchability write, so a half-finished
+     * fallback cannot leave the island deaf.
+     */
+    private fun ensureReachable() {
+        val draw = params ?: return
+        val manager = windowManager ?: return
+        if (fixedWidth && touchView != null) return
+        val touchThrough = draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
+        if (!touchThrough && draw.width != WindowManager.LayoutParams.WRAP_CONTENT) return
+        fixedWidth = false
+        draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        draw.width = WindowManager.LayoutParams.WRAP_CONTENT
+        islandView?.let { island ->
+            runCatching {
+                island.layoutParams = (island.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = FrameLayout.LayoutParams.WRAP_CONTENT
+                }
+            }
+        }
+        IslandMotionLog.steady = false
+        IslandMotionLog.note("island made touchable again: no touch window was in place")
+        runCatching { manager.updateViewLayout(composeView, draw) }
     }
 
     /**
@@ -672,6 +713,7 @@ class IslandService : Service() {
 
     /** While the idle island is hidden, taps go straight to the app underneath. */
     private fun setIslandTouchable(touchable: Boolean) {
+        ensureReachable()
         val view: android.view.View = (if (fixedWidth) touchView else composeView) ?: return
         val layout = (if (fixedWidth) touchParams else params) ?: return
         val flags = if (touchable) {
@@ -778,6 +820,7 @@ class IslandService : Service() {
     }
 
     private fun applyGeometry(geometry: IslandGeometry) {
+        ensureReachable()
         val layout = params ?: return
         val manager = windowManager ?: return
         val current = anchor ?: CutoutAnchor.find(this).also { anchor = it }

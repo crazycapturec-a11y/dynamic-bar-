@@ -3,6 +3,10 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.60
+
+- Fix: the island answers to taps again. 1.58 moved the island's taps into a separate invisible window on every phone, but that window only works when the depth helper is connected, so phones without it got an island that drew and opened by itself yet ignored every tap. Those phones are back to the directly touchable window they have always used, and Lidox now checks before every move that the island can still be touched, so no fallback can leave it deaf again.
+
 ## 1.59
 
 - Type now has iOS tracking: every size is set slightly tighter, and the tightening grows with the text, the way SF Pro is set on an iPhone. It applies everywhere at once - the island, Control Centre, banners, lock screen, launcher and Settings - and it is the change you notice at a glance.
