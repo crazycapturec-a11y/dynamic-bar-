@@ -100,9 +100,9 @@ internal object BatteryRules {
  * Pure (no Android), so it is unit tested.
  */
 internal class ChargePopup(
-    private val holdMs: () -> Long?,
     /** Clock for the plug-in grace time (elapsedRealtime on the phone, fake in tests). */
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val holdMs: () -> Long?,
 ) {
 
     sealed interface Act {

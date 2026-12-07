@@ -80,7 +80,7 @@ class SystemEventsTest {
     @Test
     fun `charging on hold pops up once`() {
         var clock = 0L
-        val popup = ChargePopup({ 2_000L }, { clock })
+        val popup = ChargePopup(now = { clock }) { 2_000L }
         popup.read(IslandContent.Charging(80, false), first = false)
         popup.timeUp()
         clock = 60_000L
@@ -93,7 +93,7 @@ class SystemEventsTest {
     @Test
     fun `not charging right after plugging in is not on hold`() {
         var clock = 0L
-        val popup = ChargePopup({ 2_000L }, { clock })
+        val popup = ChargePopup(now = { clock }) { 2_000L }
         val blip = IslandContent.Charging(40, false, paused = true)
         // The plug-in animation says Charging, not On Hold.
         assertEquals(ChargePopup.Act.Show(blip.copy(paused = false), 2_000L), popup.read(blip, first = false))
