@@ -146,13 +146,24 @@ fun ControlCenter(onDismiss: () -> Unit) {
     var canWrite by remember { mutableStateOf(QuickSettings.canWriteSettings(context)) }
     var brightness by remember { mutableFloatStateOf(QuickSettings.systemBrightness(context)) }
 
+    // Tapped switches show their new state at once (see PendingSwitches);
+    // a switch the helper is still pressing ignores more taps.
+    var holds by remember { mutableStateOf<Map<SystemSwitch, PendingSwitches.Hold>>(emptyMap()) }
+    var inFlight by remember { mutableStateOf<Set<SystemSwitch>>(emptySet()) }
+    fun shown(real: QuickSettings.State): QuickSettings.State {
+        if (holds.isEmpty()) return real
+        val (state, waiting) = PendingSwitches.apply(real, holds, android.os.SystemClock.elapsedRealtime())
+        if (waiting.size != holds.size) holds = waiting
+        return state
+    }
+
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             canWrite = QuickSettings.canWriteSettings(context)
             if (canWrite) brightness = QuickSettings.systemBrightness(context)
             var tick = 0
             while (true) {
-                state = QuickSettings.read(context)
+                state = shown(QuickSettings.read(context))
                 if (tick % 3 == 0) net = withContext(Dispatchers.IO) { readNet(context) }
                 tick++
                 delay(1_000L)
@@ -161,7 +172,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
     }
 
     fun refresh() {
-        state = QuickSettings.read(context)
+        state = shown(QuickSettings.read(context))
     }
 
     // A short message at the top of the panel (never a jump to Settings).
@@ -178,10 +189,21 @@ fun ControlCenter(onDismiss: () -> Unit) {
     // Bluetooth alone can still use Android's own Allow pop-up without it.
     fun flip(switch: SystemSwitch, fallback: (() -> Unit)? = null) {
         if (SystemToggles.available()) {
+            // Tapping again while the helper is still busy would only switch it back.
+            if (switch in inFlight) return
+            PendingSwitches.value(switch, state)?.let { current ->
+                val hold = PendingSwitches.Hold(!current, android.os.SystemClock.elapsedRealtime() + PendingSwitches.HOLD_MS)
+                holds = holds + (switch to hold)
+                state = PendingSwitches.with(switch, state, !current)
+            }
+            inFlight = inFlight + switch
             SystemToggles.press(switch) { ok ->
+                inFlight = inFlight - switch
                 if (ok) {
                     refresh()
                 } else {
+                    holds = holds - switch
+                    refresh()
                     message = CcMessage(
                         "Couldn\u2019t switch ${switch.label}",
                         "Details saved in Settings \u2192 Control Centre \u2192 Helper report.",

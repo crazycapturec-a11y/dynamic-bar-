@@ -3,6 +3,17 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.53
+
+Installs over 1.52 (or tap Install on the Software Update banner).
+
+**Control Centre switches change the moment you tap them, like iPhone.** Your helper report showed Bluetooth pressed 14 times in 25 seconds, and every press worked. The helper needs a second or two to press Samsung's switch, and Bluetooth or Wi-Fi need a moment more to really turn on. During that time our button didn't change, so it got tapped again, and every extra tap switched it straight back.
+- The button now turns on (or off) as soon as you tap it, and stays that way while the phone catches up.
+- Extra taps on a switch the helper is still pressing are ignored, so it can't flip back and forth any more.
+- If the switch really didn't move after 6 seconds, the button goes back to the real state.
+
+Versions 1.48 to 1.52 already made the helper check that each switch really moved, and it no longer taps a switch that isn't on screen.
+
 ## 1.52
 
 Installs over 1.51 (or tap Install on the Software Update banner).
