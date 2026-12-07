@@ -38,6 +38,8 @@ object StatusPills {
         if ((pills && IslandPrefs.headsetPill.value) || IslandPrefs.playSuggestion.value) HeadsetPill.start(context)
         if (pills && SmartPrefs.focusPill.value) FocusPill.start(context)
         if (SmartPrefs.privacyDots.value) PrivacyWatch.start(context)
+        // Hotspot, watches / accessories, the music card's output line.
+        SystemEvents.start(context)
     }
 
     fun stop(context: Context) {
@@ -47,6 +49,7 @@ object StatusPills {
         HeadsetPill.stop(context)
         FocusPill.stop(context)
         PrivacyWatch.stop(context)
+        SystemEvents.stop(context)
     }
 }
 

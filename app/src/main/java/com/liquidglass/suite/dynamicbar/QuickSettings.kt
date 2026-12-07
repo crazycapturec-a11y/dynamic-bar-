@@ -119,6 +119,7 @@ object QuickSettings {
         }
         runCatching { manager.registerTorchCallback(callback, Handler(Looper.getMainLooper())) }
             .onSuccess { torchWatcher = callback }
+        runCatching { loadTorchLevels(context.applicationContext) }
     }
 
     /** True when the phone has a flash we can drive. */
@@ -149,6 +150,44 @@ object QuickSettings {
                 CameraCharacteristics.LENS_FACING_BACK
         } ?: withFlash.firstOrNull()
     }.getOrNull()
+
+    /**
+     * Torch brightness steps (Android 13+ phones that support it), or 1 when
+     * the flash is only on / off. Read once; the island's torch card shows a
+     * brightness bar when this is above 1.
+     */
+    @Volatile
+    var torchMaxLevel: Int = 1
+        private set
+
+    @Volatile
+    var torchLevel: Int = 1
+        private set
+
+    fun loadTorchLevels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val camera = flashCamera(manager) ?: return
+        runCatching {
+            val max = manager.getCameraCharacteristics(camera)
+                .get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+            torchMaxLevel = max.coerceAtLeast(1)
+            torchLevel = manager.getTorchStrengthLevel(camera).coerceIn(1, torchMaxLevel)
+        }
+    }
+
+    /** Sets the torch brightness (1..[torchMaxLevel]); turns it on if it was off. */
+    fun setTorchLevel(context: Context, level: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || torchMaxLevel <= 1) return
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val camera = flashCamera(manager) ?: return
+        val value = level.coerceIn(1, torchMaxLevel)
+        runCatching { manager.turnOnTorchWithStrengthLevel(camera, value) }
+            .onSuccess {
+                torchLevel = value
+                torchOn = true
+            }
+    }
 
     /** The torch's real state, pushed here by the camera torch callback. */
     fun syncTorch(on: Boolean) {

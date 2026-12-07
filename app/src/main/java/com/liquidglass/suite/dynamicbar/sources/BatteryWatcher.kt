@@ -52,8 +52,15 @@ internal object BatteryRules {
             val full = status == BatteryManager.BATTERY_STATUS_FULL || percent >= 100
             // Only a wall charger counts as fast; USB ports and wireless pads are slow.
             val fast = plugged == BatteryManager.BATTERY_PLUGGED_AC
+            val wireless = plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+            // Cable in but the phone stopped charging (Protect battery, too warm): On Hold.
+            val paused = !full && status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
             return BatteryDecision(
-                charging = if (chargingCard) IslandContent.Charging(percent, fast, full) else null,
+                charging = if (chargingCard) {
+                    IslandContent.Charging(percent, fast, full, wireless = wireless, paused = paused)
+                } else {
+                    null
+                },
                 showLow = false,
                 lowWarned = false,
             )
@@ -106,6 +113,7 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
     private var session = false
     private var visible = false
     private var fullShown = false
+    private var pausedShown = false
 
     /** One battery reading; [card] is null when unplugged (or charging cards are off). */
     fun read(card: IslandContent.Charging?, first: Boolean): Act {
@@ -113,12 +121,14 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
             session = false
             visible = false
             fullShown = false
+            pausedShown = false
             return Act.Hide
         }
         val hold = holdMs()
         if (!session) {
             session = true
             fullShown = card.full
+            pausedShown = card.paused
             // Already charging when the island started: no replay (unless "Always").
             if (first && hold != null) return Act.None
             visible = true
@@ -126,10 +136,17 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
         }
         if (visible) {
             if (card.full) fullShown = true
+            if (card.paused) pausedShown = true
             return Act.Update(card)
         }
         if (card.full && !fullShown) {
             fullShown = true
+            visible = true
+            return Act.Show(card, ChargeHold.FULL_MS)
+        }
+        // Charging stopped to protect the battery: "Charging On Hold" once, like the iPhone.
+        if (card.paused && !pausedShown) {
+            pausedShown = true
             visible = true
             return Act.Show(card, ChargeHold.FULL_MS)
         }
@@ -175,13 +192,15 @@ object BatteryWatcher {
                 // A fresh start time, so the plug-in (or "Fully charged") animation plays.
                 IslandController.clearCharging()
                 val card = act.card
-                IslandController.showCharging(card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L)
+                IslandController.showCharging(
+                    card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L, card.wireless, card.paused,
+                )
                 act.hideAfterMs?.let { main.postDelayed(hideCharging, it) }
             }
             is ChargePopup.Act.Update -> {
                 val card = act.card
                 val alertMs = IslandController.chargingAlertMs() ?: 3_000L
-                IslandController.showCharging(card.percent, card.fast, card.full, alertMs)
+                IslandController.showCharging(card.percent, card.fast, card.full, alertMs, card.wireless, card.paused)
             }
             ChargePopup.Act.Hide -> {
                 main.removeCallbacks(hideCharging)

@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import androidx.core.content.ContextCompat
@@ -118,6 +120,92 @@ object CallActions {
             ?: return false
         return runCatching { telecom.endCall() }.getOrDefault(false)
     }
+
+    /** Is the call on the loudspeaker? */
+    fun speakerOn(audio: AudioManager): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn
+        }
+    }.getOrDefault(false)
+
+    /**
+     * Mute in the island: the call notification's own Mute button when it has
+     * one, otherwise the phone's microphone mute. If the phone ignores it, the
+     * call screen opens so it can be done there.
+     */
+    fun toggleMute(context: Context) {
+        val app = context.applicationContext
+        val call = CallNotices.current
+        if (CallNotices.send(call?.mute)) {
+            refreshSoon()
+            return
+        }
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audio == null) {
+            openCallScreen(app)
+            return
+        }
+        val before = runCatching { audio.isMicrophoneMute }.getOrDefault(false)
+        runCatching { audio.isMicrophoneMute = !before }
+        main.postDelayed({
+            val now = runCatching { audio.isMicrophoneMute }.getOrDefault(before)
+            if (now == before) openCallScreen(app)
+            PhoneWatcher.republish()
+        }, VERIFY_MS)
+    }
+
+    /** Speaker in the island: the notification's button, else the phone's loudspeaker route. */
+    fun toggleSpeaker(context: Context) {
+        val app = context.applicationContext
+        val call = CallNotices.current
+        if (CallNotices.send(call?.speaker)) {
+            refreshSoon()
+            return
+        }
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audio == null) {
+            openCallScreen(app)
+            return
+        }
+        val before = speakerOn(audio)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (before) {
+                    audio.clearCommunicationDevice()
+                } else {
+                    audio.availableCommunicationDevices
+                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        ?.let { audio.setCommunicationDevice(it) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audio.isSpeakerphoneOn = !before
+            }
+        }
+        main.postDelayed({
+            if (speakerOn(audio) == before) openCallScreen(app)
+            PhoneWatcher.republish()
+        }, VERIFY_MS)
+    }
+
+    /** Hold: only the phone app can do it; its own button when there is one, else its call screen. */
+    fun toggleHold(context: Context) {
+        val call = CallNotices.current
+        if (CallNotices.send(call?.hold)) {
+            refreshSoon()
+            return
+        }
+        openCallScreen(context.applicationContext)
+    }
+
+    private fun refreshSoon() {
+        main.postDelayed({ PhoneWatcher.republish() }, VERIFY_MS)
+    }
+
+    private const val VERIFY_MS = 450L
 
     fun openDialer(context: Context) {
         AppLaunch.start(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))

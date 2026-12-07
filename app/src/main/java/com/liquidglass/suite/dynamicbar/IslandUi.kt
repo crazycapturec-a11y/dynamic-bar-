@@ -13,6 +13,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -518,6 +524,22 @@ fun DynamicIsland(
         FrameSpec.Tween(if (glassOn) 380 else 200),
     )
     val fillAlpha = 1f - (1f - IslandLook.glassAlpha(glassTint)) * glassLevel
+    // Glow look: black like the iPhone with a soft light in the App style colours.
+    val appStyle by IslandPrefs.appStyle.collectAsState()
+    val glowPair = remember(appStyle) { IslandLook.glowColors(appStyle).let { Color(it.first) to Color(it.second) } }
+    val glowCardOn = islandLook == IslandLook.GLOW && !idleHidden &&
+        (presentation == Presentation.Expanded || presentation == Presentation.CardAlert)
+    val cardGlowLevel by frameAnimate(
+        if (glowCardOn) 1f else 0f,
+        FrameSpec.Tween(if (glowCardOn) 460 else 200),
+    )
+    val glowClock = rememberFrameMillis(active = cardGlowLevel > 0.001f)
+
+    // Swipe the island sideways to bring the next activity in (iPhone).
+    val swipe = remember { Animatable(0f) }
+    val canSwitch = (secondary != null || tertiary != null) &&
+        (presentation == Presentation.Compact || presentation == Presentation.Expanded)
+    val canSwitchNow by rememberUpdatedState(canSwitch)
     // Pull down: "Search or Ask" (iOS 27) or Control Centre (Settings → Dynamic Island).
     val pullAction by IslandPrefs.pullAction.collectAsState()
     val pullNow by rememberUpdatedState(pullAction)
@@ -613,6 +635,11 @@ fun DynamicIsland(
                 Modifier
                     .offset(x = offsetX)
                     .size(RestingHeight)
+                    // Tap the bubble: that activity takes the island.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAction(IslandAction.FocusRight)
+                    }
                     .graphicsLayer {
                         alpha = ((split - 0.45f) / 0.55f).coerceIn(0f, 1f)
                         val s = 0.55f + 0.45f * split
@@ -646,6 +673,10 @@ fun DynamicIsland(
                 Modifier
                     .offset(x = -offsetX)
                     .size(RestingHeight)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAction(IslandAction.FocusLeft)
+                    }
                     .graphicsLayer {
                         alpha = ((splitLeft - 0.45f) / 0.55f).coerceIn(0f, 1f)
                         val s = 0.55f + 0.45f * splitLeft
@@ -671,10 +702,17 @@ fun DynamicIsland(
             Modifier
                 // Below resting height (shrinking into the camera) it stays centred on the camera.
                 .offset(y = ((RestingHeight - boxHeight) / 2).coerceAtLeast(0.dp))
+                // Follows a sideways swipe a little, like it is being pushed.
+                .graphicsLayer {
+                    val limit = 14.dp.toPx()
+                    val v = swipe.value * 0.3f
+                    translationX = v.coerceIn(-limit, limit)
+                }
                 .width(boxWidth)
                 .height(boxHeight)
                 .beatHalo({ ringLevel }, beatClock, { bpm }, { cornerPx })
                 .noticeHalo({ if (glassOutline) 0f else outlineLevel }, { heldNoticeColor.value }, { cornerPx })
+                .cardHalo({ cardGlowLevel }, { glowPair }, { cornerPx }, glowClock)
                 .shadow(
                     // No shadow under glass: it would show through as a smudge.
                     elevation = (if (opening) 22.dp else 8.dp) * (1f - glassLevel),
@@ -769,6 +807,28 @@ fun DynamicIsland(
                         scope.launch { pull.snapTo(pull.value + amount) }
                     }
                 }
+                // Swipe left: the next activity (right bubble); right: the previous one.
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    val settle = { scope.launch { swipe.animateTo(0f, spring(0.6f, 420f)) } }
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = {
+                            if (canSwitchNow && abs(dx) > 40.dp.toPx()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAction(if (dx < 0f) IslandAction.SwitchNext else IslandAction.SwitchPrevious)
+                            }
+                            settle()
+                        },
+                        onDragCancel = { settle() },
+                    ) { change, amount ->
+                        if (canSwitchNow) {
+                            change.consume()
+                            dx += amount
+                            scope.launch { swipe.snapTo(dx) }
+                        }
+                    }
+                }
                 .drawWithContent {
                     if (glowPhase != null) drawSiriGlow(glowPhase.value, glow, orbLevel, corner.toPx())
                     drawContent()
@@ -787,7 +847,8 @@ fun DynamicIsland(
                     }
                 }
                 .beatRim({ ringLevel }, beatClock, { bpm }, { cornerPx })
-                .noticeRim({ outlineLevel }, { glassOutline }, { heldNoticeColor.value }, { cornerPx }),
+                .noticeRim({ outlineLevel }, { glassOutline }, { heldNoticeColor.value }, { cornerPx })
+                .cardRim({ cardGlowLevel }, { glowPair }, { cornerPx }, glowClock),
             contentAlignment = Alignment.Center,
         ) {
             IslandBodies(
@@ -1105,13 +1166,19 @@ private fun compactKind(content: IslandContent): String = when (content) {
  */
 private fun expandedHeight(content: IslandContent): Dp = when (content) {
     IslandContent.Idle -> 84.dp
-    is IslandContent.Music -> 182.dp
-    is IslandContent.Call -> 92.dp
+    is IslandContent.Music -> 194.dp
+    // Ringing: one row with Decline / Answer. Live call: a second row of Mute, Speaker, Hold, End.
+    is IslandContent.Call -> if (content.incoming) 92.dp else 146.dp
     is IslandContent.Charging -> 92.dp
     is IslandContent.Timer -> 96.dp
     is IslandContent.Notice -> 116.dp
-    is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 92.dp else 88.dp
-    is IslandContent.Live -> 132.dp
+    is IslandContent.Status -> when {
+        content.action == StatusAction.PlayMusic -> 92.dp
+        // The tall torch card with its brightness bar (phones that can dim the torch).
+        content.kind == StatusKind.Torch && QuickSettings.torchMaxLevel > 1 -> 138.dp
+        else -> 88.dp
+    }
+    is IslandContent.Live -> liveExpandedHeight(content)
 }
 
 /** Inside padding of every open card: clear of the round corners, like iOS. */
@@ -1341,23 +1408,40 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
             emerge,
             leading = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(GlyphKind.Answer, IosGreen, 14.dp)
+                    Glyph(GlyphKind.Answer, if (content.onHold) IosOrange else IosGreen, 14.dp)
                     Spacer(Modifier.width(5.dp))
                     SmallLabel(
-                        if (content.incoming) "Call" else formatTime(rememberCallElapsed(content)),
-                        IosGreen,
+                        when {
+                            content.incoming -> "Call"
+                            content.onHold -> "On Hold"
+                            else -> formatTime(rememberCallElapsed(content))
+                        },
+                        if (content.onHold) IosOrange else IosGreen,
                     )
                 }
             },
-            trailing = { Waveform(IosGreen, 4, 14.dp, !content.incoming) },
+            // The waveform follows your voice; muted shows the red slashed mic.
+            trailing = {
+                if (content.muted && !content.incoming) {
+                    PopIn(from = 0.5f) { EventGlyph(EventIcon.MicOff, IosRed, 16.dp) }
+                } else {
+                    Waveform(IosGreen, 4, 14.dp, !content.incoming && !content.onHold)
+                }
+            },
         )
 
         is IslandContent.Charging -> {
-            val colour = chargeColor(content.percent, content.full)
+            val colour = if (content.paused) IosOrange else chargeColor(content.percent, content.full)
             Split(
                 emerge,
-                leading = { Bolt(colour, 14.dp, content.fast && !content.full) },
-                trailing = { SmallLabel(if (content.full) "Full" else "${content.percent}%", if (content.full) colour else Color.White) },
+                leading = {
+                    when {
+                        content.paused -> Glyph(GlyphKind.Pause, colour, 14.dp)
+                        content.wireless && !content.full -> EventGlyph(EventIcon.Wireless, colour, 16.dp)
+                        else -> Bolt(colour, 14.dp, content.fast && !content.full)
+                    }
+                },
+                trailing = { SmallLabel(if (content.full) "Full" else "${content.percent}%", if (content.full || content.paused) colour else Color.White) },
             )
         }
 
@@ -1380,7 +1464,7 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
 
         is IslandContent.Status -> Split(
             emerge,
-            leading = { Glyph(statusGlyph(content.kind), content.accent, 15.dp) },
+            leading = { StatusIcon(content.kind, content.detail, content.accent, 15.dp) },
             trailing = { SmallLabel(content.title) },
         )
 
@@ -1496,26 +1580,66 @@ private fun WideAlertBody(content: IslandContent, emerge: Float) {
                 }
             }
 
+            // A watch or accessory: its symbol and name left, Connected right.
+            StatusKind.Bluetooth -> Split(
+                emerge,
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PopIn { StatusIcon(content.kind, content.detail, content.accent, 18.dp) }
+                        Spacer(Modifier.width(6.dp))
+                        AlertLabel(content.detail.substringAfter("\u00b7 "), Color.White)
+                    }
+                },
+                trailing = { AlertLabel(content.title, content.accent) },
+            )
+
             else -> Split(
                 emerge,
-                leading = { PopIn { Glyph(statusGlyph(content.kind), content.accent, 20.dp) } },
+                leading = { PopIn { StatusIcon(content.kind, content.detail, content.accent, 20.dp) } },
                 trailing = { AlertLabel(content.title, Color.White) },
             )
         }
 
         is IslandContent.Charging -> {
-            val colour = chargeColor(content.percent, content.full)
+            val colour = if (content.paused) IosOrange else chargeColor(content.percent, content.full)
             Split(
                 emerge,
-                leading = { AlertLabel(if (content.full) "Charged" else "Charging", Color.White) },
+                leading = {
+                    AlertLabel(
+                        when {
+                            content.full -> "Charged"
+                            content.paused -> "On Hold"
+                            content.wireless -> "Wireless"
+                            else -> "Charging"
+                        },
+                        Color.White,
+                    )
+                },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AlertLabel("${content.percent}%", colour)
                         Spacer(Modifier.width(6.dp))
-                        FillingBattery(content.percent, colour, 13.dp, bolt = !content.full)
+                        FillingBattery(content.percent, colour, 13.dp, bolt = !content.full && !content.paused)
                     }
                 },
             )
+        }
+
+        // Recording starts as the wider pill: the red dot left, the time right.
+        is IslandContent.Live -> if (content.kind == LiveKind.Recording) {
+            Split(
+                emerge,
+                leading = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PulsingDot(content.accent, 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        AlertLabel("Recording", Color.White)
+                    }
+                },
+                trailing = { AlertLabel(liveShortText(content), content.accent) },
+            )
+        } else {
+            CompactBody(content, emerge)
         }
 
         else -> CompactBody(content, emerge)
@@ -1533,13 +1657,17 @@ private fun BubbleContent(content: IslandContent) {
             } else {
                 Waveform(content.accent, 3, 13.dp, content.playing)
             }
-        is IslandContent.Call -> Glyph(GlyphKind.Answer, IosGreen, 15.dp)
+        is IslandContent.Call -> Glyph(GlyphKind.Answer, if (content.onHold) IosOrange else IosGreen, 15.dp)
         is IslandContent.Timer -> {
             val remaining by rememberRemaining(content)
             TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 20.dp)
         }
-        is IslandContent.Status -> Glyph(statusGlyph(content.kind), content.accent, 15.dp)
-        is IslandContent.Charging -> Bolt(chargeColor(content.percent, content.full), 14.dp, false)
+        is IslandContent.Status -> StatusIcon(content.kind, content.detail, content.accent, 15.dp)
+        is IslandContent.Charging -> if (content.paused) {
+            Glyph(GlyphKind.Pause, IosOrange, 13.dp)
+        } else {
+            Bolt(chargeColor(content.percent, content.full), 14.dp, false)
+        }
         is IslandContent.Notice -> Artwork(content.icon, 22.dp, 11.dp)
         is IslandContent.Live -> LiveBubble(content)
     }
@@ -1566,7 +1694,7 @@ private fun Expanded(
         is IslandContent.Timer -> ExpandedTimer(content, onAction)
         is IslandContent.Notice -> ExpandedNotice(content, onAction)
         is IslandContent.Status -> ExpandedStatus(content, onAction)
-        is IslandContent.Live -> ExpandedLive(content) { onAction(IslandAction.OpenSource) }
+        is IslandContent.Live -> ExpandedLive(content, onAction)
     }
 }
 
@@ -1608,6 +1736,20 @@ private fun ExpandedMusic(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // Where the sound plays: Phone, or the buds / speaker (tap AirPlay to change).
+                val output by com.liquidglass.suite.dynamicbar.sources.AudioRoute.output.collectAsState()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(GlyphKind.AirPlay, content.accent, 11.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = output,
+                        color = content.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Waveform(content.accent, 6, 22.dp, content.playing)
@@ -1703,12 +1845,61 @@ private fun PlainButton(kind: GlyphKind, size: Dp, tint: Color = Color.White, on
  */
 @Composable
 private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -> Unit) {
-    Row(
+    if (content.incoming) {
+        CallHeader(content, onAction, Modifier.fillMaxSize().padding(horizontal = CardSide - 4.dp, vertical = 14.dp))
+        return
+    }
+    // iPhone in-call card: who and how long on top, then Mute, Speaker, Hold and the red End.
+    Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = CardSide - 4.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = CardSide - 4.dp, end = CardSide - 4.dp, top = 16.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        CallHeader(content, onAction, Modifier.fillMaxWidth())
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PopIn(delayMs = 100L, from = 0.5f) {
+                CallControl(
+                    label = if (content.muted) "Unmute" else "Mute",
+                    on = content.muted,
+                    onClick = { onAction(IslandAction.CallMute) },
+                ) { tint -> EventGlyph(if (content.muted) EventIcon.MicOff else EventIcon.Mic, tint, 20.dp) }
+            }
+            PopIn(delayMs = 140L, from = 0.5f) {
+                CallControl(
+                    label = "Speaker",
+                    on = content.speaker,
+                    onClick = { onAction(IslandAction.CallSpeaker) },
+                ) { tint -> EventGlyph(EventIcon.Speaker, tint, 20.dp) }
+            }
+            PopIn(delayMs = 180L, from = 0.5f) {
+                CallControl(
+                    label = if (content.onHold) "Resume" else "Hold",
+                    on = content.onHold,
+                    onClick = { onAction(IslandAction.CallHold) },
+                ) { tint -> Glyph(GlyphKind.Pause, tint, 18.dp) }
+            }
+            PopIn(delayMs = 220L, from = 0.5f) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RoundButton(GlyphKind.Decline, 44.dp, Red, iconColor = Color.White) {
+                        onAction(IslandAction.Decline)
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text("End", color = MutedWhite, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+/** Photo, the small grey line (\"mobile\" or the call time) and the name; Decline / Answer while ringing. */
+@Composable
+private fun CallHeader(content: IslandContent.Call, onAction: (IslandAction) -> Unit, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         val photo = content.photo
         if (photo != null) {
             PopIn(from = 0.6f) { Artwork(photo, 48.dp, 24.dp) }
@@ -1731,8 +1922,16 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = if (content.incoming) "mobile" else formatTime(rememberCallElapsed(content)),
-                color = if (content.incoming) MutedWhite else Green,
+                text = when {
+                    content.incoming -> "mobile"
+                    content.onHold -> "On Hold"
+                    else -> formatTime(rememberCallElapsed(content))
+                },
+                color = when {
+                    content.incoming -> MutedWhite
+                    content.onHold -> IosOrange
+                    else -> Green
+                },
                 fontSize = 13.sp,
                 style = TabularDigits,
             )
@@ -1759,32 +1958,56 @@ private fun ExpandedCall(content: IslandContent.Call, onAction: (IslandAction) -
                     onAction(IslandAction.Answer)
                 }
             }
+        } else if (content.muted) {
+            EventGlyph(EventIcon.MicOff, IosRed, 20.dp)
         } else {
-            Waveform(Green, 5, 18.dp, true)
-            Spacer(Modifier.width(12.dp))
-            RoundButton(GlyphKind.Decline, 48.dp, Red, iconColor = Color.White) {
-                onAction(IslandAction.Decline)
-            }
+            Waveform(Green, 5, 18.dp, !content.onHold)
         }
+    }
+}
+
+/** A round grey call button that turns white when on, with its name underneath. */
+@Composable
+private fun CallControl(label: String, on: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by frameAnimate(if (pressed) 0.88f else 1f, FrameSpec.Spring(0.55f, 700f))
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(if (on) Color.White else Color.White.copy(alpha = 0.18f))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { icon(if (on) Color.Black else Color.White) }
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = MutedWhite, fontSize = 10.sp, maxLines = 1)
     }
 }
 
 /** iPhone-style charging row: the filling battery and what it is doing on the left, the big percentage on the right. */
 @Composable
 private fun ExpandedCharging(content: IslandContent.Charging) {
-    val colour = chargeColor(content.percent, content.full)
+    val colour = if (content.paused) IosOrange else chargeColor(content.percent, content.full)
     Row(
         Modifier
             .fillMaxSize()
             .padding(horizontal = CardSide, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PopIn(delayMs = 80L) { FillingBattery(content.percent, colour, 26.dp, bolt = !content.full) }
+        PopIn(delayMs = 80L) { FillingBattery(content.percent, colour, 26.dp, bolt = !content.full && !content.paused) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = when {
                     content.full -> "Charged"
+                    content.paused -> "Charging On Hold"
+                    content.wireless -> "Wireless Charging"
                     content.fast -> "Fast Charging"
                     else -> "Charging"
                 },
@@ -1794,7 +2017,12 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
                 maxLines = 1,
             )
             Text(
-                text = if (content.full) "You can unplug" else "Plugged in",
+                text = when {
+                    content.full -> "You can unplug"
+                    content.paused -> "Paused to protect the battery"
+                    content.wireless -> "On the charging pad"
+                    else -> "Plugged in"
+                },
                 color = MutedWhite,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -1926,6 +2154,10 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
         PlaySuggestion(content, onAction)
         return
     }
+    if (content.kind == StatusKind.Torch && QuickSettings.torchMaxLevel > 1) {
+        TorchCard(content, onAction)
+        return
+    }
     Row(
         Modifier
             .fillMaxSize()
@@ -1939,10 +2171,11 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
                     .background(content.accent.copy(alpha = 0.2f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (content.kind == StatusKind.Ringer) {
-                    RingingBell(content.accent, bellMode(content.title), 24.dp)
-                } else {
-                    Glyph(statusGlyph(content.kind), content.accent, 22.dp)
+                when (content.kind) {
+                    StatusKind.Ringer -> RingingBell(content.accent, bellMode(content.title), 24.dp)
+                    // Tap-to-pay: the tick draws itself in, like Apple Pay's "Done".
+                    StatusKind.Payment -> DrawnTick(content.accent, 24.dp)
+                    else -> StatusIcon(content.kind, content.detail, content.accent, 22.dp)
                 }
             }
         }
@@ -1991,6 +2224,95 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
     }
 }
 
+/** A tick that draws itself in. */
+@Composable
+private fun DrawnTick(color: Color, size: Dp) {
+    val progress by frameAnimate(1f, FrameSpec.Tween(420, delayMs = 160))
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val a = Offset(w * 0.2f, h * 0.52f)
+        val b = Offset(w * 0.42f, h * 0.74f)
+        val c = Offset(w * 0.82f, h * 0.28f)
+        val stroke = w * 0.13f
+        val first = (progress / 0.4f).coerceIn(0f, 1f)
+        val second = ((progress - 0.4f) / 0.6f).coerceIn(0f, 1f)
+        drawLine(color, a, Offset(a.x + (b.x - a.x) * first, a.y + (b.y - a.y) * first), stroke, StrokeCap.Round)
+        if (second > 0f) {
+            drawLine(color, b, Offset(b.x + (c.x - b.x) * second, b.y + (c.y - b.y) * second), stroke, StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * iPhone flashlight card: the big torch symbol, On, and a brightness bar you
+ * drag (phones that can dim the torch), with Turn off.
+ */
+@Composable
+private fun TorchCard(content: IslandContent.Status, onAction: (IslandAction) -> Unit) {
+    val context = LocalContext.current
+    val max = QuickSettings.torchMaxLevel.coerceAtLeast(1)
+    var level by remember { mutableFloatStateOf(QuickSettings.torchLevel.toFloat() / max) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = CardSide - 4.dp, end = CardSide - 4.dp, top = 16.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PopIn(delayMs = 60L, from = 0.5f) {
+                Box(
+                    Modifier.size(44.dp).background(content.accent.copy(alpha = 0.22f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Glyph(GlyphKind.Torch, content.accent, 22.dp) }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Flashlight", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("On \u00b7 ${(level * 100).roundToInt()}%", color = MutedWhite, fontSize = 13.sp, style = TabularDigits)
+            }
+            PopIn(delayMs = 200L, from = 0.6f) { Pill("Turn off") { onAction(IslandAction.ToggleTorch) } }
+        }
+        // Drag (or tap) along the bar to set the brightness.
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(Color.White.copy(alpha = 0.14f))
+                .pointerInput(max) {
+                    fun set(x: Float) {
+                        val f = (x / size.width).coerceIn(1f / max, 1f)
+                        level = f
+                        QuickSettings.setTorchLevel(context, (f * max).roundToInt())
+                    }
+                    detectTapGestures { set(it.x) }
+                }
+                .pointerInput(max) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val f = (change.position.x / size.width).coerceIn(1f / max, 1f)
+                        level = f
+                        QuickSettings.setTorchLevel(context, (f * max).roundToInt())
+                    }
+                },
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(maxWidth * level)
+                    .background(
+                        Brush.horizontalGradient(listOf(content.accent.copy(alpha = 0.55f), content.accent)),
+                        RoundedCornerShape(15.dp),
+                    ),
+            )
+            Box(Modifier.fillMaxSize().padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Glyph(GlyphKind.Torch, Color.Black.copy(alpha = 0.7f), 16.dp)
+            }
+        }
+    }
+}
+
 private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
     StatusKind.LowBattery -> GlyphKind.Battery
     StatusKind.Torch -> GlyphKind.Torch
@@ -2001,6 +2323,7 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
     StatusKind.Code -> GlyphKind.Key
     StatusKind.Focus -> GlyphKind.Moon
     StatusKind.Unplugged -> GlyphKind.Battery
+    StatusKind.Bluetooth, StatusKind.Hotspot, StatusKind.Payment, StatusKind.FindMy -> GlyphKind.Shield
 }
 
 /* ------------------------------------------------------------------ */

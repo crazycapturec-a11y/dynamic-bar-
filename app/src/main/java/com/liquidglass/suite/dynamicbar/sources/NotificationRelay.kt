@@ -229,6 +229,13 @@ class NotificationRelay : NotificationListenerService() {
                 HistoryItem(posted.key, posted.packageName, appName, facts.title, facts.body, posted.postTime)
             )
         }
+        // Wallet tap-to-pay and Find My: the island's own system pill instead of a popup.
+        if (!previewed.containsKey(posted.key) &&
+            SystemEvents.fromNotification(posted.packageName, appName, facts.title, facts.body, facts.ongoing)
+        ) {
+            previewed[posted.key] = Unit
+            return
+        }
         if (!verdict.popsUp) return
         // Muted for an hour / for today: stays in the shade, nothing pops up.
         if (SmartPrefs.isMuted(posted.packageName)) return

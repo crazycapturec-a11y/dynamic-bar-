@@ -137,10 +137,51 @@ object PhoneWatcher {
      * notification adds who it is, their photo and working Answer / Decline.
      * Calls from WhatsApp and other apps come from the notification alone.
      */
+    /** The mute / speaker state changed (a button in the island): show it at once. */
+    fun republish() = publish()
+
+    /** App calls (WhatsApp …) come without the phone permission: still read mute / speaker. */
+    fun rememberContext(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
+    }
+
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastAudio: Pair<Boolean, Boolean>? = null
+
+    /** While a call is live, mute / speaker changed on the call screen show in the island too. */
+    private val audioTick = object : Runnable {
+        override fun run() {
+            val live = IslandController.nowCall()
+            if (live == null || live.incoming) {
+                lastAudio = null
+                return
+            }
+            val now = audioState()
+            if (now != lastAudio) {
+                lastAudio = now
+                // publish() schedules the next look itself.
+                publish()
+                return
+            }
+            ticker.postDelayed(this, AUDIO_TICK_MS)
+        }
+    }
+
+    private const val AUDIO_TICK_MS = 1_500L
+
+    private fun audioState(): Pair<Boolean, Boolean> {
+        val audio = appContext?.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+            ?: return false to false
+        val muted = runCatching { audio.isMicrophoneMute }.getOrDefault(false)
+        return muted to CallActions.speakerOn(audio)
+    }
+
     private fun publish() {
         // Read every time: the answer permission can be granted mid-session.
         val permission = appContext?.let { canAnswer(it) } ?: false
         val call = info
+        val (muted, speaker) = audioState()
+        val held = call?.onHold == true
         val content = when (state) {
             TelephonyManager.CALL_STATE_RINGING -> IslandContent.Call(
                 name = call?.name ?: "Incoming call",
@@ -155,6 +196,9 @@ object PhoneWatcher {
                 startedAt = startedAt,
                 canAnswer = permission,
                 photo = call?.photo,
+                muted = muted,
+                speaker = speaker,
+                onHold = held,
             )
 
             else -> when {
@@ -167,9 +211,18 @@ object PhoneWatcher {
                     startedAt = if (call.incoming) 0L else infoStartedAt,
                     canAnswer = call.answer != null || (call.telephony && permission),
                     photo = call.photo,
+                    muted = muted && !call.incoming,
+                    speaker = speaker && !call.incoming,
+                    onHold = held,
                 )
             }
         }
         IslandController.setCall(content)
+        if (content != null && !content.incoming) {
+            ticker.removeCallbacks(audioTick)
+            ticker.postDelayed(audioTick, AUDIO_TICK_MS)
+        } else {
+            ticker.removeCallbacks(audioTick)
+        }
     }
 }

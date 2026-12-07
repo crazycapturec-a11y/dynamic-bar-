@@ -64,7 +64,8 @@ object IslandPrefs {
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
-    private val islandLookPref = IntPref("island_look", IslandLook.GLASS)
+    // v1.54: black with a soft glow in the App style colour is the new default (new key).
+    private val islandLookPref = IntPref("island_look_v2", IslandLook.GLOW)
     private val glassTintPref = IntPref("island_glass_tint", 60)
     // v1.40: the island opens Control Centre by default (a new key, so everyone gets it).
     private val pullActionPref = IntPref("island_pull_v2", PullAction.CONTROL_CENTRE)
@@ -139,7 +140,7 @@ object IslandPrefs {
     /** How wide the open island (cards) is: [OpenSize]. */
     val openSize: StateFlow<Int> = openSizePref.state
 
-    /** How the open island looks: [IslandLook.GLASS] (see-through, iOS 27) or [IslandLook.BLACK]. */
+    /** How the open island looks: [IslandLook.GLASS] (see-through), [IslandLook.BLACK] or [IslandLook.GLOW]. */
     val islandLook: StateFlow<Int> = islandLookPref.state
     /** Glass tint, 0 (clear) to 100 (tinted), like the iOS 27 Liquid Glass slider. */
     val glassTint: StateFlow<Int> = glassTintPref.state
@@ -215,7 +216,16 @@ object IslandPrefs {
 object IslandLook {
     const val GLASS = 0
     const val BLACK = 1
-    val labels = listOf("Glass", "Black")
+    /** Black like the iPhone, with a soft moving glow in the App style colours. */
+    const val GLOW = 2
+    val labels = listOf("Glass", "Black", "Glow")
+
+    /** The two glow colours (ARGB) for App style 0 Neon, 1 Aurora, 2 HUD. Pure, for tests. */
+    fun glowColors(appStyle: Int): Pair<Long, Long> = when (appStyle) {
+        1 -> 0xFF19E6C1 to 0xFFFF4FD8
+        2 -> 0xFF00E5FF to 0xFF00FFA3
+        else -> 0xFF3D7BFF to 0xFFA54BFF
+    }
 
     /**
      * How much black is left in the open card for a glass [tint] (0..100):

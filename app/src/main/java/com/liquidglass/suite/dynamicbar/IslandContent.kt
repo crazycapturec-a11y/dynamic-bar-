@@ -53,6 +53,12 @@ sealed interface IslandContent {
         val canAnswer: Boolean = false,
         /** Contact photo from the phone app's call notification. */
         val photo: ImageBitmap? = null,
+        /** Microphone muted: the waveform turns into a red slashed mic. */
+        val muted: Boolean = false,
+        /** Audio on the loudspeaker. */
+        val speaker: Boolean = false,
+        /** The call is on hold. */
+        val onHold: Boolean = false,
     ) : IslandContent
 
     data class Charging(
@@ -67,6 +73,10 @@ sealed interface IslandContent {
         val since: Long = 0L,
         /** How long the wide plug-in animation stays open. */
         val alertMs: Long = 3_000L,
+        /** On a wireless pad (Qi / Samsung Wireless PowerShare). */
+        val wireless: Boolean = false,
+        /** Plugged in but not charging (battery protection, too warm): "Charging On Hold". */
+        val paused: Boolean = false,
     ) : IslandContent
 
     /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
@@ -113,6 +123,10 @@ sealed interface IslandContent {
         val chronoBase: Long = 0L,
         val countDown: Boolean = false,
         val accent: Color = Color(0xFF30D158),
+        /** The notification's own buttons (Pause, Cancel, Exit, Stop, Call driver …), at most two. */
+        val buttons: List<String> = emptyList(),
+        /** A Clock timer / stopwatch that is paused (its button says Resume / Start). */
+        val paused: Boolean = false,
     ) : IslandContent
 
     /** A short status pill: ringer mode, torch, VPN, headphones, low battery, timer done. */
@@ -147,6 +161,14 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
     Focus(3, lingering = false),
     /** The charger was just pulled out. */
     Unplugged(3, lingering = false),
+    /** A watch, keyboard or other Bluetooth accessory connected (buds use [Headset]). */
+    Bluetooth(4, lingering = false),
+    /** Mobile hotspot switched on or off. */
+    Hotspot(5, lingering = false),
+    /** Google / Samsung Wallet: a tap-to-pay went through (the Apple Pay tick). */
+    Payment(0, lingering = false),
+    /** Find Hub / Find My Device: the phone is ringing, a tracker was found. */
+    FindMy(1, lingering = false),
 }
 
 /** What a [IslandContent.Live] activity is; lower [priority] wins. */
@@ -157,6 +179,12 @@ enum class LiveKind(val priority: Int, val label: String) {
     Timer(3, "Timer"),
     Stopwatch(4, "Stopwatch"),
     Update(5, "Live"),
+    /** Quick Share / Nearby / Bluetooth file sending or receiving (the AirDrop ring). */
+    Transfer(1, "Sharing"),
+    /** Screen recorder or voice recorder running. */
+    Recording(1, "Recording"),
+    /** A flight on its way (airline and flight-tracker apps). */
+    Flight(2, "Flight"),
 }
 
 /** The optional button on an expanded status pill. */
@@ -228,9 +256,12 @@ internal fun pickExtras(
     statuses: Collection<IslandContent.Status>,
     live: IslandContent.Live? = null,
     max: Int = 2,
+    /** Every other running live activity (a ride and a timer and a share at once). */
+    moreLives: Collection<IslandContent.Live> = emptyList(),
 ): List<IslandContent> {
     val torch = statuses.firstOrNull { it.kind == StatusKind.Torch }
-    val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, torch)
+    val others = moreLives.filter { it.key != live?.key }.sortedBy { it.kind.priority }
+    val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, torch) + others
     val picked = mutableListOf<IslandContent>()
     for (candidate in candidates) {
         if (picked.size >= max) break
@@ -247,7 +278,55 @@ internal fun pickLive(lives: Collection<IslandContent.Live>): IslandContent.Live
 /** Same live activity for split purposes: same type, and for status pills the same kind. */
 internal fun sameActivity(a: IslandContent, b: IslandContent): Boolean = when {
     a is IslandContent.Status && b is IslandContent.Status -> a.kind == b.kind
+    a is IslandContent.Live && b is IslandContent.Live -> a.key == b.key
     else -> a::class == b::class
+}
+
+/** Stable id of an activity, so a swipe or a tap on a bubble can bring it into the island. */
+internal fun activityId(content: IslandContent): String = when (content) {
+    IslandContent.Idle -> "idle"
+    is IslandContent.Music -> "music"
+    is IslandContent.Call -> "call"
+    is IslandContent.Charging -> "charging"
+    is IslandContent.Timer -> "timer"
+    is IslandContent.Notice -> "notice"
+    is IslandContent.Status -> "status:" + content.kind.name
+    is IslandContent.Live -> "live:" + content.key
+}
+
+/**
+ * Whether the user may push [primary] out to a bubble. A notification, a
+ * short pill or a ringing call always keeps the island until it is done.
+ */
+internal fun canSwapOut(primary: IslandContent): Boolean = when (primary) {
+    IslandContent.Idle, is IslandContent.Notice -> false
+    is IslandContent.Status -> primary.kind.lingering
+    is IslandContent.Call -> !primary.incoming
+    else -> true
+}
+
+/** What the island and its two bubbles show after the user's choice. */
+internal data class Arranged(
+    val primary: IslandContent,
+    val extras: List<IslandContent>,
+    /** False when the chosen activity has gone, so the choice can be forgotten. */
+    val focusFound: Boolean,
+)
+
+/**
+ * iPhone: swipe the island (or tap a bubble) and that activity takes the
+ * island; the one that was there moves out to a bubble. [focus] is the
+ * [activityId] the user picked, null for the normal order.
+ */
+internal fun arrange(primary: IslandContent, extras: List<IslandContent>, focus: String?): Arranged {
+    if (focus == null) return Arranged(primary, extras, focusFound = false)
+    if (activityId(primary) == focus) return Arranged(primary, extras, focusFound = true)
+    val index = extras.indexOfFirst { activityId(it) == focus }
+    if (index < 0) return Arranged(primary, extras, focusFound = false)
+    if (!canSwapOut(primary)) return Arranged(primary, extras, focusFound = true)
+    val chosen = extras[index]
+    val rest = extras.filterIndexed { i, _ -> i != index } + primary
+    return Arranged(chosen, rest.take(2), focusFound = true)
 }
 
 object IslandController {
@@ -273,17 +352,57 @@ object IslandController {
 
     private val alerts = combine(notice, statuses, live) { n, s, l -> Triple(n, s.values, l) }
 
-    val content: StateFlow<IslandContent> =
+    /** The island's own choice, before the user's swipe / bubble tap (see [arrange]). */
+    private val baseContent: StateFlow<IslandContent> =
         combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s, l) ->
             pickContent(m, c, ch, t, n, s, l)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
 
     private val longRunning = combine(timer, statuses, live) { t, s, l -> Triple(t, s.values, l) }
 
-    private val extras: StateFlow<List<IslandContent>> =
-        combine(content, media, call, longRunning) { primary, m, c, (t, s, l) ->
-            pickExtras(primary, m, c, t, s, l)
+    private val baseExtras: StateFlow<List<IslandContent>> =
+        combine(baseContent, media, call, longRunning, lives) { primary, m, c, (t, s, l), all ->
+            pickExtras(primary, m, c, t, s, l, moreLives = all.values)
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The activity the user swiped to or tapped (its [activityId]), null = the normal order. */
+    private val focus = MutableStateFlow<String?>(null)
+
+    private val arranged: StateFlow<Arranged> =
+        combine(baseContent, baseExtras, focus) { p, e, f -> arrange(p, e, f) }
+            .stateIn(scope, SharingStarted.Eagerly, Arranged(IslandContent.Idle, emptyList(), false))
+
+    val content: StateFlow<IslandContent> =
+        arranged.map { it.primary }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
+
+    private val extras: StateFlow<List<IslandContent>> =
+        arranged.map { it.extras }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // The chosen activity ended: back to the normal order.
+        scope.launch {
+            arranged.collect { if (focus.value != null && !it.focusFound) focus.value = null }
+        }
+    }
+
+    /**
+     * Swipe on the island: the next activity (the right bubble) or the
+     * previous one (the left bubble, or the right one when there is only one).
+     */
+    fun cycle(forward: Boolean) {
+        val now = arranged.value
+        if (now.extras.isEmpty() || !canSwapOut(now.primary)) return
+        val target = if (forward) now.extras.first() else now.extras.last()
+        focus.value = activityId(target)
+    }
+
+    /** Tap on a bubble: 0 = the right one, 1 = the left one. */
+    fun focusExtra(index: Int) {
+        val now = arranged.value
+        val target = now.extras.getOrNull(index) ?: return
+        if (!canSwapOut(now.primary)) return
+        focus.value = activityId(target)
+    }
 
     /** Second live activity for the bubble right of the island, or null (see [pickExtras]). */
     val secondary: StateFlow<IslandContent?> =
@@ -447,10 +566,20 @@ object IslandController {
         call.value = value
     }
 
-    fun showCharging(percent: Int, fast: Boolean, full: Boolean = false, alertMs: Long = WIDE_ALERT_MS) {
+    /** The call the island knows about, whatever it is showing. */
+    fun nowCall(): IslandContent.Call? = call.value
+
+    fun showCharging(
+        percent: Int,
+        fast: Boolean,
+        full: Boolean = false,
+        alertMs: Long = WIDE_ALERT_MS,
+        wireless: Boolean = false,
+        paused: Boolean = false,
+    ) {
         // Same plug-in session keeps its start time, so its alert does not replay.
         val since = charging.value?.since ?: SystemClock.elapsedRealtime()
-        charging.value = IslandContent.Charging(percent, fast, full, since, alertMs)
+        charging.value = IslandContent.Charging(percent, fast, full, since, alertMs, wireless, paused)
     }
 
     fun clearCharging() {

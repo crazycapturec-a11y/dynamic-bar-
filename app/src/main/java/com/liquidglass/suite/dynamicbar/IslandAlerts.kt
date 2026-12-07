@@ -55,6 +55,9 @@ internal fun alertFor(
         } else {
             IslandAlert("status:Headset:${content.title}", AlertStyle.Wide, maxOf(HEADSET_ALERT_MS, systemMs))
         }
+        // Tap-to-pay and Find My open as a card with the tick / the details.
+        StatusKind.Payment, StatusKind.FindMy ->
+            IslandAlert("status:${content.kind.name}:${content.title}:${content.detail}", AlertStyle.Card, maxOf(PAY_ALERT_MS, systemMs))
         else -> IslandAlert("status:${content.kind.name}:${content.title}", AlertStyle.Wide, systemMs)
     }
 
@@ -62,15 +65,21 @@ internal fun alertFor(
     // The plug-in time is part of the key, so the island can tell a new plug-in
     // from the same one coming back (it never replays an alert it already played).
     is IslandContent.Charging -> IslandAlert(
-        key = (if (content.full) "charging:full:" else "charging:") + content.since,
+        key = when {
+            content.full -> "charging:full:"
+            content.paused -> "charging:paused:"
+            else -> "charging:"
+        } + content.since,
         style = AlertStyle.Wide,
         durationMs = content.alertMs,
     )
 
     // A ride or delivery opens into its card when it starts, like an iOS Live Activity.
     is IslandContent.Live -> when (content.kind) {
-        LiveKind.Ride, LiveKind.Delivery, LiveKind.Update ->
+        LiveKind.Ride, LiveKind.Delivery, LiveKind.Update, LiveKind.Flight, LiveKind.Transfer ->
             IslandAlert("live:start:${content.key}", AlertStyle.Card, LIVE_ALERT_MS)
+        // Recording starts as the wider pill with the red dot, like the iPhone.
+        LiveKind.Recording -> IslandAlert("live:start:${content.key}", AlertStyle.Wide, WIDE_ALERT_MS)
         else -> null
     }
 
@@ -90,5 +99,6 @@ internal const val WIDE_ALERT_MS = 3_000L
 internal const val TIMER_DONE_ALERT_MS = 12_000L
 internal const val SUGGEST_ALERT_MS = 7_000L
 internal const val LIVE_ALERT_MS = 4_000L
+internal const val PAY_ALERT_MS = 3_200L
 /** Long enough for the buds to report their charge. */
 internal const val HEADSET_ALERT_MS = 4_800L

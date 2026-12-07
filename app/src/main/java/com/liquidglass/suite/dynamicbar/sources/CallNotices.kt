@@ -27,6 +27,12 @@ data class CallInfo(
     val incoming: Boolean,
     /** A phone-network call from the dialer, as opposed to WhatsApp, Telegram and the like. */
     val telephony: Boolean,
+    /** The call notification's own Mute / Speaker / Hold buttons, when it has them. */
+    val mute: PendingIntent? = null,
+    val speaker: PendingIntent? = null,
+    val hold: PendingIntent? = null,
+    /** The notification says the call is on hold. */
+    val onHold: Boolean = false,
 )
 
 /**
@@ -97,8 +103,15 @@ object CallNotices {
             hangUp = hangUp,
             incoming = answer != null,
             telephony = dialer,
+            mute = actions.firstOrNull { CallRules.isMute(it.first) }?.second,
+            speaker = actions.firstOrNull { CallRules.isSpeaker(it.first) }?.second,
+            hold = actions.firstOrNull { CallRules.isHold(it.first) }?.second,
+            onHold = CallRules.saysOnHold(
+                title + " " + extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            ),
         )
         current = info
+        PhoneWatcher.rememberContext(context)
         PhoneWatcher.onCallInfo(info)
         return true
     }
@@ -163,4 +176,12 @@ internal object CallRules {
     fun isHangUp(title: String): Boolean = title.lowercase().let {
         "hang up" in it || "end call" in it || it == "end" || "hangup" in it
     }
+
+    fun isMute(title: String): Boolean = title.lowercase().let { "mute" in it || it == "mic" }
+
+    fun isSpeaker(title: String): Boolean = title.lowercase().let { "speaker" in it || "loudspeaker" in it }
+
+    fun isHold(title: String): Boolean = title.lowercase().let { "hold" in it }
+
+    fun saysOnHold(text: String): Boolean = text.lowercase().let { "on hold" in it || "call held" in it }
 }

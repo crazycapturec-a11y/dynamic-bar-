@@ -7,6 +7,49 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 
+**The Dynamic Island now covers the iPhone's events.**
+
+*Charging*
+- Plugging in, wireless pads ("Wireless Charging" with the pad symbol), **Charging On Hold** in orange when the phone stops charging to protect the battery, green at 100%, low battery, and "Unplugged" with no card left behind.
+
+*Music*
+- The open player shows **where the sound plays** (Phone, or your buds / speaker name) under the artist; AirPlay changes it.
+- Buds connecting still show the AirPods-style battery ring.
+
+*Calls*
+- The open call card has **Mute, Speaker, Hold and End**, like the iPhone. Mute and Speaker light up white when on.
+- The small pill shows the call time with your voice waveform; muted shows a red slashed mic; on hold turns orange.
+- Lidox uses the phone app's own buttons when it has them, otherwise Android's mute / loudspeaker. If the phone doesn't allow it, the call screen opens.
+
+*Timers, stopwatch, recordings*
+- The Clock app's timer and stopwatch open like the iPhone timer: the round **Pause / Resume** and **X** buttons, and the big orange time.
+- **Screen recorder and Voice Recorder**: a red dot that breathes, the running time, and Stop.
+
+*Navigation, rides, deliveries, flights (automatic per app)*
+- Navigation: the big turn arrow and distance, the street, the arrival time, and the app's **Exit** button.
+- Rides: a **car driving along a bar** to you.
+- Deliveries: **four steps** (Ordered, Preparing, On the way, Delivered) with the current one glowing.
+- Flights: the **dotted arc between the airports** with the plane on it.
+- Other Live Updates with progress: **segment bars**.
+- Every live activity shows the app's own buttons (Pause, Cancel, Exit, Stop, Call driver …).
+
+*System (the Android versions of iPhone-only things)*
+- **Quick Share / Nearby / Bluetooth** sending or receiving files: the AirDrop-style ring filling up, then a tick.
+- **Google / Samsung Wallet** tap-to-pay: "Done" with a tick that draws itself (like Apple Pay).
+- **Find Hub / Find My Device**: phone ringing or an unknown tracker.
+- **Watches and Bluetooth accessories** connecting / disconnecting.
+- **Personal Hotspot** on / off.
+- **Flashlight**: the open card now has a **brightness bar** you drag (on phones that can dim the torch).
+- Silent, Focus, VPN and the unlock tick work as before.
+
+*Switching between activities*
+- **Swipe the island left or right** to bring the next activity in (music ↔ timer ↔ ride …).
+- **Tap a bubble** beside the island and that activity takes the island.
+- A notification, a short pill or a ringing call always stays in front until it's done.
+- Push the open island up to fold it back to the small pill.
+
+*New look for the open island:* **Glow** (Settings → Position & Camera → Open island look) is the new default. It's black like the iPhone, with a soft light round the edge in your App style colours that slowly turns. Glass and Black are still there.
+
 **A new futuristic look for the Lidox app.** Every page and every option is still there, they just look new:
 - A living background: deep space with slowly drifting colour light and twinkling stars linked by thin lines.
 - Dark glass cards with a glowing edge. A light follows your finger across any card you touch.

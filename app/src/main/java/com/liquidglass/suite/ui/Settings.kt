@@ -1117,6 +1117,9 @@ private fun PositionPage() {
         if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLASS) {
             "Glass: the open island is see-through, like the iOS 27 concept. Clear shows more of what is behind; " +
                 "Tinted is easier to read. The small island stays black over the camera."
+        } else if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLOW) {
+            "Glow: black like the iPhone, with a soft light round the open island in your App style colours " +
+                "(Neon, Aurora or HUD) that slowly turns."
         } else {
             "Black: the solid black island of the iPhone 14 to 17."
         }
