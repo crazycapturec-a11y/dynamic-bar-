@@ -103,13 +103,15 @@ class IslandService : Service() {
     private var idleHidden = false
 
     /**
-     * v1.54 "dancing" fix. Resizing the island's window made Android draw the
-     * old picture at the new window's left edge for a few frames, so the
-     * island jumped left and slid back to the camera every time it opened,
-     * closed or a notification came. Now (with the helper on) the drawing
-     * window is always as wide as the screen and never changes width, and it
+     * v1.54 "dancing" fix, now used for every overlay type (v1.58). Resizing the
+     * island's window made Android draw the old picture at the new window's left
+     * edge for a few frames, so the island jumped left and slid back to the
+     * camera every time it opened, closed or a notification came. The drawing
+     * window is now always as wide as the screen and never changes width, and it
      * lets every touch through; a separate invisible window, just the size of
-     * the island, takes the island's touches and hands them to it.
+     * the island, takes the island's touches and hands them to it. Until v1.58
+     * this only applied while the depth helper was bound, so every other phone
+     * still resized the window on each change and still danced.
      */
     private var fixedWidth = false
     private var touchView: TouchProxy? = null
@@ -405,12 +407,13 @@ class IslandService : Service() {
                 )
             }
         }
-        // With the helper on, the island's view is as wide as the screen-wide
-        // window too, so nothing is ever re-centred when the island changes
-        // size: the island is centred inside the view by Compose, in the same
-        // frame it is drawn. (A wrap-content view was re-centred a frame late,
-        // which showed as a small sideways bump on every open and close.)
-        val steadyWidth = host != null
+        // The island's view is as wide as the screen-wide window, so nothing is
+        // ever re-centred when the island changes size: the island is centred
+        // inside the view by Compose, in the same frame it is drawn. (A
+        // wrap-content view was re-centred a frame late, which showed as a small
+        // sideways bump on every open and close.) attachTouch() puts this back
+        // to wrap-content if the steady window has to be abandoned.
+        val steadyWidth = true
         // A tap anywhere outside the island folds it back to the resting pill.
         val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
             setViewTreeLifecycleOwner(owner)
@@ -427,25 +430,22 @@ class IslandService : Service() {
         }
         islandView = compose
 
-        // With the helper on, the drawing window is screen-wide and never
-        // resizes sideways (no more jumping), and lets touches through: the
-        // touch window below takes the island's taps. Without the helper an
-        // app overlay that lets touches through would block the app under it,
-        // so there the window stays only as wide as the island.
-        fixedWidth = windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        // The drawing window is screen-wide and never resizes sideways: the
+        // island is centred inside it, and a small invisible window takes the
+        // taps. Resizing an overlay window on every content change is what made
+        // the island step left and right on One UI - the system paints the old
+        // frame at the new window's left edge for a few frames - and that only
+        // ever worked when the depth helper was bound. It is now used for both
+        // overlay types. If the touch window cannot be added, attachTouch
+        // falls back to the old follow-the-island window.
+        fixedWidth = true
         val layout = WindowManager.LayoutParams(
-            if (fixedWidth) CutoutAnchor.screenSize(this).first else WindowManager.LayoutParams.WRAP_CONTENT,
+            CutoutAnchor.screenSize(this).first,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                (
-                    if (fixedWidth) {
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    } else {
-                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                    }
-                    ) or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -494,10 +494,6 @@ class IslandService : Service() {
 
         composeView = view
         params = layout
-        IslandMotionLog.steady = fixedWidth
-        IslandMotionLog.note(
-            "island window added: " + if (fixedWidth) "steady screen-wide (helper)" else "app overlay, follows the island (no helper)",
-        )
         // Every real change of the window's size or place, for the Helper report.
         var lastSize = ""
         view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -507,7 +503,11 @@ class IslandService : Service() {
                 IslandMotionLog.window("size $size")
             }
         }
-        if (fixedWidth) attachTouch(manager, windowType)
+        attachTouch(manager, windowType)
+        IslandMotionLog.steady = fixedWidth
+        IslandMotionLog.note(
+            "island window added: " + if (fixedWidth) "steady screen-wide" else "app overlay, follows the island",
+        )
         attachBanner(manager, windowType, owner)
         sidePill.attach(manager, windowType)
         applyOrientation()
@@ -548,6 +548,8 @@ class IslandService : Service() {
         } else {
             // No touch window: fall back to the island taking its own touches.
             fixedWidth = false
+            IslandMotionLog.steady = false
+            IslandMotionLog.note("touch window refused: island follows its content again")
             val draw = params ?: return
             draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
