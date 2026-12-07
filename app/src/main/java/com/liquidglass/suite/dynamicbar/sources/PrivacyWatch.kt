@@ -14,6 +14,12 @@ import com.liquidglass.suite.dynamicbar.QuickSettings
  * camera, orange while one records with the microphone. Uses only public
  * callbacks (no permission needed): the camera becoming unavailable, and
  * Android's list of active recordings.
+ *
+ * Both are debounced: a camera that opens and closes again in a flash (face
+ * unlock retrying, a viewfinder starting, a barcode scan) used to light the dot
+ * for one frame and hide the island again, which looked like a blink. Now a use
+ * has to last [SHOW_AFTER_MS] before the dot appears, and it clears only after
+ * [CLEAR_AFTER_MS] of quiet.
  */
 object PrivacyWatch {
     private val handler = Handler(Looper.getMainLooper())
@@ -22,6 +28,29 @@ object PrivacyWatch {
     private var micCallback: AudioManager.AudioRecordingCallback? = null
     private var started = false
     private const val HOTWORD_SOURCE = 1999
+
+    private const val SHOW_AFTER_MS = 250L
+    private const val CLEAR_AFTER_MS = 500L
+
+    private var cameraLit = false
+    private var micLit = false
+
+    private val cameraOn = Runnable {
+        cameraLit = true
+        IslandController.setCameraInUse(true)
+    }
+    private val cameraOff = Runnable {
+        cameraLit = false
+        IslandController.setCameraInUse(false)
+    }
+    private val micOn = Runnable {
+        micLit = true
+        IslandController.setMicInUse(true)
+    }
+    private val micOff = Runnable {
+        micLit = false
+        IslandController.setMicInUse(false)
+    }
 
     fun start(context: Context) {
         if (started) return
@@ -48,11 +77,11 @@ object PrivacyWatch {
         if (audio != null) {
             val callback = object : AudioManager.AudioRecordingCallback() {
                 override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
-                    IslandController.setMicInUse(recording(configs))
+                    setMic(recording(configs))
                 }
             }
             runCatching { audio.registerAudioRecordingCallback(callback, handler) }.onSuccess { micCallback = callback }
-            IslandController.setMicInUse(recording(runCatching { audio.activeRecordingConfigurations }.getOrNull()))
+            setMic(recording(runCatching { audio.activeRecordingConfigurations }.getOrNull()))
         }
     }
 
@@ -69,13 +98,39 @@ object PrivacyWatch {
         cameraCallback = null
         micCallback = null
         busyCameras.clear()
+        handler.removeCallbacks(cameraOn)
+        handler.removeCallbacks(cameraOff)
+        handler.removeCallbacks(micOn)
+        handler.removeCallbacks(micOff)
+        cameraLit = false
+        micLit = false
         IslandController.setCameraInUse(false)
         IslandController.setMicInUse(false)
     }
 
     private fun publishCamera() {
         // The torch also takes the camera: that is not "camera in use".
-        IslandController.setCameraInUse(busyCameras.isNotEmpty() && !QuickSettings.isTorchOn)
+        setCamera(busyCameras.isNotEmpty() && !QuickSettings.isTorchOn)
+    }
+
+    /** Camera busy: show the dot only once a real use has settled, clear it a beat after it ends. */
+    private fun setCamera(busy: Boolean) {
+        handler.removeCallbacks(cameraOn)
+        handler.removeCallbacks(cameraOff)
+        when {
+            busy && !cameraLit -> handler.postDelayed(cameraOn, SHOW_AFTER_MS)
+            !busy && cameraLit -> handler.postDelayed(cameraOff, CLEAR_AFTER_MS)
+        }
+    }
+
+    /** Same for the microphone. */
+    private fun setMic(busy: Boolean) {
+        handler.removeCallbacks(micOn)
+        handler.removeCallbacks(micOff)
+        when {
+            busy && !micLit -> handler.postDelayed(micOn, SHOW_AFTER_MS)
+            !busy && micLit -> handler.postDelayed(micOff, CLEAR_AFTER_MS)
+        }
     }
 
     private fun recording(configs: List<AudioRecordingConfiguration>?): Boolean {
@@ -87,4 +142,3 @@ object PrivacyWatch {
         return configs.any { runCatching { it.clientAudioSource }.getOrDefault(0) != HOTWORD_SOURCE }
     }
 }
-

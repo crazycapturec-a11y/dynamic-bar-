@@ -66,6 +66,7 @@ object HelperLog {
         out.append("Switches helper: ${SwitchService.status(context)}")
         out.append("  (switched on: ${SwitchService.isEnabled(context)}, bound: ${SwitchService.instance != null})\n")
         out.append("Top-edge strips: ${EdgeStrips.stripsCount} of 2\n")
+        out.append("Island: ${com.liquidglass.suite.dynamicbar.IslandController.blinksLastMinute()} show/hide changes in the last minute\n")
         out.append("Auto repair: ${HelperRepair.possible(context)}\n")
         out.append("\nDiary:\n")
         if (_lines.value.isEmpty()) out.append("  (empty)\n")

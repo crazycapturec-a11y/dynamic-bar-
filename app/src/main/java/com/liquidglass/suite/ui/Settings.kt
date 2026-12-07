@@ -323,7 +323,7 @@ private fun MainPage(
             AppLogo()
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Lidox", color = SetUi.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text("Lidox Hub", color = SetUi.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = when {

@@ -152,6 +152,37 @@ private fun activityKey(content: IslandContent): String = when (content) {
     is IslandContent.Live -> "live:" + content.key
 }
 
+/** [activityKey] without the per-notification part: music stays music, a notice stays a notice. */
+private fun kindKey(content: IslandContent): String = when (content) {
+    IslandContent.Idle -> "idle"
+    is IslandContent.Music -> "music"
+    is IslandContent.Call -> "call"
+    is IslandContent.Charging -> "charging"
+    is IslandContent.Timer -> "timer"
+    is IslandContent.Notice -> "notice"
+    is IslandContent.Status -> "status:${content.kind.name}"
+    is IslandContent.Live -> "live:${content.kind.name}"
+}
+
+/**
+ * [want] has to last [quietMs] before the island believes it, so a one-frame
+ * flicker cannot hide it. Coming back is immediate: the island never lags a
+ * real live activity.
+ */
+@Composable
+private fun rememberSteadyHidden(want: Boolean, quietMs: Long = 650L): Boolean {
+    var hidden by remember { mutableStateOf(want) }
+    LaunchedEffect(want) {
+        if (want) {
+            kotlinx.coroutines.delay(quietMs)
+            hidden = true
+        } else {
+            hidden = false
+        }
+    }
+    return hidden
+}
+
 /**
  * The island. At rest it is a pure black capsule over the camera. Live
  * activities split into a leading and a trailing part either side of the
@@ -283,7 +314,10 @@ fun DynamicIsland(
 
     // iOS: going from one live activity to another, the island first pinches
     // back to the plain pill for a beat, then opens out with the new one.
-    val activity = activityKey(content)
+    // The pinch is for a change of activity (music → a call), never for the same
+    // activity being re-posted: an app that keeps updating its notification must
+    // not make the island pinch and open again every second.
+    val activity = kindKey(content)
     var pinch by remember { mutableStateOf(false) }
     var lastActivity by remember { mutableStateOf(activity) }
     LaunchedEffect(activity) {
@@ -323,8 +357,12 @@ fun DynamicIsland(
     val dotOutside = privacyDot != null && presentation == Presentation.Compact && secondary == null
     // Idle with nothing to show: shrink into the camera hole and fade away;
     // the next activity grows back out of the camera, like iOS.
-    val idleHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null && tertiary == null &&
+    val wantHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null && tertiary == null &&
         (presentation == Presentation.Resting || (presentation == Presentation.Lock && badge == LockBadge.Locked))
+    // Nothing to show for a moment is not the same as nothing to show: without
+    // this the pill fades out and back in again whenever a notification, a status
+    // pill or the privacy dot flickers for a frame, which reads as blinking.
+    val idleHidden = rememberSteadyHidden(wantHidden)
     val targetWidth = if (idleHidden) {
         HiddenSize
     } else {
@@ -338,6 +376,7 @@ fun DynamicIsland(
     LaunchedEffect(idleHidden) {
         // Let touches through only once it has gone; take them back at once.
         if (idleHidden) delay(380)
+        IslandController.recordVisibility(idleHidden)
         onHiddenChange(idleHidden)
     }
     // Notification outline: Glow in the app's colour, or a glass rim.

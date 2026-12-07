@@ -126,7 +126,15 @@ class IslandService : Service() {
         // between an app overlay and an accessibility overlay. Only the latter
         // sits above the status bar, where the island has to be touchable.
         coroutineScope.launch {
+            // Rebuild only when the window type really changes. A helper that
+            // disconnects and reconnects while we already hold an accessibility
+            // window must not tear the island down and draw it again: that is a
+            // visible blink, and Samsung reconnects the helper often.
+            var hosted = DepthCaptureService.overlayContext() != null
             DepthCaptureService.connected.drop(1).collect {
+                val nowHosted = DepthCaptureService.overlayContext() != null
+                if (nowHosted == hosted) return@collect
+                hosted = nowHosted
                 detachOverlay()
                 attachOverlay()
             }

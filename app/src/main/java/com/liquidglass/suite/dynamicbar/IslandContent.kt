@@ -417,6 +417,32 @@ object IslandController {
         _captureHidden.value = value
     }
 
+    /**
+     * Recent times the island appeared or disappeared, so the helper report can
+     * show a blinking island instead of "it flickers" (a rate is fixable, a
+     * feeling is not). Only changed states are kept.
+     */
+    private val visibilityChanges = java.util.ArrayDeque<Pair<Long, Boolean>>()
+
+    fun recordVisibility(hidden: Boolean) {
+        synchronized(visibilityChanges) {
+            val now = SystemClock.elapsedRealtime()
+            if (visibilityChanges.peekLast()?.second == hidden) return
+            visibilityChanges.addLast(now to hidden)
+            while (visibilityChanges.isNotEmpty() &&
+                now - (visibilityChanges.peekFirst()?.first ?: now) > 60_000L
+            ) {
+                visibilityChanges.removeFirst()
+            }
+        }
+    }
+
+    /** How many times the island appeared or disappeared in the last minute. */
+    fun blinksLastMinute(): Int = synchronized(visibilityChanges) {
+        val now = SystemClock.elapsedRealtime()
+        visibilityChanges.count { now - it.first <= 60_000L }
+    }
+
     fun setCall(value: IslandContent.Call?) {
         call.value = value
     }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lidox</string>
+    <string name="app_name">Lidox Hub</string>
     <string name="depth_service_label">Lidox lock screen depth</string>
     <string name="switch_service_label">Lidox Control Centre switches</string>
     <string name="switch_service_description">Makes the Wi-Fi, Bluetooth, Mobile data, Aeroplane mode, Hotspot, Location, Dark mode, Low Power, Rotation and Do Not Disturb buttons in the Lidox Control Centre really switch. Android does not let apps switch these, so when you tap one, this helper presses the same switch in the phone\'s own quick panel (hidden behind ours) and closes that panel again. It reads only the phone\'s quick panel, only right after you tap a button, and never anything in your apps. Nothing leaves the phone.</string>

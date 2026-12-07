@@ -3,6 +3,20 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.52
+
+Installs over 1.51 (or tap Install on the Software Update banner).
+
+**Why this one is for you:** the island flickered. It was showing and hiding itself again and again, so it looked like it was blinking.
+
+**The island no longer blinks.** If something appears for a split second (a notification that an app replaces at once, a status pill that comes back, the camera or microphone dot), the island now waits until the screen has been quiet for about two thirds of a second before it folds away. Anything real still opens it instantly.
+- **No more pinching on every notification update.** The island used to pinch back to a pill and reopen whenever a notification was replaced by a new one, even from the same app. It now only does that when the kind of thing changes (music to a call).
+- **The camera and microphone dot no longer strobes.** A camera that opens and closes in a flash (face unlock retrying, a scanner starting) has to stay on for a quarter of a second before the green dot shows, and the dot clears half a second after the camera is free.
+- **The island is not rebuilt when the helper reconnects.** Android reconnects the accessibility helper fairly often; every reconnect used to throw the island away and draw it again from scratch. That was a blink of its own. It now only rebuilds when the island actually has to change window type.
+- **The helper report can now show a blinking island.** Settings → Control Center → Helper report has a new line: how many times the island appeared or disappeared in the last minute. A number we can fix; "it flickers" is hard to pin down.
+
+**The app is now called Lidox Hub.** The name under the icon and in the Settings header, nothing else: the package, your settings and the install-over-the-old-version path are unchanged.
+
 ## 1.47
 
 Installs over 1.46 (or tap Install on the Software Update banner).
