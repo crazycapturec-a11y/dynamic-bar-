@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.55
+
+- Notifications now move like iOS 16, on the lock screen and in Notification Centre: swipe up on the cards to open the full list (it scrolls), swipe down to fold it into a Stack and then into a count.
+- Swipe a card left for Options and Clear (a stack says Clear All); Options now opens the iOS menu: Mute for 1 Hour, Mute for Today, View Settings. Swipe right to open.
+- Hold a card for the big preview in Notification Centre too (it was lock screen only), with a haptic tick. "N more" is now tappable.
+
 ## 1.54
 - New: hold the Control Centre connectivity block (or tap between its buttons) and it grows into the big iOS card: Aeroplane Mode, Quick Share, Mobile Data, Personal Hotspot, Wi-Fi and Bluetooth, each with its name and status. Hold Wi-Fi for nearby networks or Bluetooth for your paired devices.
 - Fix: Notification Centre no longer drops down by itself right after you unlock.

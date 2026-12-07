@@ -569,6 +569,8 @@ private fun LockScreen(
                         limit = 1,
                         onPreview = onPreview,
                         display = if (ios) displayAs else com.liquidglass.suite.notify.DisplayAs.LIST,
+                        // iOS 16: the open list scrolls here; pull down to fold it.
+                        scrollMax = screenHeight * 0.30f,
                     ) { notice -> openNotice(context, notice, onClose) }
                 }
             }
@@ -581,6 +583,8 @@ private fun LockScreen(
                         messengersFirst = ios && messengersFirst,
                         onPreview = onPreview,
                         display = if (ios) displayAs else com.liquidglass.suite.notify.DisplayAs.LIST,
+                        // iOS 16: the open list scrolls here; pull down to fold it.
+                        scrollMax = screenHeight * 0.50f,
                     ) { notice -> openNotice(context, notice, onClose) }
                 }
             }

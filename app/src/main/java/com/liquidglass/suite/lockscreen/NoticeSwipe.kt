@@ -64,8 +64,11 @@ fun SwipeCard(
     onOptions: (() -> Unit)?,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    /** iOS says "Clear All" on a stack. */
+    clearLabel: String = "Clear",
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val density = LocalDensity.current
     val buttonWidth = 84.dp
     val gap = 8.dp
@@ -104,7 +107,7 @@ fun SwipeCard(
                     }
                 }
                 if (clearable) {
-                    SwipeButton("Clear", Modifier.width(buttonWidth)) {
+                    SwipeButton(clearLabel, Modifier.width(buttonWidth)) {
                         scope.launch {
                             offset.animateTo(-reveal * 4f, tween(200))
                             clear()
@@ -128,8 +131,15 @@ fun SwipeCard(
                 }
                 .pointerInput(clearable, reveal) {
                     val tracker = VelocityTracker()
+                    // iOS ticks once when a long swipe left will clear, and once when the buttons lock open.
+                    var clearArmed = false
+                    var revealArmed = false
                     detectHorizontalDragGestures(
-                        onDragStart = { tracker.resetTracking() },
+                        onDragStart = {
+                            tracker.resetTracking()
+                            clearArmed = false
+                            revealArmed = offset.value < -reveal * 0.45f
+                        },
                         onDragEnd = {
                             val width = size.width.toFloat()
                             val velocity = tracker.calculateVelocity().x
@@ -158,6 +168,13 @@ fun SwipeCard(
                         // Rubber band to the right, so it never feels like it's going away.
                         val damped = if (next > 0f) offset.value + amount * 0.55f else next
                         scope.launch { offset.snapTo(damped) }
+                        val clearNow = clearable && damped < -size.width * 0.6f
+                        val revealNow = damped < -reveal * 0.45f
+                        if (clearNow != clearArmed || (revealNow && !revealArmed)) {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        }
+                        clearArmed = clearNow
+                        revealArmed = revealNow
                     }
                 },
         ) {
