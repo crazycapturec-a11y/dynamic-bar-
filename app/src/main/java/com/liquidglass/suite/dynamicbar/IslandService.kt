@@ -92,6 +92,7 @@ class IslandService : Service() {
     private var bannerParams: WindowManager.LayoutParams? = null
     /** The upright island on the side camera while the phone is sideways. */
     private val sidePill by lazy { SidePill(this) }
+    private val callBar by lazy { CallBar(this) }
     /** The idle island is hidden (the "hide when idle" setting). */
     private var idleHidden = false
 
@@ -159,6 +160,15 @@ class IslandService : Service() {
                 detachOverlay()
                 attachOverlay()
             }
+        }
+
+        // The green call bar: shown in a call, away from the call screen.
+        coroutineScope.launch {
+            combine(IslandController.callNow, ForegroundApp.pkg, IslandPrefs.callBar) { call, front, style ->
+                Triple(call?.let { it.incoming to it.startedAt }, ForegroundApp.isCallScreen(front), style)
+            }
+                .distinctUntilChanged()
+                .collect { callBar.refresh() }
         }
 
         // "Hide when idle" also hides the upright pill while the phone is sideways.
@@ -282,6 +292,7 @@ class IslandService : Service() {
      */
     private fun applyOrientation() {
         sidePill.refresh()
+        callBar.refresh()
         val landscape = sidePill.landscape
         composeView?.visibility = if (landscape) android.view.View.INVISIBLE else android.view.View.VISIBLE
         setIslandTouchable(!idleHidden && !landscape)
@@ -413,8 +424,19 @@ class IslandService : Service() {
             if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
 
+        // The green call bar goes in first, so the island is always above it.
+        callBar.attach(manager, windowType) { content ->
+            ComposeView(this).apply {
+                setViewTreeLifecycleOwner(owner)
+                setViewTreeViewModelStoreOwner(owner)
+                setViewTreeSavedStateRegistryOwner(owner)
+                setParentCompositionContext(islandRecomposer())
+                setContent { content() }
+            }
+        }
         val added = runCatching { manager.addView(view, layout) }.isSuccess
         if (!added) {
+            callBar.detach()
             owner.detach()
             overlayOwner = null
             stopSelf()
@@ -669,6 +691,7 @@ class IslandService : Service() {
     private fun detachOverlay() {
         IslandMotionLog.note("island window removed")
         sidePill.detach()
+        callBar.detach()
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
         bannerParams = null

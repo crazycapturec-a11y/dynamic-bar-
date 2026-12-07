@@ -4,6 +4,10 @@ Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
 ## 1.54
+- New: notification cards look like iOS 16+: light grey frosted glass with dark text (lock screen and Notification Centre). Your old colour is still in Lock Screen → Cards.
+- New: Display As (Lock Screen → Notifications): Stack (default; newest on top, "6 more from Slack, Yelp and LinkedIn"), List (grouped by app), or Count ("8 Notifications"). Tap to see them all, "Show less" to fold them back.
+- New: red number badges on home screen icons and folders, from your notifications (switch in home screen Customise).
+- New: green call bar while you're in a call away from the call screen: a green pill with the call time (default) or a full "Tap to return to call" bar. Tap to go back to the call. Settings → Dynamic Island → Calls.
 - New: a one-time, step-by-step welcome guide on first open (like a login). Each permission step waits and moves on by itself when you switch it on; Skip on every step. It never shows again, even after updates. Uninstall and reinstall shows it again. People updating from an older Lidox do not see it.
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.

@@ -64,6 +64,8 @@ class DepthCaptureService : AccessibilityService() {
         // decides the island's Siri glow and the Face ID square.
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        // The green call bar hides while the call screen is in front.
+        com.liquidglass.suite.dynamicbar.ForegroundApp.set(pkg)
         // Game Mode: a game coming to the front (when there is no Usage access).
         com.liquidglass.suite.dynamicbar.GameMode.onWindow(this, pkg)
         // Paused for a game: the helper does nothing until the game is left.

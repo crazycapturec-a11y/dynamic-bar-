@@ -569,6 +569,9 @@ object IslandController {
     /** The call the island knows about, whatever it is showing. */
     fun nowCall(): IslandContent.Call? = call.value
 
+    /** The current call as a flow (the green call bar follows it). */
+    val callNow: StateFlow<IslandContent.Call?> get() = call
+
     fun showCharging(
         percent: Int,
         fast: Boolean,

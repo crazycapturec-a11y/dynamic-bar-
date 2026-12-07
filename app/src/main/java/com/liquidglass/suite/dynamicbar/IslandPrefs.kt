@@ -59,6 +59,8 @@ object IslandPrefs {
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
     private val noticeTimePref = IntPref("notice_time", NoticeTime.FIVE)
+    /** iPhone green call bar while you are away from the call screen (see CallBarStyle). */
+    private val callBarPref = IntPref("call_bar", CallBarStyle.PILL)
     /** Look of the Lidox app itself: 0 Neon, 1 Aurora, 2 HUD (see ui.AppStyle). */
     private val appStylePref = IntPref("app_style", 0)
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
@@ -79,7 +81,7 @@ object IslandPrefs {
     )
     private val ints = listOf(
         noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, appStylePref, unlockStylePref, openSizePref,
-        islandLookPref, glassTintPref, pullActionPref,
+        islandLookPref, glassTintPref, pullActionPref, callBarPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -125,6 +127,8 @@ object IslandPrefs {
 
     /** How long a new notification (and a system pill) stays ([NoticeTime]). */
     val noticeTime: StateFlow<Int> = noticeTimePref.state
+    val callBar: StateFlow<Int> = callBarPref.state
+    fun setCallBar(value: Int) = callBarPref.set(prefs, value.coerceIn(0, 2))
 
     /** The Lidox app's own look (Neon, Aurora, HUD). */
     val appStyle: StateFlow<Int> = appStylePref.state

@@ -161,6 +161,7 @@ class NotificationRelay : NotificationListenerService() {
         tearDown()
         IslandController.setMedia(null)
         NoticeStore.publish(emptyList())
+        BadgeStore.publish(emptyMap())
     }
 
     override fun onDestroy() {
@@ -331,6 +332,7 @@ class NotificationRelay : NotificationListenerService() {
             delay(REFRESH_DEBOUNCE_MS)
             val items = withContext(Dispatchers.Default) { collectActive() }
             NoticeStore.publish(items)
+            BadgeStore.publish(withContext(Dispatchers.Default) { collectBadges() })
         }
     }
 
@@ -345,6 +347,35 @@ class NotificationRelay : NotificationListenerService() {
             .take(12)
             .mapNotNull { sbn -> toActiveNotice(sbn, rankingFor(sbn.key), iconSize = 72) }
             .toList()
+    }
+
+    /**
+     * Red home-screen badges: per app, its own unread number (Notification.number,
+     * often on the group summary) or else how many notifications it has posted.
+     * Ongoing ones (music, navigation, services) and channels with badges
+     * switched off in Android don't count.
+     */
+    private fun collectBadges(): Map<String, Int> {
+        val posted = runCatching { activeNotifications?.toList() ?: emptyList() }.getOrDefault(emptyList())
+        val counts = HashMap<String, Int>()
+        val numbers = HashMap<String, Int>()
+        posted.forEach { sbn ->
+            if (sbn.packageName == packageName) return@forEach
+            val n = sbn.notification
+            if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return@forEach
+            if (n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0) return@forEach
+            if (n.category == Notification.CATEGORY_TRANSPORT) return@forEach
+            if (rankingFor(sbn.key)?.canShowBadge() == false) return@forEach
+            if (n.number > 0) numbers[sbn.packageName] = maxOf(numbers[sbn.packageName] ?: 0, n.number)
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY == 0) {
+                counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + 1
+            } else if (sbn.packageName !in counts) {
+                counts[sbn.packageName] = 0
+            }
+        }
+        return (counts.keys + numbers.keys)
+            .associateWith { BadgeStore.countFor(counts[it] ?: 0, numbers[it] ?: 0) }
+            .filterValues { it > 0 }
     }
 
     private fun toActiveNotice(sbn: StatusBarNotification, ranking: Ranking?, iconSize: Int): ActiveNotice? {
@@ -626,6 +657,7 @@ class NotificationRelay : NotificationListenerService() {
         fun clearAll() {
             runCatching { instance?.cancelAllNotifications() }
             NoticeStore.publish(emptyList())
+            BadgeStore.publish(emptyMap())
         }
     }
 }

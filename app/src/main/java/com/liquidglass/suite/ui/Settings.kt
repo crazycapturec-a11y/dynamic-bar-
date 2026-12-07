@@ -724,6 +724,21 @@ private fun BehaviorPage(
             onCheckedChange = { IslandPrefs.setCalls(it) },
         )
         RowGap()
+        val callBar by IslandPrefs.callBar.collectAsState()
+        Text(
+            "Green call bar",
+            color = SetUi.Text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = SetUi.Font,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp, top = 4.dp),
+        )
+        SegmentedCard(com.liquidglass.suite.dynamicbar.CallBarStyle.labels, callBar) { IslandPrefs.setCallBar(it) }
+        Footnote(
+            "In a call, when you leave the call screen: Green pill = a green pill with the call time at the top-left, like iPhone X to 13. " +
+                "Full bar = green across the top, \u201cTap to return to call\u201d. Tap either one to go back to the call. Best with the helper on.",
+        )
+        RowGap()
         ToggleRow(
             title = "Charging",
             subtitle = "A short animation when you plug in, and \u201cFully charged\u201d at 100%.",

@@ -94,6 +94,29 @@ data class ActiveNotice(
  * show the same list the system shows. The lock screen must pass items through
  * [com.liquidglass.suite.lockscreen.LockPrivacy] before showing them.
  */
+/**
+ * iPhone-style red badges for the home screen: unread count per app, from the
+ * notifications that are posted now. Updated with [NoticeStore].
+ */
+object BadgeStore {
+    private val _counts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val counts: StateFlow<Map<String, Int>> = _counts.asStateFlow()
+
+    fun publish(counts: Map<String, Int>) {
+        if (_counts.value != counts) _counts.value = counts
+    }
+
+    /** One app's badge: the app's own number when it gives one (WhatsApp, Gmail…), else how many notifications it has. */
+    fun countFor(notifications: Int, appNumber: Int): Int = maxOf(notifications, appNumber).coerceAtLeast(0)
+
+    /** iOS writes big numbers out in full with a thin space: "1 044". Past 9 999 it stays short. */
+    fun label(count: Int): String = when {
+        count > 9_999 -> "9999+"
+        count >= 1_000 -> "${count / 1_000}\u2009${(count % 1_000).toString().padStart(3, '0')}"
+        else -> count.toString()
+    }
+}
+
 object NoticeStore {
 
     private val _items = MutableStateFlow<List<ActiveNotice>>(emptyList())

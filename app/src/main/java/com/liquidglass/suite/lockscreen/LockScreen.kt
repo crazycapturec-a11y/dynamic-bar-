@@ -349,6 +349,7 @@ private fun LockScreen(
     val lockPlayer by NotifyPrefs.lockPlayer.collectAsState()
     val liveActivities by NotifyPrefs.liveActivities.collectAsState()
     val raise by NotifyPrefs.raiseDp.collectAsState()
+    val displayAs by NotifyPrefs.displayAs.collectAsState()
     val cardBrightness by NotifyPrefs.cardBrightness.collectAsState()
     val cardSaturation by NotifyPrefs.cardSaturation.collectAsState()
     val cardFill = rememberCardColor()
@@ -567,6 +568,7 @@ private fun LockScreen(
                         messengersFirst = ios && messengersFirst,
                         limit = 1,
                         onPreview = onPreview,
+                        display = if (ios) displayAs else com.liquidglass.suite.notify.DisplayAs.LIST,
                     ) { notice -> openNotice(context, notice, onClose) }
                 }
             }
@@ -578,6 +580,7 @@ private fun LockScreen(
                         group = ios && groupByApp,
                         messengersFirst = ios && messengersFirst,
                         onPreview = onPreview,
+                        display = if (ios) displayAs else com.liquidglass.suite.notify.DisplayAs.LIST,
                     ) { notice -> openNotice(context, notice, onClose) }
                 }
             }
