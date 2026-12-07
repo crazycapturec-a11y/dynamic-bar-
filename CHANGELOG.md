@@ -4,6 +4,7 @@ Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
 ## 1.54
+- New: a one-time, step-by-step welcome guide on first open (like a login). Each permission step waits and moves on by itself when you switch it on; Skip on every step. It never shows again, even after updates. Uninstall and reinstall shows it again. People updating from an older Lidox do not see it.
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 

@@ -197,6 +197,44 @@ fun LiquidGlassApp() {
         )
     }
 
+    // First open after a new install: the step-by-step guide, once, like a login.
+    val guidePending by Onboarding.pending.collectAsState()
+    if (guidePending) {
+        val appStyleNow by IslandPrefs.appStyle.collectAsState()
+        LaunchedEffect(appStyleNow) { SetUi.style = appStyleNow }
+        OnboardingFlow(
+            readChecks = {
+                val now = readAccess(context)
+                GuideChecks(
+                    overlay = now.overlay,
+                    listener = now.listener,
+                    phone = now.phone && now.answer,
+                    post = now.post,
+                    depthHelper = now.depthHelper,
+                    switchHelper = SwitchService.isEnabled(context),
+                    usage = com.liquidglass.suite.dynamicbar.GameMode.hasUsageAccess(context),
+                    island = IslandService.running.value,
+                )
+            },
+            actions = GuideActions(
+                overlay = { actions.askOverlay() },
+                listener = { actions.askListener() },
+                phone = { actions.askPhone(readAccess(context)) },
+                post = { actions.askPost() },
+                depthHelper = { DepthCaptureService.openSettings(context) },
+                switchHelper = { SwitchSetup.open(context) },
+                appInfo = { SwitchSetup.openAppInfo(context) },
+                usage = { com.liquidglass.suite.dynamicbar.GameMode.openUsageAccess(context) },
+                island = { actions.startIsland(readAccess(context)) },
+            ),
+            onFinish = {
+                Onboarding.finish(context)
+                refresh()
+            },
+        )
+        return
+    }
+
     var pageName by rememberSaveable { mutableStateOf(Page.Main.name) }
     val page = Page.valueOf(pageName)
     val mainScroll = rememberScrollState()
@@ -528,13 +566,25 @@ private fun MainPage(
             SoftwareUpdateRow()
 
             Spacer(Modifier.height(26.dp))
+            // Tapping the version 7 times shows the one-time guide again on the next open (for testing).
+            val versionContext = LocalContext.current
+            var versionTaps by remember { mutableIntStateOf(0) }
             Text(
                 text = "Lidox \u00b7 Version ${BuildConfig.VERSION_NAME}",
                 color = SetUi.Dim,
                 fontSize = 13.sp,
                 fontFamily = SetUi.Font,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                        versionTaps++
+                        if (versionTaps >= 7) {
+                            versionTaps = 0
+                            Onboarding.showAgain(versionContext)
+                            Toast.makeText(versionContext, "The guide will show the next time you open Lidox", Toast.LENGTH_LONG).show()
+                        }
+                    },
             )
             Spacer(Modifier.height(28.dp))
         }
