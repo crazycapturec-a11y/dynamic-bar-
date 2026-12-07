@@ -110,6 +110,7 @@ object Onboarding {
         prefs = p
         val state = p.getString(KEY_STATE, null) ?: decideFirstTime(app).also {
             p.edit().putString(KEY_STATE, it).commit()
+            HelperLog.note(app, "Setup guide: first open, " + if (it == PENDING) "new install, guide shows" else "update, guide skipped")
         }
         _pending.value = state == PENDING
     }
@@ -117,8 +118,20 @@ object Onboarding {
     /** A brand-new install gets the guide; an update from an older Lidox does not. */
     private fun decideFirstTime(context: Context): String = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        if (info.firstInstallTime == info.lastUpdateTime) PENDING else DONE
-    }.getOrDefault(DONE)
+        if (isNewInstall(info.firstInstallTime, info.lastUpdateTime)) PENDING else DONE
+    }.getOrDefault(PENDING)
+
+    /**
+     * New install: Android set the install and update times together. They used
+     * to be compared for being exactly equal, but newer Android (14+) keeps the
+     * first install time per user and writes it a moment apart from the update
+     * time, so a fresh install looked like an update and the guide never showed.
+     * An update from an older Lidox has days or weeks between the two.
+     */
+    internal fun isNewInstall(firstInstall: Long, lastUpdate: Long): Boolean =
+        kotlin.math.abs(lastUpdate - firstInstall) <= NEW_INSTALL_WINDOW_MS
+
+    private const val NEW_INSTALL_WINDOW_MS = 10 * 60 * 1000L
 
     fun finish(context: Context) {
         init(context)
@@ -130,6 +143,7 @@ object Onboarding {
     fun showAgain(context: Context) {
         init(context)
         prefs?.edit()?.putString(KEY_STATE, PENDING)?.commit()
+        _pending.value = true
     }
 }
 

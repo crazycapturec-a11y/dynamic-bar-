@@ -3,6 +3,10 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.56
+
+- Fix: the setup guide now shows the first time you open Lidox after installing it. On newer Android a fresh install looked like an update, so the guide was skipped. Updating from an older Lidox still skips it.
+
 ## 1.55
 
 - Notifications now move like iOS 16, on the lock screen and in Notification Centre: swipe up on the cards to open the full list (it scrolls), swipe down to fold it into a Stack and then into a count.
