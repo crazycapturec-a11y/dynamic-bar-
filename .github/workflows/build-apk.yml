@@ -8,6 +8,9 @@ on:
       - 'mac/**'
       - '.github/workflows/build-mac.yml'
   pull_request:
+    paths-ignore:
+      - 'mac/**'
+      - '.github/workflows/build-mac.yml'
   workflow_dispatch:
 
 # One build per branch / PR at a time; a newer push cancels the older run so two
@@ -111,6 +114,31 @@ jobs:
         with:
           name: LiquidGlass-apk
 
+      # Publishing is keyed on versionName, so forgetting to bump it would
+      # overwrite a release phones already run: the APK changes but nobody on
+      # that version is ever offered the update again. Refuse instead, unless
+      # the repository variable ALLOW_RELEASE_OVERWRITE is 'true'.
+      - name: Check the version was bumped
+        env:
+          ALLOW_RELEASE_OVERWRITE: ${{ vars.ALLOW_RELEASE_OVERWRITE }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          tag="v${version}"
+          if [ "${ALLOW_RELEASE_OVERWRITE:-}" = "true" ]; then
+            echo "::warning::ALLOW_RELEASE_OVERWRITE is set; ${tag} may be overwritten."
+            exit 0
+          fi
+          # A tag that already points at another commit means this version was
+          # published before and is being reused for different code.
+          # tail -1: for an annotated tag ls-remote prints the tag object and then
+          # the commit it peels to; the commit is the one to compare.
+          published=$(git ls-remote --tags origin "refs/tags/${tag}" | awk '{print $1}' | tail -1 || true)
+          if [ -n "$published" ] && [ "$published" != "$GITHUB_SHA" ]; then
+            echo "::error title=versionName not bumped::${tag} already points at ${published:0:7}, but this build is ${GITHUB_SHA:0:7}. Bump versionCode/versionName in app/build.gradle.kts and add the matching CHANGELOG.md section."
+            exit 1
+          fi
+
       - name: Publish to release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,9 +169,10 @@ jobs:
           fi
 
   # Test builds: every PR from this repo puts its APK on a hidden *prerelease*
-  # "v<version>-test". The app's update banner skips prereleases
-  # (update/AppUpdater.kt), so phones only get it from the link. The real
-  # release still happens only when the PR reaches main.
+  # "v<version>-test-pr<N>". The PR number is in the tag so two open PRs at the
+  # same version cannot overwrite each other's APK. The app's update banner
+  # skips prereleases (update/AppUpdater.kt), so phones only get it from the
+  # link. The real release still happens only when the PR reaches main.
   test-build:
     needs: build
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -157,7 +186,23 @@ jobs:
         with:
           name: LiquidGlass-apk
 
+      # This job holds a write token, so it must not run for a PR that edits the
+      # workflows themselves (the PR's copy of a workflow file is what runs).
+      - name: Skip when the PR edits workflows
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files" --paginate --jq '.[].filename' \
+              | grep -q '^\.github/workflows/'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::This PR edits .github/workflows, so no test APK is published from it."
+          fi
+
       - name: Publish test prerelease
+        if: steps.guard.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -165,7 +210,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
-          tag="v${version}-test"
+          tag="v${version}-test-pr${PR}"
           awk -v v="$version" '
             $0 ~ "^## \\[?"v"\\]?" { on = 1; next }
             on && /^## / { exit }

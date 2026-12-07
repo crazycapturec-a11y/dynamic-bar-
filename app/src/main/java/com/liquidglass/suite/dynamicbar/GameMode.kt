@@ -49,7 +49,14 @@ object GameMode {
 
     /** How long out of the game before the helpers come back (the user's 5 s). */
     const val BACK_AFTER_MS = 5_000L
+    /** In a game (or 5 s after one) the app has to react quickly. */
     private const val POLL_MS = 1_000L
+    /**
+     * Otherwise there is nothing to react to, so the check idles: the old
+     * 1-second loop ran for the whole life of the island, which kept the main
+     * thread and Usage access busy on an overlay that is always on.
+     */
+    private const val IDLE_POLL_MS = 5_000L
 
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -199,7 +206,8 @@ object GameMode {
         override fun run() {
             if (!running) return
             runCatching { tick() }
-            main.postDelayed(this, POLL_MS)
+            // Slow down whenever no game is involved; speed up while one is.
+            main.postDelayed(this, if (_state.value == State.Idle) IDLE_POLL_MS else POLL_MS)
         }
     }
 

@@ -1,6 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. The one-time guide's "done" mark is never backed up,
-     so uninstalling and installing again shows the guide again. -->
+<!-- Android 11 and older.
+
+     The app's settings are fine to restore on a new phone, but its content is
+     not: notification text, the held Scheduled Summary, the last weather
+     location, wallpapers copied into private storage and helper crash notes
+     must never leave the phone through Google's cloud backup. Everything that
+     holds message content, a location, a photo or another app's name is
+     excluded here (and in data_extraction_rules.xml for Android 12+).
+
+     The one-time guide's "done" mark is also never backed up, so uninstalling
+     and installing again shows the guide again. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="onboarding.xml" />
+    <!-- Notification History: up to 300 titles and bodies. -->
+    <exclude domain="file" path="notice_history.json" />
+    <!-- Scheduled Summary: notifications waiting for the next slot. -->
+    <exclude domain="sharedpref" path="summary_store.xml" />
+    <!-- The last weather location and the city looked up from it. -->
+    <exclude domain="sharedpref" path="weather.xml" />
+    <!-- CrashShield: stack traces of whatever the app caught. -->
+    <exclude domain="sharedpref" path="crash_shield.xml" />
+    <!-- Helper report: app names and Android's exit reasons. -->
+    <exclude domain="sharedpref" path="helper_log.xml" />
+    <!-- Per-app mute list and the keyword filters (the user's own apps). -->
+    <exclude domain="sharedpref" path="smart.xml" />
+    <!-- Wallpapers kept on the phone: the lock screen gallery, the depth
+         layers cut from it, and the blurred home screen backdrop. -->
+    <exclude domain="file" path="lock_walls/" />
+    <exclude domain="sharedpref" path="lock_walls.xml" />
+    <exclude domain="file" path="depth/" />
+    <exclude domain="file" path="glass/" />
 </full-backup-content>

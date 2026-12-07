@@ -30,4 +30,8 @@ fi
 
 codesign --force --deep --sign - "$APP"
 ditto -c -k --keepParent "$APP" dist/Island-mac.zip
+# Published next to the zip: install.sh and the in-app updater check this
+# checksum before replacing the app, so a corrupted or substituted download is
+# refused instead of installed.
+shasum -a 256 dist/Island-mac.zip | awk '{print $1}' > dist/Island-mac.zip.sha256
 echo "Built $APP ($VERSION)"

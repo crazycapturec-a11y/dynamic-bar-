@@ -32,7 +32,7 @@ object IslandScreenshot {
     fun take(context: Context, delayMs: Long = HIDE_MS): Boolean {
         val app = context.applicationContext
         if (!DepthCaptureService.isRunning || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) {
-            Toast.makeText(app, "Turn on the Liquid Glass helper in Accessibility to take screenshots", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, "Turn on the Lidox helper in Accessibility to take screenshots", Toast.LENGTH_LONG).show()
             return false
         }
         if (busy) return true

@@ -1,7 +1,7 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
 
 /**
@@ -28,8 +28,8 @@ android {
         applicationId = "com.liquidglass.suite"
         minSdk = 26
         targetSdk = 35
-        versionCode = 61
-        versionName = "1.56"
+        versionCode = 62
+        versionName = "1.57"
     }
 
     signingConfigs {
@@ -50,8 +50,13 @@ android {
 
     buildTypes {
         release {
-            // R8 stays off until a minified build has been tested on a device.
-            isMinifyEnabled = false
+            // R8 shrinks and obfuscates the release APK. The keep rules it needs
+            // (ML Kit loads its model classes by name, enums are read back from
+            // JSON by name) live in proguard-rules.pro. If a release ever
+            // misbehaves in a way debug does not, this line is the first thing to
+            // flip back while the missing rule is found.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
@@ -90,21 +95,22 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.6")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
+    // Versions come from gradle/libs.versions.toml; Dependabot keeps it current.
+    implementation(platform(libs.compose.bom))
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
     // On-device subject segmentation for the lock screen depth effect. The
     // Play-services build keeps the model out of the APK (it is fetched once).
-    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation(libs.mlkit.subject.segmentation)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     // Real org.json for JVM tests (the Android stub only throws).
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.org.json)
 }

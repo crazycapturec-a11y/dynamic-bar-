@@ -2,7 +2,9 @@ package com.liquidglass.suite.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -18,7 +20,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 
 /** One phone release on GitHub (tag `v1.32`, asset `LiquidGlass.apk`). */
 data class Release(
@@ -42,6 +46,26 @@ sealed interface UpdateState {
 /** Pure release logic, unit tested. */
 object UpdateLogic {
     private val PHONE_TAG = Regex("^v(\\d+(?:\\.\\d+)*)$")
+
+    /**
+     * An update may only come from GitHub itself: the release API, the download
+     * link on github.com, and whatever CDN host it redirects to. GitHub has
+     * served assets from `objects.githubusercontent.com`,
+     * `release-assets.githubusercontent.com` and `github-releases.githubusercontent.com`
+     * over the years, so any `*.githubusercontent.com` is accepted and the rest
+     * is refused before a byte is downloaded (an http link, a mirror, a
+     * look-alike host such as github.com.evil.example).
+     */
+    private val GITHUB_HOSTS = setOf("github.com", "api.github.com")
+    private const val GITHUB_CDN_SUFFIX = ".githubusercontent.com"
+
+    /** True for an https URL on GitHub or its release CDN. */
+    fun isAllowedDownloadUrl(url: String): Boolean = runCatching {
+        val parsed = URI(url.trim())
+        val host = parsed.host?.lowercase() ?: return@runCatching false
+        parsed.scheme?.lowercase() == "https" &&
+            (host in GITHUB_HOSTS || host.endsWith(GITHUB_CDN_SUFFIX))
+    }.getOrDefault(false)
 
     /** "v1.32" → [1, 32]; Mac tags (`mac-v1.5`) and anything else → null. */
     fun versionOf(tag: String): List<Int>? =
@@ -120,6 +144,8 @@ object UpdateLogic {
 object AppUpdater {
     private const val RELEASES = "https://api.github.com/repos/crazycapturec-a11y/dynamic-bar-/releases?per_page=30"
     private const val DIR = "updates"
+    /** GitHub answers a download with one hop to its CDN; more than that is fishy. */
+    private const val MAX_REDIRECTS = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -154,13 +180,48 @@ object AppUpdater {
         }
     }
 
-    private fun fetchLatest(): Release? {
-        val connection = (URL(RELEASES).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "LiquidGlass/${BuildConfig.VERSION_NAME}")
+    /**
+     * GET with a checked, limited redirect chain: GitHub answers a release
+     * download with a 302 to its CDN, so redirects have to be followed, but
+     * every hop is validated first instead of letting HttpURLConnection hop
+     * wherever it likes (including to http://).
+     */
+    private fun openChecked(
+        url: String,
+        accept: String? = null,
+        connectTimeout: Int = 15_000,
+        readTimeout: Int = 30_000,
+    ): HttpURLConnection? {
+        var current = url
+        repeat(MAX_REDIRECTS + 1) {
+            if (!UpdateLogic.isAllowedDownloadUrl(current)) return null
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                this.connectTimeout = connectTimeout
+                this.readTimeout = readTimeout
+                instanceFollowRedirects = false
+                accept?.let { setRequestProperty("Accept", it) }
+                setRequestProperty("User-Agent", "Lidox/${BuildConfig.VERSION_NAME}")
+            }
+            val code = connection.responseCode
+            if (code in 300..399) {
+                val next = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (next.isNullOrBlank()) return null
+                current = runCatching { URI(current).resolve(next).toString() }.getOrNull() ?: return null
+                return@repeat
+            }
+            return connection
         }
+        return null
+    }
+
+    private fun fetchLatest(): Release? {
+        val connection = openChecked(
+            RELEASES,
+            accept = "application/vnd.github+json",
+            connectTimeout = 15_000,
+            readTimeout = 20_000,
+        ) ?: error("blocked host")
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) error("HTTP ${connection.responseCode}")
             val body = connection.inputStream.bufferedReader().use { it.readText() }
@@ -181,12 +242,7 @@ object AppUpdater {
         _state.value = UpdateState.Downloading(release, 0f)
         val part = File(dir, target.name + ".part")
         val result = runCatching {
-            val connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "LiquidGlass/${BuildConfig.VERSION_NAME}")
-            }
+            val connection = openChecked(release.apkUrl) ?: error("blocked host")
             try {
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) error("HTTP ${connection.responseCode}")
                 val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.apkSize
@@ -215,6 +271,13 @@ object AppUpdater {
             }
             target.delete()
             if (!part.renameTo(target)) error("rename")
+            // GitHub reports the asset size in the release list: a short or long
+            // file is a broken or substituted download, so drop it before the
+            // (slower) signature check.
+            if (release.apkSize > 0 && target.length() != release.apkSize) {
+                target.delete()
+                error("The download was cut short")
+            }
             if (!isValid(context, target)) {
                 target.delete()
                 error("The download was damaged")
@@ -228,17 +291,48 @@ object AppUpdater {
         }
     }
 
-    /** The APK must be ours and newer than what is installed. */
+    /**
+     * The APK must be ours, newer than what is installed, and signed by the
+     * same certificate. The package name and version alone prove nothing: any
+     * APK can claim both. Without this check a substituted download would be
+     * offered to the user with the app's own "Install" button.
+     */
+    @Suppress("DEPRECATION")
     private fun isValid(context: Context, file: File): Boolean {
         val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
         return runCatching {
-            @Suppress("DEPRECATION")
-            val archive = pm.getPackageArchiveInfo(file.path, 0)
-            @Suppress("DEPRECATION")
-            val installed = pm.getPackageInfo(context.packageName, 0)
+            val archive = pm.getPackageArchiveInfo(file.path, flags)
+            val installed = pm.getPackageInfo(context.packageName, flags)
+            val ours = installed.signerDigests()
+            val theirs = archive?.signerDigests().orEmpty()
             archive != null && archive.packageName == context.packageName &&
-                PackageInfoCompat.getLongVersionCode(archive) > PackageInfoCompat.getLongVersionCode(installed)
+                PackageInfoCompat.getLongVersionCode(archive) > PackageInfoCompat.getLongVersionCode(installed) &&
+                ours.isNotEmpty() && theirs.any { it in ours }
         }.getOrDefault(false)
+    }
+
+    /** SHA-256 of every signing certificate, so two APKs can be compared safely. */
+    @Suppress("DEPRECATION")
+    private fun android.content.pm.PackageInfo.signerDigests(): Set<String> {
+        val certificates: Array<android.content.pm.Signature> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                signingInfo?.apkContentsSigners ?: emptyArray()
+            } else {
+                @Suppress("DEPRECATION")
+                signatures ?: emptyArray()
+            }
+        return certificates.mapNotNull { signature ->
+            runCatching {
+                MessageDigest.getInstance("SHA-256")
+                    .digest(signature.toByteArray())
+                    .joinToString("") { byte -> "%02x".format(byte) }
+            }.getOrNull()
+        }.toSet()
     }
 
     private fun clearDownloads(context: Context, keep: File?) {
@@ -247,8 +341,8 @@ object AppUpdater {
 
     /**
      * Opens Android's installer for the downloaded APK. The first time Android
-     * asks the user to allow "Install unknown apps" for Liquid Glass; the
-     * installer then opens by itself when they come back ([onResume]).
+     * asks the user to allow "Install unknown apps" for Lidox; the installer
+     * then opens by itself when they come back ([onResume]).
      */
     fun install(context: Context) {
         val ready = _state.value as? UpdateState.Ready ?: return

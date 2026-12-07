@@ -58,7 +58,7 @@ object HelperLog {
     fun report(context: Context): String {
         load(context)
         val out = StringBuilder()
-        out.append("Liquid Glass helper report\n")
+        out.append("Lidox helper report\n")
         out.append("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}\n")
         out.append("App ${com.liquidglass.suite.BuildConfig.VERSION_NAME} (${com.liquidglass.suite.BuildConfig.VERSION_CODE})\n")
         out.append("Depth helper: ${DepthCaptureService.status(context)}")

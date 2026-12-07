@@ -1,0 +1,44 @@
+version: 2
+
+# Keeps the dependencies current without breaking main: every PR that lands here
+# runs the unit tests, lint and a release build in .github/workflows/build-apk.yml,
+# so a bad pairing (Kotlin vs. the Compose compiler plugin, AGP vs. compileSdk)
+# fails there instead of in a release.
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      # One PR per group: fewer runs, and the Compose BOM and its libraries are
+      # tested together rather than one at a time.
+      androidx-compose:
+        patterns:
+          - "androidx.compose*"
+      androidx:
+        patterns:
+          - "androidx.*"
+        exclude-patterns:
+          - "androidx.compose*"
+      kotlin-and-build:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "androidx.*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: swift
+    directory: "/mac"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1

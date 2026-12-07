@@ -1338,13 +1338,13 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
                     onClick = { DepthCaptureService.openSettings(context) },
                 )
                 Footnote(
-                    "In Accessibility open Installed apps \u2192 Liquid Glass lock screen depth and switch it on."
+                    "In Accessibility open Installed apps \u2192 ${OurHelper.Depth.switchName} and switch it on."
                 )
                 SectionHeader("\u201cApp was denied access\u201d?")
                 GroupCard(padding = 18.dp) {
                     listOf(
                         "Close the message.",
-                        "Open your phone\u2019s Settings \u2192 Apps \u2192 Liquid Glass.",
+                        "Open your phone\u2019s Settings \u2192 Apps \u2192 Lidox Hub.",
                         "Tap \u22EE (top right) \u2192 Allow restricted settings and confirm.",
                         "Come back and turn the helper on again.",
                     ).forEachIndexed { index, step ->
@@ -1566,7 +1566,7 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     RowGap()
     SetRow(
         "Open home screen",
-        subtitle = "On the Liquid Glass home screen, pull down on the right for Control Center.",
+        subtitle = "On the Lidox home screen, pull down on the right for Control Center.",
         action = "Open",
         onClick = { runCatching { context.startActivity(Intent(context, HomeActivity::class.java)) } },
     )
@@ -1614,7 +1614,7 @@ private fun LauncherHomeTab() {
         action = "Change",
         onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } },
     )
-    Footnote("Make Liquid Glass your home app so the Home button opens it.")
+    Footnote("Make Lidox your home app so the Home button opens it.")
 
     SectionHeader("Icon style")
     val styles = listOf(IconStyle.Original, IconStyle.Glass, IconStyle.Clear, IconStyle.Tinted, IconStyle.Light, IconStyle.Dark)

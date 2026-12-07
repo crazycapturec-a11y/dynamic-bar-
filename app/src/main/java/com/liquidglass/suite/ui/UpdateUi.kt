@@ -82,7 +82,7 @@ fun UpdateBanner() {
                         else -> null
                     }
                     Text(
-                        text = "Liquid Glass ${version.orEmpty()}",
+                        text = "Lidox ${version.orEmpty()}",
                         color = Color.White,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -161,7 +161,7 @@ fun SoftwareUpdateRow() {
         tint = SetUi.Blue,
         subtitle = when (current) {
             UpdateState.Checking -> "Checking for updates\u2026"
-            UpdateState.UpToDate -> "Liquid Glass ${BuildConfig.VERSION_NAME} is up to date"
+            UpdateState.UpToDate -> "Lidox ${BuildConfig.VERSION_NAME} is up to date"
             is UpdateState.Downloading -> "Downloading ${current.release.version}\u2026"
             is UpdateState.Ready -> "Version ${current.release.version} is ready to install"
             is UpdateState.Failed -> current.message

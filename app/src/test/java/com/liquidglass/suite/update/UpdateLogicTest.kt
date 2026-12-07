@@ -53,4 +53,25 @@ class UpdateLogicTest {
     fun noReleases() {
         assertNull(UpdateLogic.latest("[]"))
     }
+
+    @Test
+    fun onlyHttpsOnKnownHostsMayServeAnUpdate() {
+        assertTrue(
+            UpdateLogic.isAllowedDownloadUrl(
+                "https://github.com/crazycapturec-a11y/dynamic-bar-/releases/download/v1.56/LiquidGlass.apk"
+            )
+        )
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://objects.githubusercontent.com/a/b.apk"))
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/a/b.apk"))
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://github-releases.githubusercontent.com/a/b.apk"))
+        assertTrue(UpdateLogic.isAllowedDownloadUrl("https://API.GitHub.com/repos/o/r/releases"))
+        // http, other hosts, look-alike hosts and non-URLs are all refused.
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("http://github.com/o/r/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://evil.example/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://github.com.evil.example/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://evilgithubusercontent.com/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("https://githubusercontent.com.evil.example/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("file:///sdcard/x.apk"))
+        assertFalse(UpdateLogic.isAllowedDownloadUrl("not a url"))
+    }
 }

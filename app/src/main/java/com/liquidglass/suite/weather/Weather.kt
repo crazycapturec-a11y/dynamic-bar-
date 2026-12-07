@@ -85,7 +85,10 @@ object WeatherParser {
 
     fun url(latitude: Double, longitude: Double): String = String.format(
         Locale.US,
-        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
+        // Two decimals (about a kilometre) on purpose: the weather does not
+        // need the exact position, and this is the only place a location ever
+        // leaves the phone. Four decimals used to send ~10 m precision.
+        "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
             "&current=temperature_2m,weather_code,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
             "&hourly=temperature_2m,weather_code,is_day&forecast_hours=12" +

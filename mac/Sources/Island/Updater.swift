@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 /**
  * Auto update, like the phone app: on launch (and every few hours) Island asks
@@ -50,18 +51,34 @@ final class Updater {
                 DispatchQueue.main.async { self.setStatus("Couldn't reach GitHub. Try again later.") }
                 return
             }
-            let versions = releases.compactMap { release -> String? in
+            // Newest mac-v release that publishes both the zip and its checksum.
+            var newest: (version: String, zip: String, checksum: String)?
+            for release in releases {
                 guard let tag = release["tag_name"] as? String, tag.hasPrefix("mac-v"),
-                      release["draft"] as? Bool != true else { return nil }
-                return String(tag.dropFirst("mac-v".count))
-            }
-            guard let newest = versions.max(by: { Self.isNewer($1, than: $0) }) else {
-                DispatchQueue.main.async { self.setStatus("No Mac release found.") }
-                return
+                      release["draft"] as? Bool != true,
+                      release["prerelease"] as? Bool != true,
+                      let assets = release["assets"] as? [[String: Any]] else { continue }
+                var byName: [String: String] = [:]
+                for asset in assets {
+                    if let name = asset["name"] as? String,
+                       let href = asset["browser_download_url"] as? String {
+                        byName[name] = href
+                    }
+                }
+                guard let zip = byName["Island-mac.zip"],
+                      let checksum = byName["Island-mac.zip.sha256"] else { continue }
+                let version = String(tag.dropFirst("mac-v".count))
+                if newest == nil || Self.isNewer(version, than: newest!.version) {
+                    newest = (version, zip, checksum)
+                }
             }
             DispatchQueue.main.async {
-                if Self.isNewer(newest, than: Self.currentVersion) {
-                    self.download(newest)
+                guard let newest else {
+                    self.setStatus("No Mac release found.")
+                    return
+                }
+                if Self.isNewer(newest.version, than: Self.currentVersion) {
+                    self.download(newest.version, zipURL: newest.zip, checksumURL: newest.checksum)
                 } else {
                     self.setStatus("Island \(Self.currentVersion) is the newest version.")
                 }
@@ -69,7 +86,7 @@ final class Updater {
         }.resume()
     }
 
-    private func download(_ version: String) {
+    private func download(_ version: String, zipURL: String, checksumURL: String) {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Island", isDirectory: true)
         let target = folder.appendingPathComponent("Island-\(version).zip")
@@ -77,25 +94,56 @@ final class Updater {
             ready(version, target)
             return
         }
-        guard let url = URL(string: "https://github.com/\(repo)/releases/download/mac-v\(version)/Island-mac.zip") else { return }
+        guard let url = URL(string: zipURL), let checksum = URL(string: checksumURL) else { return }
         downloading = true
         setStatus("Downloading Island \(version)…")
-        URLSession.shared.downloadTask(with: url) { file, response, _ in
-            var saved: URL?
-            if let file, (response as? HTTPURLResponse)?.statusCode == 200 {
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try? FileManager.default.removeItem(at: target)
-                if (try? FileManager.default.moveItem(at: file, to: target)) != nil { saved = target }
-            }
-            DispatchQueue.main.async {
-                self.downloading = false
-                if let saved {
-                    self.ready(version, saved)
-                } else {
-                    self.setStatus("The download didn't finish. Island will try again later.")
+        // The published SHA-256 comes first; the zip is only kept when it matches.
+        // This updater replaces /Applications/Island.app, so an unverified
+        // download would be arbitrary code execution with the user's blessing.
+        URLSession.shared.dataTask(with: checksum) { data, _, _ in
+            let expected = data.flatMap { String(data: $0, encoding: .utf8) }?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            guard let expected, expected.count == 64 else {
+                DispatchQueue.main.async {
+                    self.downloading = false
+                    self.setStatus("The update could not be verified. Island will try again later.")
                 }
+                return
             }
+            URLSession.shared.downloadTask(with: url) { file, response, _ in
+                var saved: URL?
+                if let file, (response as? HTTPURLResponse)?.statusCode == 200 {
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    if Self.sha256(of: file) == expected {
+                        try? FileManager.default.removeItem(at: target)
+                        if (try? FileManager.default.moveItem(at: file, to: target)) != nil { saved = target }
+                    } else {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
+                DispatchQueue.main.async {
+                    self.downloading = false
+                    if let saved {
+                        self.ready(version, saved)
+                    } else {
+                        self.setStatus("The download did not finish, or did not match its checksum.")
+                    }
+                }
+            }.resume()
         }.resume()
+    }
+
+    /** SHA-256 of a file as lowercase hex, the same form as `shasum -a 256`. */
+    private static func sha256(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            guard let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty else { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func ready(_ version: String, _ file: URL) {
