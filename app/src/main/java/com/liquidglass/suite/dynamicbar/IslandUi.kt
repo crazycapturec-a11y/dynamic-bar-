@@ -78,12 +78,11 @@ import kotlin.math.sin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -243,7 +242,9 @@ fun DynamicIsland(
     /** Width and height (px) of the island's touch area, from the settled frame. */
     onTouchArea: (Int, Int) -> Unit = { _, _ -> },
 ) {
-    val haptics = LocalHapticFeedback.current
+    // The island's own haptic vocabulary (see IslandHaptics), on a real View so
+    // it can use the platform constants Compose does not expose.
+    val hapticView = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val expandable = content != IslandContent.Idle
@@ -299,7 +300,7 @@ fun DynamicIsland(
             }
         }
         shownAlert = current.key
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        IslandHaptics.alert(hapticView)
         delay(current.durationMs)
         shownAlert = null
     }
@@ -640,7 +641,7 @@ fun DynamicIsland(
     fun setExpanded(value: Boolean) {
         if (value == expanded) return
         expanded = value
-        if (value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (value) IslandHaptics.expand(hapticView) else IslandHaptics.collapse(hapticView)
     }
 
     Box(
@@ -674,7 +675,7 @@ fun DynamicIsland(
                     .size(RestingHeight)
                     // Tap the bubble: that activity takes the island.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        IslandHaptics.split(hapticView)
                         onAction(IslandAction.FocusRight)
                     }
                     .graphicsLayer {
@@ -711,7 +712,7 @@ fun DynamicIsland(
                     .offset(x = -offsetX)
                     .size(RestingHeight)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        IslandHaptics.split(hapticView)
                         onAction(IslandAction.FocusLeft)
                     }
                     .graphicsLayer {
@@ -809,11 +810,11 @@ fun DynamicIsland(
                     onLongClick = {
                         when {
                             !expandable -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                IslandHaptics.longPress(hapticView)
                                 onAction(IslandAction.OpenSettings)
                             }
                             opensApp(content) -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                IslandHaptics.longPress(hapticView)
                                 setExpanded(false)
                                 onAction(IslandAction.OpenSource)
                             }
@@ -830,7 +831,7 @@ fun DynamicIsland(
                             val p = pull.value
                             if (p > 34.dp.toPx()) {
                                 setExpanded(false)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                IslandHaptics.select(hapticView)
                                 onAction(
                                     if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch else IslandAction.OpenControlCenter
                                 )
@@ -852,7 +853,7 @@ fun DynamicIsland(
                         onDragStart = { dx = 0f },
                         onDragEnd = {
                             if (canSwitchNow && abs(dx) > 40.dp.toPx()) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                IslandHaptics.select(hapticView)
                                 onAction(if (dx < 0f) IslandAction.SwitchNext else IslandAction.SwitchPrevious)
                             }
                             settle()

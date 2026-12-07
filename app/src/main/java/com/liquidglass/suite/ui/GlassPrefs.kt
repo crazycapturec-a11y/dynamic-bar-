@@ -55,10 +55,11 @@ object GlassPrefs {
     private val lockGlassPref = BooleanPref("lock_glass", true)
     private val appearancePref = FloatPref("appearance", LiquidGlassLook.DEFAULT)
     private val areaPrefs = BlurArea.values().associateWith { FloatPref(it.key, 0.5f) }
+    private val iosFontPref = BooleanPref("ios_font", true)
 
     private val all = listOf(
         blurPref, liquidPref.asPref(), refractionPref, edgePref, highlightPref, rainbowPref, clarityPref,
-        lockGlassPref.asPref(), appearancePref,
+        lockGlassPref.asPref(), appearancePref, iosFontPref.asPref(),
     ) + areaPrefs.values
 
     val blur: StateFlow<Float> = blurPref.state
@@ -92,6 +93,9 @@ object GlassPrefs {
     /** Glass (rather than flat dark) cards and widgets on the lock screen. */
     val lockGlass: StateFlow<Boolean> = lockGlassPref.state
 
+    /** Inter (the iPhone-like face) on or off; see [appTypography]. */
+    val iosFont: StateFlow<Boolean> = iosFontPref.state
+
     /** Bumped whenever the glass picture changes, so screens reload it. */
     private val _wallpaperVersion = MutableStateFlow(0L)
     val wallpaperVersion: StateFlow<Long> = _wallpaperVersion.asStateFlow()
@@ -112,6 +116,8 @@ object GlassPrefs {
     fun setRainbow(value: Float) = rainbowPref.set(prefs, value.coerceIn(0f, 1f))
     fun setClarity(value: Float) = clarityPref.set(prefs, value.coerceIn(0f, 1f))
     fun setLockGlass(value: Boolean) = lockGlassPref.set(prefs, value)
+
+    fun setIosFont(value: Boolean) = iosFontPref.set(prefs, value)
 
     /** 0–1 slider for one part of the screen; 0.5 follows Blur strength. */
     fun areaBlur(area: BlurArea): StateFlow<Float> = areaPrefs.getValue(area).state

@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.59
+
+- Type now has iOS tracking: every size is set slightly tighter, and the tightening grows with the text, the way SF Pro is set on an iPhone. It applies everywhere at once - the island, Control Centre, banners, lock screen, launcher and Settings - and it is the change you notice at a glance.
+- New: Settings → Blur & Liquid Glass → Text -> "iOS font". Lidox has always shipped Inter (the closest free relative of SF Pro); the switch turns it off for anyone who prefers their phone's own font. The tracking stays either way.
+- Haptics on the island now have a separate feel per action - opening, folding back, a second activity splitting off, picking something, a long press, an alert arriving - instead of one generic buzz for all of them.
+
 ## 1.58
 
 - Fix: the island no longer steps left and right when something happens. The app only stopped resizing the island's window on phones where the depth helper was connected; everywhere else every notification, song change or charge opened a window resize, and Samsung paints a resized overlay window's old frame at its new left edge for a few frames. The screen-wide, never-resized window is now used with or without the helper (with the old behaviour kept as a fallback if the touch window cannot be added), so the island stays where it is on every phone.
