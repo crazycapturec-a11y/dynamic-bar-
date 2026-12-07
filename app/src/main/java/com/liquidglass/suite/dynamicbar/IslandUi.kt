@@ -234,6 +234,8 @@ fun DynamicIsland(
      * width" (about 320 dp), which cut the open card off on both sides.
      */
     onWindowWidth: (Int) -> Unit = {},
+    /** Width and height (px) of the island's touch area, from the settled frame. */
+    onTouchArea: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -263,7 +265,9 @@ fun DynamicIsland(
     }
 
     // System events pop the island open for a moment (see IslandAlerts.kt).
-    val alert = alertFor(content)
+    // Settings → Dynamic Island → Notification time (system pills follow it too).
+    val noticeTime by IslandPrefs.noticeTime.collectAsState()
+    val alert = alertFor(content, NoticeTime.millis(noticeTime), NoticeTime.systemMillis(noticeTime))
     var shownAlert by remember { mutableStateOf<String?>(null) }
     // Charging alerts already played this plug-in: the card coming back after a
     // notification (or a flaky reading while unplugging) stays a quiet pill.
@@ -571,6 +575,8 @@ fun DynamicIsland(
     // frame), the bubbles' room on both sides and the shadow room.
     val windowWidthPx = with(density) { (frameWidth + reserve * 2 + EdgeRoom * 2).roundToPx() }
     LaunchedEffect(windowWidthPx) { onWindowWidth(windowWidthPx) }
+    val touchHeightPx = with(density) { (frameHeight + EdgeRoom).roundToPx() }
+    LaunchedEffect(windowWidthPx, touchHeightPx) { onTouchArea(windowWidthPx, touchHeightPx) }
 
     fun setExpanded(value: Boolean) {
         if (value == expanded) return
@@ -701,22 +707,21 @@ fun DynamicIsland(
                     ),
                     shape = shape,
                 )
-                // Exactly like iPhone: a tap opens the app behind the activity
-                // (Music, the call, the chat, the trip), a touch and hold opens
-                // the island into its card (controls, Answer / Decline, ...).
-                // Things with no app (timer, charging, status) open their card
-                // on a tap too, and a tap on an open card folds it.
+                // One tap opens the island into its card (controls, Answer /
+                // Decline, ...) and a second tap folds it; a long press opens
+                // the app behind the activity (Music, the call, the chat, the
+                // trip). Closing a notification's card is done with it, so it goes.
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
                     onClick = {
                         when {
-                            opensApp(content) -> {
-                                setExpanded(false)
-                                onAction(IslandAction.OpenSource)
-                            }
                             !expandable -> Unit
-                            else -> setExpanded(!expanded)
+                            expanded -> {
+                                setExpanded(false)
+                                if (content is IslandContent.Notice) onAction(IslandAction.DismissNotice)
+                            }
+                            else -> setExpanded(true)
                         }
                     },
                     // Double-tap: the island steps aside, the screenshot is taken, it comes back.
@@ -724,15 +729,24 @@ fun DynamicIsland(
                         setExpanded(false)
                         onAction(IslandAction.Screenshot)
                     },
+                    // Timer, charging and status pills are the phone itself, not
+                    // an app: a long press does nothing on them.
                     onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         when {
-                            !expandable -> onAction(IslandAction.OpenSettings)
-                            else -> setExpanded(!expanded)
+                            !expandable -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onAction(IslandAction.OpenSettings)
+                            }
+                            opensApp(content) -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                setExpanded(false)
+                                onAction(IslandAction.OpenSource)
+                            }
+                            else -> Unit
                         }
                     },
                 )
-                // Pull the island down: Control Centre or Search (touch and hold
+                // Pull the island down: Control Centre or Search (the tap already
                 // opens the card). Push it up: fold the card away.
                 .pointerInput(Unit) {
                     val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }

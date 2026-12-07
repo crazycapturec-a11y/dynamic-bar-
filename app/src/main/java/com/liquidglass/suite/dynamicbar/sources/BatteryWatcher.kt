@@ -274,7 +274,7 @@ object BatteryWatcher {
                     )
                 )
                 main.removeCallbacks(clearUnplugged)
-                main.postDelayed(clearUnplugged, BatteryRules.UNPLUGGED_PILL_MS)
+                main.postDelayed(clearUnplugged, IslandPrefs.systemHoldMs(BatteryRules.UNPLUGGED_PILL_MS))
             }
         } else if (plugged != 0 && wasPlugged == false) {
             // Plugged back in: the charging alert takes over from the pill.

@@ -24,30 +24,38 @@ internal data class IslandAlert(
     val shake: Boolean = false,
 )
 
-internal fun alertFor(content: IslandContent): IslandAlert? = when (content) {
+/**
+ * [noticeMs] = Settings → Notification time (null: until tapped), [systemMs] =
+ * the same choice for system pills, which always go away by themselves.
+ */
+internal fun alertFor(
+    content: IslandContent,
+    noticeMs: Long? = NOTICE_ALERT_MS,
+    systemMs: Long = WIDE_ALERT_MS,
+): IslandAlert? = when (content) {
     is IslandContent.Notice -> IslandAlert(
         key = "notice:" + (content.key ?: "${content.app}|${content.title}|${content.body}"),
         style = AlertStyle.Card,
-        durationMs = NOTICE_ALERT_MS,
+        durationMs = noticeMs ?: UNTIL_TAPPED_MS,
     )
 
     is IslandContent.Status -> when (content.kind) {
         StatusKind.TimerDone -> IslandAlert("status:TimerDone", AlertStyle.Card, TIMER_DONE_ALERT_MS, shake = true)
-        StatusKind.LowBattery -> IslandAlert("status:LowBattery", AlertStyle.Wide, WIDE_ALERT_MS, shake = true)
+        StatusKind.LowBattery -> IslandAlert("status:LowBattery", AlertStyle.Wide, systemMs, shake = true)
         // A security code opens as a card with its Copy button.
         StatusKind.Code -> if (content.action == StatusAction.CopyCode) {
-            IslandAlert("status:Code:${content.title}", AlertStyle.Card, CODE_ALERT_MS)
+            IslandAlert("status:Code:${content.title}", AlertStyle.Card, maxOf(CODE_ALERT_MS, systemMs))
         } else {
             // Already copied: just the small pill.
-            IslandAlert("status:Code:${content.title}", AlertStyle.Wide, COPIED_ALERT_MS)
+            IslandAlert("status:Code:${content.title}", AlertStyle.Wide, systemMs)
         }
         // Buds / speaker connected: the island opens with the last song and a Play button.
         StatusKind.Headset -> if (content.action == StatusAction.PlayMusic) {
-            IslandAlert("status:suggest:${content.title}", AlertStyle.Card, SUGGEST_ALERT_MS)
+            IslandAlert("status:suggest:${content.title}", AlertStyle.Card, maxOf(SUGGEST_ALERT_MS, systemMs))
         } else {
-            IslandAlert("status:Headset:${content.title}", AlertStyle.Wide, HEADSET_ALERT_MS)
+            IslandAlert("status:Headset:${content.title}", AlertStyle.Wide, maxOf(HEADSET_ALERT_MS, systemMs))
         }
-        else -> IslandAlert("status:${content.kind.name}:${content.title}", AlertStyle.Wide, WIDE_ALERT_MS)
+        else -> IslandAlert("status:${content.kind.name}:${content.title}", AlertStyle.Wide, systemMs)
     }
 
     // Plugging in alerts once; becoming full alerts once more. Percent changes do not.
@@ -74,6 +82,8 @@ internal fun leadingPercent(text: String): Int? =
     Regex("""^\s*(\d{1,3})\s*%""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
 
 internal const val NOTICE_ALERT_MS = 3_800L
+/** "Until I tap": a day, i.e. until the notice is tapped or removed. */
+internal const val UNTIL_TAPPED_MS = 86_400_000L
 internal const val CODE_ALERT_MS = 8_000L
 internal const val COPIED_ALERT_MS = 2_800L
 internal const val WIDE_ALERT_MS = 3_000L

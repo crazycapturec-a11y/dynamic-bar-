@@ -7,13 +7,20 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 
-**The Dynamic Island now works and moves like iPhone (iOS 27).**
-- **Tap** the island to open the app behind it: Music, the call, the chat, the trip. Timer, charging and status pills (no app behind them) open their card on a tap.
-- **Touch and hold** the island to open the card with its controls (player, Answer / Decline, timer), with a little buzz. Tap it again to close. Holding the plain pill still opens Settings.
-- The resting pill is now the iPhone's shape, 126 x 37 (scaled to your screen), and the music, call, timer and other small islands grow out of both sides of it by the same amounts as on iPhone.
-- New iOS springs: the island opens with Apple's half-second spring and a soft bounce (height a hair behind width, so it stretches like liquid) and closes faster with almost no bounce.
-- The open card keeps the see-through glass look.
-- If you set the island width by hand (Automatic size off), check it once: the pill is a little longer now.
+**The island stops jumping.** When the island opened, closed, or a notification or song came in, it jumped to the left and slid back to the camera. The cause: every time the island changed size, its window changed size too, and the phone drew the old picture at the new window's left edge for a moment. Now (with the helper on) the island's window is always as wide as the screen and never changes width, and lets every touch through to the app below. A separate invisible window, exactly over the island, takes the island's taps.
+
+**Taps are back the way you like them.**
+- **Tap** the island: opens the card (player, Answer / Decline, timer). Tap again to close. Closing a notification's card clears that notification.
+- **Long-press** the island: opens the app behind it (Music, the call, the chat, the trip).
+- Timer, charging and status pills are the phone itself, so a long press does nothing on them.
+
+**New: Notification time** (Settings → Dynamic Island, under the notification style): **3 s, 5 s (default), 8 s, 10 s or Until tap.**
+- A new notification stays in the island for that long, then shows as a small pill for 2 seconds and goes.
+- Banners over apps and on the home screen stay for the same time.
+- System pills (Silent, headphones, low battery, VPN, Focus, charger unplugged) stay that long too. With "Until tap" they stay 10 seconds, because they go away by themselves.
+- Charging keeps its own "Charging animation stays" setting.
+
+Also in this build: the resting pill is the iPhone's 126 x 37 shape, and the island opens and closes with iOS springs.
 
 ## 1.53
 

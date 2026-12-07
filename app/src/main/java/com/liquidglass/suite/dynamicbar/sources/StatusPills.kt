@@ -103,7 +103,7 @@ private object FocusPill {
             )
         )
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ IslandController.clearStatus(StatusKind.Focus) }, SHOW_MS)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Focus) }, IslandPrefs.systemHoldMs(SHOW_MS))
     }
 }
 
@@ -164,7 +164,7 @@ private object RingerPill {
             IslandContent.Status(StatusKind.Ringer, title, detail, accent)
         )
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ IslandController.clearStatus(StatusKind.Ringer) }, SHOW_MS)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Ringer) }, IslandPrefs.systemHoldMs(SHOW_MS))
     }
 }
 
@@ -275,7 +275,7 @@ private object VpnPill {
             )
         )
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ IslandController.clearStatus(StatusKind.Vpn) }, SHOW_MS)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Vpn) }, IslandPrefs.systemHoldMs(SHOW_MS))
     }
 
     private fun hide() {
@@ -418,7 +418,7 @@ private object HeadsetPill {
             IslandContent.Status(StatusKind.Headset, title, detail, color, action, artwork)
         )
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ IslandController.clearStatus(StatusKind.Headset) }, showMs)
+        handler.postDelayed({ IslandController.clearStatus(StatusKind.Headset) }, IslandPrefs.systemHoldMs(showMs))
     }
 
     private fun describe(audio: AudioManager): String {

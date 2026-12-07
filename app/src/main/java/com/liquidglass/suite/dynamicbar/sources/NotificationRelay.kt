@@ -292,8 +292,10 @@ class NotificationRelay : NotificationListenerService() {
             )
         )
 
+        // Settings → Dynamic Island → Notification time: the card stays that
+        // long, then the small pill for a moment; "Until I tap" keeps it.
         handler.removeCallbacks(clearNotice)
-        handler.postDelayed(clearNotice, NOTICE_SHOW_MS)
+        IslandPrefs.noticeHoldMs()?.let { handler.postDelayed(clearNotice, it + NOTICE_PILL_MS) }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -561,7 +563,8 @@ class NotificationRelay : NotificationListenerService() {
     }
 
     companion object {
-        private const val NOTICE_SHOW_MS = 6_000L
+        /** The small pill after the card, before the notice goes. */
+        private const val NOTICE_PILL_MS = 2_000L
         private const val DEFAULT_EDGE = 0xFF0A84FF.toInt()
         private const val REFRESH_DEBOUNCE_MS = 150L
 

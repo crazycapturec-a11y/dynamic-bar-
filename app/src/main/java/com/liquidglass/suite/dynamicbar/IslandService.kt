@@ -2,6 +2,7 @@ package com.liquidglass.suite.dynamicbar
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import android.annotation.SuppressLint
 import android.util.Log
 import android.os.SystemClock
 import android.os.Looper
@@ -93,6 +94,21 @@ class IslandService : Service() {
     private val sidePill by lazy { SidePill(this) }
     /** The idle island is hidden (the "hide when idle" setting). */
     private var idleHidden = false
+
+    /**
+     * v1.54 "dancing" fix. Resizing the island's window made Android draw the
+     * old picture at the new window's left edge for a few frames, so the
+     * island jumped left and slid back to the camera every time it opened,
+     * closed or a notification came. Now (with the helper on) the drawing
+     * window is always as wide as the screen and never changes width, and it
+     * lets every touch through; a separate invisible window, just the size of
+     * the island, takes the island's touches and hands them to it.
+     */
+    private var fixedWidth = false
+    private var touchView: TouchProxy? = null
+    private var touchParams: WindowManager.LayoutParams? = null
+    private var touchWidth = 0
+    private var touchHeight = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -318,7 +334,8 @@ class IslandService : Service() {
                         idleHidden = hidden
                         setIslandTouchable(!hidden && !sidePill.landscape)
                     },
-                    onWindowWidth = { px -> setIslandWidth(px) },
+                    onWindowWidth = { px -> if (!fixedWidth) setIslandWidth(px) },
+                    onTouchArea = { w, h -> setTouchArea(w, h) },
                 )
             }
         }
@@ -337,15 +354,25 @@ class IslandService : Service() {
             )
         }
 
-        // The window is only as wide as the island itself: a full-width window
-        // would swallow taps meant for the app underneath on both sides of it.
+        // With the helper on, the drawing window is screen-wide and never
+        // resizes sideways (no more jumping), and lets touches through: the
+        // touch window below takes the island's taps. Without the helper an
+        // app overlay that lets touches through would block the app under it,
+        // so there the window stays only as wide as the island.
+        fixedWidth = windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         val layout = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (fixedWidth) CutoutAnchor.screenSize(this).first else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                (
+                    if (fixedWidth) {
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    } else {
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                    }
+                    ) or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -383,9 +410,87 @@ class IslandService : Service() {
 
         composeView = view
         params = layout
+        if (fixedWidth) attachTouch(manager, windowType)
         attachBanner(manager, windowType, owner)
         sidePill.attach(manager, windowType)
         applyOrientation()
+    }
+
+    /** The invisible window over the island that takes its touches (see [fixedWidth]). */
+    @SuppressLint("RtlHardcoded")
+    private fun attachTouch(manager: WindowManager, windowType: Int) {
+        val proxy = TouchProxy(this, { composeView }) { IslandController.requestCollapse() }
+        val layout = WindowManager.LayoutParams(
+            dp(140).coerceAtLeast(1),
+            dp(48).coerceAtLeast(1),
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            // Plain screen pixels from the left, whatever the language direction.
+            gravity = Gravity.TOP or Gravity.LEFT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+                isFitInsetsIgnoringVisibility = true
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (runCatching { manager.addView(proxy, layout) }.isSuccess) {
+            touchView = proxy
+            touchParams = layout
+            placeTouch()
+        } else {
+            // No touch window: fall back to the island taking its own touches.
+            fixedWidth = false
+            val draw = params ?: return
+            draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            draw.width = WindowManager.LayoutParams.WRAP_CONTENT
+            runCatching { manager.updateViewLayout(composeView, draw) }
+        }
+    }
+
+    /** The island's touch area changed size (it only changes when the island settles). */
+    private fun setTouchArea(widthPx: Int, heightPx: Int) {
+        touchWidth = widthPx
+        touchHeight = heightPx
+        placeTouch()
+    }
+
+    /**
+     * Puts the touch window exactly over the island: centred where the drawing
+     * window is centred (the screen centre plus the camera offset), at its top.
+     */
+    private fun placeTouch() {
+        val view = touchView ?: return
+        val layout = touchParams ?: return
+        val draw = params ?: return
+        val manager = windowManager ?: return
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        // Keep the drawing window as wide as the screen (rotation changes it).
+        if (draw.width != screenWidth && fixedWidth) {
+            draw.width = screenWidth
+            runCatching { manager.updateViewLayout(composeView, draw) }
+        }
+        val width = (if (touchWidth > 0) touchWidth else dp(140)).coerceIn(1, screenWidth)
+        val height = (if (touchHeight > 0) touchHeight else dp(48)).coerceAtLeast(1)
+        val x = screenWidth / 2 + draw.x - width / 2
+        val y = draw.y
+        if (layout.width == width && layout.height == height && layout.x == x && layout.y == y) return
+        layout.width = width
+        layout.height = height
+        layout.x = x
+        layout.y = y
+        runCatching { manager.updateViewLayout(view, layout) }
     }
 
     /**
@@ -447,8 +552,8 @@ class IslandService : Service() {
 
     /** While the idle island is hidden, taps go straight to the app underneath. */
     private fun setIslandTouchable(touchable: Boolean) {
-        val view = composeView ?: return
-        val layout = params ?: return
+        val view: android.view.View = (if (fixedWidth) touchView else composeView) ?: return
+        val layout = (if (fixedWidth) touchParams else params) ?: return
         val flags = if (touchable) {
             layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
@@ -534,6 +639,9 @@ class IslandService : Service() {
         bannerView = null
         bannerParams = null
         BannerQueue.setAttached(false)
+        touchView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        touchView = null
+        touchParams = null
         composeView?.let { view -> runCatching { windowManager?.removeView(view) } }
         composeView = null
         overlayOwner?.detach()
@@ -552,10 +660,14 @@ class IslandService : Service() {
         val current = anchor ?: CutoutAnchor.find(this).also { anchor = it }
         val x = anchorOffsetX(current, geometry)
         val y = restingY(geometry, current)
-        if (layout.x == x && layout.y == y) return
+        if (layout.x == x && layout.y == y) {
+            placeTouch()
+            return
+        }
         layout.x = x
         layout.y = y
         runCatching { manager.updateViewLayout(composeView, layout) }
+        placeTouch()
     }
 
     /**
@@ -660,7 +772,11 @@ class IslandService : Service() {
 }
 
 @Composable
-private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}, onWindowWidth: (Int) -> Unit = {}) {
+private fun IslandOverlay(
+    onHidden: (Boolean) -> Unit = {},
+    onWindowWidth: (Int) -> Unit = {},
+    onTouchArea: (Int, Int) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     val content by IslandController.content.collectAsState()
     val geometry by IslandPrefs.geometry.collectAsState()
@@ -707,6 +823,7 @@ private fun IslandOverlay(onHidden: (Boolean) -> Unit = {}, onWindowWidth: (Int)
                 hideWhenIdle = hideIdle,
                 onHiddenChange = onHidden,
                 onWindowWidth = onWindowWidth,
+                onTouchArea = onTouchArea,
             )
         }
     }
@@ -724,6 +841,36 @@ private class OverlayRoot(
             return false
         }
         return super.dispatchTouchEvent(event)
+    }
+}
+
+/**
+ * Invisible window over the island: hands every touch to the island's own
+ * (screen-wide, touch-through) window, shifted into its coordinates, and
+ * reports taps outside the island so an open card can fold away.
+ */
+private class TouchProxy(
+    context: Context,
+    private val target: () -> android.view.View?,
+    private val onOutsideTouch: () -> Unit,
+) : android.view.View(context) {
+    private val mine = IntArray(2)
+    private val theirs = IntArray(2)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onOutsideTouch()
+            return false
+        }
+        val view = target() ?: return false
+        getLocationOnScreen(mine)
+        view.getLocationOnScreen(theirs)
+        val copy = MotionEvent.obtain(event)
+        copy.offsetLocation((mine[0] - theirs[0]).toFloat(), (mine[1] - theirs[1]).toFloat())
+        runCatching { view.dispatchTouchEvent(copy) }
+        copy.recycle()
+        return true
     }
 }
 

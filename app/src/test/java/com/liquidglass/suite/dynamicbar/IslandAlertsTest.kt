@@ -93,4 +93,27 @@ class IslandAlertsTest {
         assertSame(torch, pickSecondary(playing, playing, null, null, listOf(torch)))
         assertNull(pickSecondary(torch, null, null, null, listOf(torch)))
     }
+
+    @Test
+    fun notificationTimeSetsHowLongItStays() {
+        val notice = IslandContent.Notice("Chat", "Anna", "Hi", key = "1")
+        assertEquals(8_000L, alertFor(notice, noticeMs = 8_000L)!!.durationMs)
+        // "Until I tap": it stays (a day) until tapped or removed.
+        assertEquals(UNTIL_TAPPED_MS, alertFor(notice, noticeMs = null)!!.durationMs)
+        // System pills follow it too, and never stay for ever.
+        assertEquals(10_000L, alertFor(status(StatusKind.Ringer, "Silent"), systemMs = 10_000L)!!.durationMs)
+        // The timer alarm keeps its own long alert.
+        assertEquals(TIMER_DONE_ALERT_MS, alertFor(status(StatusKind.TimerDone), systemMs = 3_000L)!!.durationMs)
+    }
+
+    @Test
+    fun noticeTimeChoices() {
+        assertEquals(3_000L, NoticeTime.millis(NoticeTime.THREE))
+        assertEquals(5_000L, NoticeTime.millis(NoticeTime.FIVE))
+        assertEquals(8_000L, NoticeTime.millis(NoticeTime.EIGHT))
+        assertEquals(10_000L, NoticeTime.millis(NoticeTime.TEN))
+        assertNull(NoticeTime.millis(NoticeTime.UNTIL_TAP))
+        assertEquals(10_000L, NoticeTime.systemMillis(NoticeTime.UNTIL_TAP))
+        assertEquals(5, NoticeTime.labels.size)
+    }
 }

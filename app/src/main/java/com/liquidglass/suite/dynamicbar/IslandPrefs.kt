@@ -58,6 +58,7 @@ object IslandPrefs {
     private val motionStylePref = IntPref("motion_style", MotionStyle.IOS)
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
+    private val noticeTimePref = IntPref("notice_time", NoticeTime.FIVE)
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
@@ -74,7 +75,7 @@ object IslandPrefs {
         hideWhenIdlePref, motionBlurPref, autoSizePref, slideFromLeftPref,
     )
     private val ints = listOf(
-        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref, openSizePref,
+        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, unlockStylePref, openSizePref,
         islandLookPref, glassTintPref, pullActionPref,
     )
 
@@ -118,6 +119,15 @@ object IslandPrefs {
     val motionSpeed: StateFlow<Int> = motionSpeedPref.state
     /** How long the charging animation stays after plugging in ([ChargeHold]). */
     val chargeHold: StateFlow<Int> = chargeHoldPref.state
+
+    /** How long a new notification (and a system pill) stays ([NoticeTime]). */
+    val noticeTime: StateFlow<Int> = noticeTimePref.state
+
+    /** [noticeTime] in ms, or null for "Until I tap". */
+    fun noticeHoldMs(): Long? = NoticeTime.millis(noticeTime.value)
+
+    /** How long a system pill stays: at least [minMs], and past the island's alert for it. */
+    fun systemHoldMs(minMs: Long): Long = maxOf(minMs, NoticeTime.systemMillis(noticeTime.value) + 600L)
 
     /** Island size from the real screen width (true) or the Width slider (false). */
     val autoSize: StateFlow<Boolean> = autoSizePref.state
@@ -186,6 +196,7 @@ object IslandPrefs {
     fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
+    fun setNoticeTime(value: Int) = noticeTimePref.set(prefs, value)
     fun setAutoSize(value: Boolean) = autoSizePref.set(prefs, value)
     fun setOpenSize(value: Int) = openSizePref.set(prefs, value)
     fun setIslandLook(value: Int) = islandLookPref.set(prefs, value)
@@ -275,6 +286,34 @@ object UnlockStyle {
     const val SQUARE = 0
     const val RING = 1
     val labels = listOf("Face ID square", "Small ring")
+}
+
+/**
+ * How long a new notification stays in the island (and as a banner), and how
+ * long system pills (silent mode, headphones, low battery, ...) stay.
+ */
+object NoticeTime {
+    const val THREE = 0
+    const val FIVE = 1
+    const val EIGHT = 2
+    const val TEN = 3
+    const val UNTIL_TAP = 4
+    val labels = listOf("3 s", "5 s", "8 s", "10 s", "Until tap")
+
+    /** Milliseconds on screen, or null to stay until it is tapped. Pure, for tests. */
+    fun millis(choice: Int): Long? = when (choice) {
+        THREE -> 3_000L
+        EIGHT -> 8_000L
+        TEN -> 10_000L
+        UNTIL_TAP -> null
+        else -> 5_000L
+    }
+
+    /**
+     * System pills come and go by themselves (they are the phone, not an app),
+     * so "Until I tap" keeps them for the longest time instead of for ever.
+     */
+    fun systemMillis(choice: Int): Long = millis(choice) ?: 10_000L
 }
 
 /** How long the charging animation stays after plugging in. */
