@@ -124,6 +124,8 @@ class IslandService : Service() {
         BatteryWatcher.start(this)
         QuickSettings.watchTorch(this)
         attachOverlay()
+        // Helpers out of the way while a game is in front, back 5 s after it.
+        GameMode.start(this)
 
         LockTrigger.start(this)
         // Manifest receivers never get POWER_CONNECTED on Android 8+, so the
@@ -153,6 +155,7 @@ class IslandService : Service() {
                 val nowHosted = DepthCaptureService.overlayContext() != null
                 if (nowHosted == hosted) return@collect
                 hosted = nowHosted
+                IslandMotionLog.note(if (nowHosted) "helper connected: rebuild as steady window" else "helper gone: rebuild as app overlay")
                 detachOverlay()
                 attachOverlay()
             }
@@ -295,6 +298,7 @@ class IslandService : Service() {
         BatteryWatcher.stop(this)
         PhoneWatcher.stop()
         StatusPills.stop(this)
+        GameMode.stop()
         detachOverlay()
         runningFlag.value = false
         super.onDestroy()
@@ -419,6 +423,19 @@ class IslandService : Service() {
 
         composeView = view
         params = layout
+        IslandMotionLog.steady = fixedWidth
+        IslandMotionLog.note(
+            "island window added: " + if (fixedWidth) "steady screen-wide (helper)" else "app overlay, follows the island (no helper)",
+        )
+        // Every real change of the window's size or place, for the Helper report.
+        var lastSize = ""
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val size = "${v.width}x${v.height}"
+            if (size != lastSize) {
+                lastSize = size
+                IslandMotionLog.window("size $size")
+            }
+        }
         if (fixedWidth) attachTouch(manager, windowType)
         attachBanner(manager, windowType, owner)
         sidePill.attach(manager, windowType)
@@ -492,6 +509,7 @@ class IslandService : Service() {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         // Keep the drawing window as wide as the screen (rotation changes it).
         if (draw.width != screenWidth && fixedWidth) {
+            IslandMotionLog.window("screen width ${draw.width} -> $screenWidth")
             draw.width = screenWidth
             runCatching { manager.updateViewLayout(composeView, draw) }
         }
@@ -561,6 +579,7 @@ class IslandService : Service() {
         val width = widthPx.coerceIn(dp(40), screenWidth)
         if (layout.width == width) return
         layout.width = width
+        IslandMotionLog.window("width set to $width (no helper)")
         runCatching { windowManager?.updateViewLayout(view, layout) }
     }
 
@@ -648,6 +667,7 @@ class IslandService : Service() {
     }
 
     private fun detachOverlay() {
+        IslandMotionLog.note("island window removed")
         sidePill.detach()
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
         bannerView = null
@@ -681,6 +701,7 @@ class IslandService : Service() {
         }
         layout.x = x
         layout.y = y
+        IslandMotionLog.window("moved to x=$x y=$y")
         runCatching { manager.updateViewLayout(composeView, layout) }
         placeTouch()
     }

@@ -334,6 +334,8 @@ fun DynamicIsland(
     // activity being re-posted: an app that keeps updating its notification must
     // not make the island pinch and open again every second.
     val activity = kindKey(content)
+    // For the Helper report: what the island showed, and when.
+    LaunchedEffect(presentation, activity) { IslandMotionLog.note("shows ${presentation.name} $activity") }
     var pinch by remember { mutableStateOf(false) }
     var lastActivity by remember { mutableStateOf(activity) }
     LaunchedEffect(activity) {
@@ -553,6 +555,7 @@ fun DynamicIsland(
     val shake = remember { Animatable(0f) }
     LaunchedEffect(activeAlert?.key) {
         if (activeAlert?.shake == true) {
+            IslandMotionLog.note("shake ${activeAlert.key}")
             delay(180)
             shakeOnce(shake, with(density) { 9.dp.toPx() })
         }

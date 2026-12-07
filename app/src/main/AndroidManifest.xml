@@ -51,6 +51,9 @@
     <!-- Hide heads-up notifications: only works after the user grants it over adb. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Game Mode: which app is in front, also while the helpers are switched off. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".SuiteApplication"

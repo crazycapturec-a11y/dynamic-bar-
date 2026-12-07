@@ -7,6 +7,15 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 
+**New: Game Mode** (Settings → Game Mode, on by default)
+- When a game comes to the front, Lidox's helpers get out of the way. **5 seconds after you leave the game** they come back by themselves. The island keeps working.
+- Games are found automatically (every app marked "Game" on the Play Store). You can add any app or remove one in the list.
+- **Real OFF / ON** when you have given the one-time PC permission (the same one used for hiding system icons) and **Usage access**. The helpers are then really switched off in Android's list, so games that look for Accessibility apps don't see them.
+- Without those it **pauses** instead. The helpers stay on in Android's settings but do nothing in games (no strips, no swipes).
+- A short "Helper off" / "back on" message (can be turned off). If Lidox or the phone stops during a game, the helpers are put back the next time it starts.
+
+**Island motion log:** the Helper report (Settings → Control Center → Helper report → Copy) now has the island's window mode (steady or not), how often the window changed in the last minute, and the last 60 things the island did, with times. Send it if the island still dances.
+
 **Test 5 fixes**
 - **The island no longer bumps sideways when it opens, closes or changes.** With the helper on, the window was already screen-wide, but the island's own view inside it still changed width and was put back in the centre one frame late, so it bumped a little on every change. Now that view is screen-wide too and never moves; the island is centred inside it in the same frame it is drawn.
 - Watches and other Bluetooth accessories no longer pop the island again and again: a watch that drops and re-makes its link stays quiet. Only a change that lasts (2.5 s for connected, 15 s for disconnected) shows, and nothing shows for devices already connected when the island starts.

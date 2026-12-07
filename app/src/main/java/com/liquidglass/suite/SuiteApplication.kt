@@ -21,6 +21,7 @@ class SuiteApplication : Application() {
         super.onCreate()
         CrashShield.install(this)
         IslandPrefs.init(this)
+        com.liquidglass.suite.dynamicbar.GameMode.init(this)
         HomePrefs.init(this)
         LayoutStore.init(this)
         LockPrefs.init(this)

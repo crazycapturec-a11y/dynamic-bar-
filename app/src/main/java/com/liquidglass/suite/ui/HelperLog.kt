@@ -68,6 +68,8 @@ object HelperLog {
         out.append("Top-edge strips: ${EdgeStrips.stripsCount} of 2\n")
         out.append("Island: ${com.liquidglass.suite.dynamicbar.IslandController.blinksLastMinute()} show/hide changes in the last minute\n")
         out.append("Auto repair: ${HelperRepair.possible(context)}\n")
+        out.append("Game Mode: ${com.liquidglass.suite.dynamicbar.GameMode.describe(context)}\n")
+        out.append("\n").append(com.liquidglass.suite.dynamicbar.IslandMotionLog.report())
         out.append("\nDiary:\n")
         if (_lines.value.isEmpty()) out.append("  (empty)\n")
         _lines.value.forEach { out.append("  ").append(it).append('\n') }

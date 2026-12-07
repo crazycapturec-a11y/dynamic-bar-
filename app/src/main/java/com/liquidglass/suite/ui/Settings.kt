@@ -114,6 +114,7 @@ private enum class Page(val title: String, val parentName: String? = null) {
     Launcher("Launcher"),
     Permissions("Permissions"),
     Tips("Tips"),
+    GameMode("Game Mode"),
     ;
 
     /** The page the back button returns to. */
@@ -249,6 +250,7 @@ fun LiquidGlassApp() {
                 Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage(launcherTab) { launcherTab = it } }
                 Page.Permissions -> SettingsPage(shown.title, back) { PermissionsPage(access, actions) }
                 Page.Tips -> SettingsPage(shown.title, back) { TipsPage() }
+                Page.GameMode -> SettingsPage(shown.title, back) { GameModePage() }
             }
         }
     }
@@ -491,6 +493,15 @@ private fun MainPage(
                 SetUi.Purple,
                 subtitle = "Codes, edge lighting, history, mute",
             ) { open(Page.Smart) }
+            RowGap()
+            val gameOn by com.liquidglass.suite.dynamicbar.GameMode.enabled.collectAsState()
+            NavRow(
+                "Game Mode",
+                R.drawable.ic_set_shield,
+                SetUi.Red,
+                value = onOff(gameOn),
+                subtitle = "Helper off in games, back 5 s after",
+            ) { open(Page.GameMode) }
 
             SectionHeader("App style")
             SegmentedCard(AppStyle.labels, appStyle.coerceIn(0, AppStyle.labels.size - 1)) { IslandPrefs.setAppStyle(it) }

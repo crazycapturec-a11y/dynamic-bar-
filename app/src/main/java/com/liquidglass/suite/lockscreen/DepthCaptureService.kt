@@ -64,6 +64,10 @@ class DepthCaptureService : AccessibilityService() {
         // decides the island's Siri glow and the Face ID square.
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        // Game Mode: a game coming to the front (when there is no Usage access).
+        com.liquidglass.suite.dynamicbar.GameMode.onWindow(this, pkg)
+        // Paused for a game: the helper does nothing until the game is left.
+        if (com.liquidglass.suite.dynamicbar.GameMode.paused) return
         val keyboard = isKeyboard(pkg)
         AuthWatcher.onWindow(this, pkg, event.className?.toString(), packageName, keyboard)
         // A swipe in the Control Centre corner that Samsung's own panel caught
