@@ -1087,6 +1087,19 @@ internal fun ColumnScope.BlurGlassPage() {
     val lockGlass by GlassPrefs.lockGlass.collectAsState()
     val appearance by GlassPrefs.appearance.collectAsState()
 
+    // iOS type: the iPhone's tight tracking, in Inter or in the phone's font.
+    val iosFont by GlassPrefs.iosFont.collectAsState()
+    SectionHeader("Text")
+    ToggleRow(
+        "iOS font",
+        iosFont,
+        { GlassPrefs.setIosFont(it) },
+        subtitle = "Inter, the closest free relative of the iPhone's SF Pro, set with iOS tracking. " +
+            "Off keeps your phone's own font.",
+        tint = SetUi.Blue,
+    )
+    Spacer(Modifier.height(12.dp))
+
     // iOS 27: one slider for every glass surface.
     SectionHeader("Liquid Glass")
     IosSlider(

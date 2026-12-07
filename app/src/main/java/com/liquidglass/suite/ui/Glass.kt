@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,9 @@ object Glass {
 
 @Composable
 fun LiquidGlassTheme(content: @Composable () -> Unit) {
+    // Settings → Blur & Liquid Glass → iOS font. Read here so every screen,
+    // including the island's overlay, follows the switch at once.
+    val iosFont by GlassPrefs.iosFont.collectAsState()
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Glass.Cyan,
@@ -86,7 +90,7 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
             onBackground = Glass.Text,
             onSurface = Glass.Text,
         ),
-        typography = appTypography(),
+        typography = appTypography(iosFont),
         content = content,
     )
 }
