@@ -9,15 +9,15 @@
 # compileSdk) fails in a PR instead of on main.
 #
 [versions]
-agp = "8.6.1"
-kotlin = "2.0.21"
+agp = "9.5.3"
+kotlin = "2.5.0"
 coreKtx = "1.13.1"
 activityCompose = "1.9.2"
 lifecycle = "2.8.6"
 composeBom = "2024.09.03"
 mlkitSubjectSegmentation = "16.0.0-beta1"
 junit = "4.13.2"
-json = "20240303"
+json = "20260814"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
