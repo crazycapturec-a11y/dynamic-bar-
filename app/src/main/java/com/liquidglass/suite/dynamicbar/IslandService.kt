@@ -700,16 +700,61 @@ class IslandService : Service() {
      * content, but Android caps a wrap-content window at its dialog width
      * (about 320 dp), so the open card was cut off at both sides.
      */
+    /** The last width Compose asked for; applied once the island has settled. */
+    private var wantedWidth = 0
+
+    /**
+     * Window width in the no-helper case.
+     *
+     * Compose asks for a new width on every frame of the opening and closing
+     * spring. Each of those resizes makes the window manager lay the window out
+     * at its new width before it repositions it, so the island is drawn half the
+     * change to one side and snaps back - dozens of times per animation, which
+     * is the "dancing".
+     *
+     * The window therefore only grows, in coarse steps, so an opening card is
+     * never clipped but the system is asked to re-lay out a handful of times
+     * instead of sixty. It shrinks once, [ShrinkDelay] after Compose has stopped
+     * asking for a narrower size, while nothing is moving.
+     */
     private fun setIslandWidth(widthPx: Int) {
         val view = composeView ?: return
         val layout = params ?: return
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         val width = widthPx.coerceIn(dp(40), screenWidth)
-        if (layout.width == width) return
+        wantedWidth = width
+        if (width > layout.width) {
+            view.removeCallbacks(shrinkWindow)
+            if (width - layout.width < WidthStep) return
+            applyIslandWidth(view, layout, width)
+        } else if (width < layout.width) {
+            view.removeCallbacks(shrinkWindow)
+            view.postDelayed(shrinkWindow, ShrinkDelay)
+        }
+    }
+
+    /** Shrinks the window back to what the resting island needs, after the motion. */
+    private val shrinkWindow = Runnable {
+        val view = composeView ?: return@Runnable
+        val layout = params ?: return@Runnable
+        if (wantedWidth in 1 until layout.width) applyIslandWidth(view, layout, wantedWidth)
+    }
+
+    private fun applyIslandWidth(
+        view: android.view.View,
+        layout: WindowManager.LayoutParams,
+        width: Int,
+    ) {
         layout.width = width
         IslandMotionLog.window("width set to $width (no helper)")
         runCatching { windowManager?.updateViewLayout(view, layout) }
     }
+
+    /** How much the window may grow in one step; see [setIslandWidth]. */
+    private val WidthStep by lazy { dp(48) }
+
+    /** How long the island must stay narrow before the window shrinks. */
+    private val ShrinkDelay = 650L
 
     /** While the idle island is hidden, taps go straight to the app underneath. */
     private fun setIslandTouchable(touchable: Boolean) {
