@@ -582,7 +582,7 @@ private fun MainPage(
                         if (versionTaps >= 7) {
                             versionTaps = 0
                             Onboarding.showAgain(versionContext)
-                            Toast.makeText(versionContext, "The guide will show the next time you open Lidox", Toast.LENGTH_LONG).show()
+                            Toast.makeText(versionContext, "Setup guide", Toast.LENGTH_SHORT).show()
                         }
                     },
             )
