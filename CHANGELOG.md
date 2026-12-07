@@ -7,6 +7,14 @@ Each `## <version>` section becomes the GitHub release notes when that
 
 Installs over 1.53. **Test build first** — this one goes out only after you try it.
 
+**A new futuristic look for the Lidox app.** Every page and every option is still there, they just look new:
+- A living background: deep space with slowly drifting colour light and twinkling stars linked by thin lines.
+- Dark glass cards with a glowing edge. A light follows your finger across any card you touch.
+- Pages zoom in out of the glass, and their rows float up one after another.
+- The main page has a living orb that breathes while the island is on, a status chip, a glowing "Turn everything on" button with colour flowing through it, live numbers (features on, live now, permissions) and big glass tiles.
+- Glowing icons, neon switches, sliding glowing tabs, glowing sliders, and titles with light running through the letters.
+- **New: App style** on the main page: **Neon** (blue and purple, like the icon), **Aurora** (green, pink and teal) or **HUD** (sci-fi grid, scan line, cut corners and a terminal font).
+
 **The island stops jumping.** When the island opened, closed, or a notification or song came in, it jumped to the left and slid back to the camera. The cause: every time the island changed size, its window changed size too, and the phone drew the old picture at the new window's left edge for a moment. Now (with the helper on) the island's window is always as wide as the screen and never changes width, and lets every touch through to the app below. A separate invisible window, exactly over the island, takes the island's taps.
 
 **Taps are back the way you like them.**

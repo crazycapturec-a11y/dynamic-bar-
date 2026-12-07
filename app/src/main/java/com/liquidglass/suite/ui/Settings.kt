@@ -10,6 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -20,6 +24,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -199,18 +205,27 @@ fun LiquidGlassApp() {
     var launcherTab by rememberSaveable { mutableIntStateOf(0) }
     val back: () -> Unit = { pageName = Page.valueOf(pageName).parent.name }
 
+    // Settings → App style: every screen recolours at once.
+    val appStyle by IslandPrefs.appStyle.collectAsState()
+    LaunchedEffect(appStyle) { SetUi.style = appStyle }
+
     Box(Modifier.fillMaxSize().background(SetUi.BgBottom)) {
         GraphiteBackground(Modifier.fillMaxSize())
         AnimatedContent(
             targetState = page,
+            // Futuristic page change: the new page zooms up out of the glass
+            // while the old one swells and fades, with a short slide for direction.
             transitionSpec = {
-                if (targetState.depth > initialState.depth) {
-                    (slideInHorizontally { it } + fadeIn()) togetherWith
-                        (slideOutHorizontally { -it / 4 } + fadeOut())
-                } else {
-                    (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { it } + fadeOut())
-                }
+                val deeper = targetState.depth > initialState.depth
+                (
+                    slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 320f)) { if (deeper) it / 3 else -it / 3 } +
+                        scaleIn(spring(dampingRatio = 0.72f, stiffness = 280f), initialScale = 0.9f) +
+                        fadeIn(tween(260))
+                    ) togetherWith (
+                    scaleOut(tween(220), targetScale = 1.06f) +
+                        slideOutHorizontally(tween(260)) { if (deeper) -it / 5 else it / 5 } +
+                        fadeOut(tween(180))
+                    )
             },
             label = "settingsPage",
         ) { shown ->
@@ -294,67 +309,119 @@ private fun MainPage(
     scroll: ScrollState,
     open: (Page) -> Unit,
 ) {
-    val geometry by IslandPrefs.geometry.collectAsState()
     val autoAnchor by IslandPrefs.autoAnchor.collectAsState()
     val lockEnabled by LockPrefs.enabled.collectAsState()
     val iconStyle by HomePrefs.iconStyle.collectAsState()
     val notices by IslandPrefs.notices.collectAsState()
+    val noticeTime by IslandPrefs.noticeTime.collectAsState()
+    val appStyle by IslandPrefs.appStyle.collectAsState()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(scroll)
-            .padding(horizontal = 14.dp),
-    ) {
-        LargeTitle("Settings")
+    // Live numbers for the stats row.
+    val music by IslandPrefs.music.collectAsState()
+    val calls by IslandPrefs.calls.collectAsState()
+    val charging by IslandPrefs.charging.collectAsState()
+    val battery by IslandPrefs.batteryAlerts.collectAsState()
+    val pills by IslandPrefs.pills.collectAsState()
+    val aiGlow by IslandPrefs.aiGlow.collectAsState()
+    val beatRing by IslandPrefs.beatRing.collectAsState()
+    val unlockAnim by IslandPrefs.unlockAnimation.collectAsState()
+    val liveActs by IslandPrefs.liveActivities.collectAsState()
+    val standBy by StandByPrefs.enabled.collectAsState()
+    val content by IslandController.content.collectAsState()
+    val secondary by IslandController.secondary.collectAsState()
+    val tertiary by IslandController.tertiary.collectAsState()
+    val featuresOn = listOf(
+        music, calls, notices, charging, battery, pills, aiGlow, beatRing, unlockAnim, liveActs, lockEnabled, standBy,
+    ).count { it }
+    val liveNow = (if (content != IslandContent.Idle) 1 else 0) + listOfNotNull(secondary, tertiary).size
+    val missing = access.coreMissing
+    val on = running && access.overlay
 
-        // A new version downloaded in the background: one tap to install.
-        UpdateBanner()
-
-        // App card with the master switch.
-        Row(
+    CompositionLocalProvider(LocalStagger provides remember { Stagger() }) {
+        Column(
             Modifier
-                .setCard(RoundedCornerShape(30.dp))
-                .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(scroll)
+                .padding(horizontal = 14.dp),
         ) {
-            AppLogo()
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Lidox Hub", color = SetUi.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = when {
-                        !access.overlay -> "Needs \u201cdisplay over other apps\u201d"
-                        running -> "The island is on screen"
-                        else -> "The island is off"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    LargeTitle("Lidox")
+                    Text(
+                        "Settings \u00b7 v${BuildConfig.VERSION_NAME}",
+                        color = SetUi.Dim,
+                        fontSize = 14.sp,
+                        fontFamily = SetUi.Font,
+                        modifier = Modifier.padding(start = 7.dp, bottom = 14.dp),
+                    )
+                }
+                AppLogo()
+            }
+
+            // A new version downloaded in the background: one tap to install.
+            UpdateBanner()
+
+            // Hero: the living orb, the island's state and the master switch.
+            Row(
+                Modifier
+                    .riseIn()
+                    .setCard(SetUi.CardShape)
+                    .touchGlow()
+                    .padding(start = 14.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusOrb(on)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (on) "Island is live" else "Island is off",
+                        color = SetUi.Text,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = SetUi.Font,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = when {
+                            !access.overlay -> "Needs \u201cdisplay over other apps\u201d"
+                            on && liveNow > 0 -> "$liveNow live on the island now"
+                            on -> "Resting on your camera"
+                            else -> "Turn it on with the switch"
+                        },
+                        color = SetUi.Dim,
+                        fontSize = 13.5.sp,
+                        fontFamily = SetUi.Font,
+                    )
+                    Spacer(Modifier.height(9.dp))
+                    StatusChip(
+                        text = when {
+                            on && missing == 0 -> "All systems on"
+                            on -> "$missing permission${if (missing == 1) "" else "s"} missing"
+                            else -> "Offline"
+                        },
+                        color = when {
+                            on && missing == 0 -> SetUi.Green
+                            on -> SetUi.Orange
+                            else -> SetUi.Danger
+                        },
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                IosSwitch(
+                    checked = on,
+                    onCheckedChange = { turnOn ->
+                        when {
+                            !turnOn -> IslandService.stop(actions.context)
+                            access.overlay -> actions.startIsland(access)
+                            else -> actions.askOverlay()
+                        }
                     },
-                    color = SetUi.Dim,
-                    fontSize = 14.sp,
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            IosSwitch(
-                checked = running && access.overlay,
-                onCheckedChange = { on ->
-                    when {
-                        !on -> IslandService.stop(actions.context)
-                        access.overlay -> actions.startIsland(access)
-                        else -> actions.askOverlay()
-                    }
-                },
-            )
-        }
-        RowGap()
-        SetRow(
-            title = "Turn everything on",
-            subtitle = "All Liquid Glass features in one tap",
-            icon = R.drawable.ic_cc_bolt,
-            tint = SetUi.Orange,
-            action = "Turn On",
-            onClick = {
+            Spacer(Modifier.height(12.dp))
+            GlowButton("Turn everything on") {
                 IslandPrefs.setMusic(true)
                 IslandPrefs.setCalls(true)
                 IslandPrefs.setNotices(true)
@@ -376,61 +443,90 @@ private fun MainPage(
                 } else {
                     actions.toast("Everything is on")
                 }
-            },
-        )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(featuresOn, "Features on", Modifier.weight(1f))
+                StatCard(liveNow, "Live now", Modifier.weight(1f))
+                StatCard(if (missing == 0) 100 else ((3 - missing).coerceAtLeast(0) * 100 / 3), "Permissions", Modifier.weight(1f), suffix = "%")
+            }
 
-        SectionHeader("Island")
-        NavRow("Dynamic Island", R.drawable.ic_set_tune, SetUi.Indigo, value = "General") { open(Page.Behavior) }
-        RowGap()
-        NavRow("Notifications", R.drawable.ic_set_bell, SetUi.Red, value = onOff(notices && access.listener)) {
-            open(Page.Notifications)
+            SectionHeader("Island")
+            TileRow { m ->
+                GlassTile("Dynamic Island", R.drawable.ic_set_tune, SetUi.Indigo, m, value = "General") { open(Page.Behavior) }
+                GlassTile(
+                    "Notifications",
+                    R.drawable.ic_set_bell,
+                    SetUi.Red,
+                    m,
+                    value = if (notices && access.listener) {
+                        "On \u00b7 " + com.liquidglass.suite.dynamicbar.NoticeTime.labels[noticeTime.coerceIn(0, 4)]
+                    } else {
+                        "Off"
+                    },
+                ) { open(Page.Notifications) }
+            }
+            RowGap()
+            NavRow(
+                "Position & Camera",
+                R.drawable.ic_set_fit,
+                SetUi.Blue,
+                value = if (autoAnchor) "On camera" else "Centre",
+            ) { open(Page.Position) }
+
+            SectionHeader("System")
+            TileRow { m ->
+                GlassTile("Lock Screen", R.drawable.ic_cc_lock, SetUi.Blue, m, value = onOff(lockEnabled)) { open(Page.LockScreen) }
+                GlassTile("Control Center", R.drawable.ic_set_toggle, SetUi.Indigo, m, value = "On") { open(Page.ControlCenter) }
+            }
+            RowGap()
+            TileRow { m ->
+                GlassTile("Launcher", R.drawable.ic_set_grid, SetUi.Teal, m, value = iconStyle.name) { open(Page.Launcher) }
+                GlassTile("Blur & Glass", R.drawable.ic_cc_brightness, SetUi.Blue, m, value = "Liquid Glass") { open(Page.BlurGlass) }
+            }
+            RowGap()
+            NavRow(
+                "Smart Features",
+                R.drawable.ic_cc_bolt,
+                SetUi.Purple,
+                subtitle = "Codes, edge lighting, history, mute",
+            ) { open(Page.Smart) }
+
+            SectionHeader("App style")
+            SegmentedCard(AppStyle.labels, appStyle.coerceIn(0, AppStyle.labels.size - 1)) { IslandPrefs.setAppStyle(it) }
+            Footnote(
+                when (appStyle) {
+                    AppStyle.AURORA -> "Aurora: green, pink and teal light drifting behind clear glass."
+                    AppStyle.HUD -> "HUD: a sci-fi screen with a grid, a scan line, cut corners and a terminal font."
+                    else -> "Neon: deep blue and purple glow, like the Lidox icon."
+                }
+            )
+
+            SectionHeader("General")
+            TileRow { m ->
+                GlassTile(
+                    "Permissions",
+                    R.drawable.ic_set_shield,
+                    SetUi.Green,
+                    m,
+                    value = if (missing == 0) "All set" else "$missing missing",
+                ) { open(Page.Permissions) }
+                GlassTile("Tips", R.drawable.ic_set_bulb, SetUi.Orange, m, value = "Gestures & tricks") { open(Page.Tips) }
+            }
+            RowGap()
+            SoftwareUpdateRow()
+
+            Spacer(Modifier.height(26.dp))
+            Text(
+                text = "Lidox \u00b7 Version ${BuildConfig.VERSION_NAME}",
+                color = SetUi.Dim,
+                fontSize = 13.sp,
+                fontFamily = SetUi.Font,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(28.dp))
         }
-        RowGap()
-        NavRow(
-            "Position & Camera",
-            R.drawable.ic_set_fit,
-            SetUi.Blue,
-            value = if (autoAnchor) "On camera" else "Centre",
-        ) { open(Page.Position) }
-
-        SectionHeader("System")
-        NavRow("Lock Screen", R.drawable.ic_cc_lock, SetUi.Blue, value = onOff(lockEnabled)) { open(Page.LockScreen) }
-        RowGap()
-        NavRow("Control Center", R.drawable.ic_set_toggle, SetUi.Indigo, value = "On") { open(Page.ControlCenter) }
-        RowGap()
-        NavRow("Launcher", R.drawable.ic_set_grid, SetUi.Teal, value = iconStyle.name) { open(Page.Launcher) }
-        RowGap()
-        NavRow("Blur & Liquid Glass", R.drawable.ic_cc_brightness, SetUi.Blue) { open(Page.BlurGlass) }
-        RowGap()
-        NavRow(
-            "Smart Features",
-            R.drawable.ic_cc_bolt,
-            SetUi.Purple,
-            subtitle = "Codes, edge lighting, history, mute",
-        ) { open(Page.Smart) }
-
-        SectionHeader("General")
-        val missing = access.coreMissing
-        NavRow(
-            "Permissions",
-            R.drawable.ic_set_shield,
-            SetUi.Green,
-            value = if (missing == 0) "All set" else "$missing missing",
-        ) { open(Page.Permissions) }
-        RowGap()
-        NavRow("Tips", R.drawable.ic_set_bulb, SetUi.Orange) { open(Page.Tips) }
-        RowGap()
-        SoftwareUpdateRow()
-
-        Spacer(Modifier.height(26.dp))
-        Text(
-            text = "Version ${BuildConfig.VERSION_NAME}",
-            color = SetUi.Dim,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(28.dp))
     }
 }
 

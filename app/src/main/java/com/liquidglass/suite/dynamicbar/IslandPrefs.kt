@@ -59,6 +59,8 @@ object IslandPrefs {
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
     private val noticeTimePref = IntPref("notice_time", NoticeTime.FIVE)
+    /** Look of the Lidox app itself: 0 Neon, 1 Aurora, 2 HUD (see ui.AppStyle). */
+    private val appStylePref = IntPref("app_style", 0)
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
@@ -75,7 +77,7 @@ object IslandPrefs {
         hideWhenIdlePref, motionBlurPref, autoSizePref, slideFromLeftPref,
     )
     private val ints = listOf(
-        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, unlockStylePref, openSizePref,
+        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, appStylePref, unlockStylePref, openSizePref,
         islandLookPref, glassTintPref, pullActionPref,
     )
 
@@ -122,6 +124,9 @@ object IslandPrefs {
 
     /** How long a new notification (and a system pill) stays ([NoticeTime]). */
     val noticeTime: StateFlow<Int> = noticeTimePref.state
+
+    /** The Lidox app's own look (Neon, Aurora, HUD). */
+    val appStyle: StateFlow<Int> = appStylePref.state
 
     /** [noticeTime] in ms, or null for "Until I tap". */
     fun noticeHoldMs(): Long? = NoticeTime.millis(noticeTime.value)
@@ -197,6 +202,7 @@ object IslandPrefs {
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
     fun setNoticeTime(value: Int) = noticeTimePref.set(prefs, value)
+    fun setAppStyle(value: Int) = appStylePref.set(prefs, value)
     fun setAutoSize(value: Boolean) = autoSizePref.set(prefs, value)
     fun setOpenSize(value: Int) = openSizePref.set(prefs, value)
     fun setIslandLook(value: Int) = islandLookPref.set(prefs, value)
