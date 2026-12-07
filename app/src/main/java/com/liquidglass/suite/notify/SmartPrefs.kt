@@ -17,8 +17,11 @@ object SmartPrefs {
     private var prefs: SharedPreferences? = null
 
     private val codePillPref = BooleanPref("code_pill", true)
-    // v2 (1.35): copied straight away by default, with a small "Copied" pill.
-    private val codeAutoCopyPref = BooleanPref("code_auto_copy_v2", true)
+    // v3 (1.57): the pill shows the code with a Copy button; nothing is put on
+    // the clipboard unless the user taps it. Silently copying every code to the
+    // clipboard leaks one-time codes to whatever app is in front (Android 8–12)
+    // and to clipboard history, so auto-copy is now opt-in.
+    private val codeAutoCopyPref = BooleanPref("code_auto_copy_v3", false)
     private val edgePref = BooleanPref("edge_lighting", true)
     private val edgeStylePref = IntPref("edge_style", EdgeStyle.RAINBOW)
     private val readAloudPref = BooleanPref("read_aloud", false)

@@ -1,11 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. The one-time guide's "done" mark is never backed up
-     or moved to a new phone, so a fresh install always shows the guide. -->
+<!-- Android 12 and newer. Same rule as backup_rules.xml, applied to both
+     cloud backup and phone-to-phone transfer: settings may move, content
+     must not. Notification text, held summaries, the last weather location,
+     wallpapers and crash notes never leave the phone.
+
+     The one-time guide's "done" mark is never backed up or moved to a new
+     phone, so a fresh install always shows the guide. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="onboarding.xml" />
+        <exclude domain="file" path="notice_history.json" />
+        <exclude domain="sharedpref" path="summary_store.xml" />
+        <exclude domain="sharedpref" path="weather.xml" />
+        <exclude domain="sharedpref" path="crash_shield.xml" />
+        <exclude domain="sharedpref" path="helper_log.xml" />
+        <exclude domain="sharedpref" path="smart.xml" />
+        <exclude domain="file" path="lock_walls/" />
+        <exclude domain="sharedpref" path="lock_walls.xml" />
+        <exclude domain="file" path="depth/" />
+        <exclude domain="file" path="glass/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="onboarding.xml" />
+        <exclude domain="file" path="notice_history.json" />
+        <exclude domain="sharedpref" path="summary_store.xml" />
+        <exclude domain="sharedpref" path="weather.xml" />
+        <exclude domain="sharedpref" path="crash_shield.xml" />
+        <exclude domain="sharedpref" path="helper_log.xml" />
+        <exclude domain="sharedpref" path="smart.xml" />
+        <exclude domain="file" path="lock_walls/" />
+        <exclude domain="sharedpref" path="lock_walls.xml" />
+        <exclude domain="file" path="depth/" />
+        <exclude domain="file" path="glass/" />
     </device-transfer>
 </data-extraction-rules>

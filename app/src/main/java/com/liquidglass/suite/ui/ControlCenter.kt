@@ -1321,11 +1321,6 @@ private fun ControlCenterPages(page: Int, onPage: (Int) -> Unit) {
     }
 }
 
-private fun clockText(ms: Long): String {
-    val seconds = (ms / 1000L).coerceAtLeast(0L)
-    return "%d:%02d".format(seconds / 60, seconds % 60)
-}
-
 /**
  * iOS 26 pill: round icon, title and subtitle. Glass when off; white with a
  * coloured icon circle when on.
@@ -1513,7 +1508,7 @@ private fun toast(context: Context, text: String) {
 }
 
 private fun needsAccessibility(context: Context, what: String) {
-    toast(context, "Turn on \u201cLiquid Glass lock screen depth\u201d in Accessibility to open $what from here")
+    toast(context, "Turn on \u201c${OurHelper.Depth.switchName}\u201d in Accessibility to open $what from here")
     DepthCaptureService.openSettings(context)
 }
 

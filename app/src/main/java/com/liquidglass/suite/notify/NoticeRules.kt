@@ -9,7 +9,7 @@ enum class AppRule(val label: String, val hint: String) {
     NoBanners("No banners", "No pop-up in the island; still on the Lock Screen."),
     CenterOnly("Center only", "Only in Notification Center, never on the Lock Screen."),
     Summary("Summary", "Waits for the next Scheduled Summary."),
-    Hide("Hide", "Never shown by Liquid Glass."),
+    Hide("Hide", "Never shown by Lidox."),
     NoFilter("No filter", "Always shown, filters are skipped."),
 }
 

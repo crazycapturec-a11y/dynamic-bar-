@@ -1,6 +1,7 @@
 package com.liquidglass.suite.weather
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -87,8 +88,11 @@ class WeatherTest {
     }
 
     @Test
-    fun requestUrlRoundsCoordinates() {
+    fun requestUrlRoundsCoordinatesToAKilometre() {
         val url = WeatherParser.url(6.927123, 79.861234)
-        assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=6.9271&longitude=79.8612"))
+        // Two decimals only: the request must not carry the exact position.
+        assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=6.93&longitude=79.86"))
+        assertFalse(url.contains("6.927"))
+        assertFalse(url.contains("79.861"))
     }
 }

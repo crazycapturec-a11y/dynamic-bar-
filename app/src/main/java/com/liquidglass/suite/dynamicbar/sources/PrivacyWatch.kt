@@ -138,7 +138,10 @@ object PrivacyWatch {
         // Android 10+ reports other apps' recordings; silenced ones (another app
         // took the mic) still count, as on iOS.
         // "Hey Google / Hi Bixby" hotword listening is not a recording (Android's
-        // own indicator ignores it too).
+        // own indicator ignores it too). getClientAudioSource() only exists from
+        // Android 10: below that every recording counts, because the old call
+        // threw and the runCatching default made a hotword look like a recording.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
         return configs.any { runCatching { it.clientAudioSource }.getOrDefault(0) != HOTWORD_SOURCE }
     }
 }

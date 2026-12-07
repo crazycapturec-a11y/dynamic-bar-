@@ -616,7 +616,7 @@ internal fun ColumnScope.ClutterPage() {
         )
     }
     Footnote(
-        "Android doesn\u2019t let apps switch these off themselves, so Liquid Glass takes you to each " +
+        "Android doesn\u2019t let apps switch these off themselves, so Lidox takes you to each " +
             "setting. Samsung\u2019s Now bar and lock clock can only be hidden there."
     )
 
@@ -698,7 +698,7 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val homeBanners by NotifyPrefs.homeBanners.collectAsState()
     ToggleRow(
         title = "Banners on the home screen",
-        subtitle = "On the Liquid Glass home screen, new notifications slide down as iOS cards instead of coming out of the island.",
+        subtitle = "On the Lidox home screen, new notifications slide down as iOS cards instead of coming out of the island.",
         checked = homeBanners,
         onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
     )
@@ -731,7 +731,7 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         checked = compactClock,
         onCheckedChange = { NotifyPrefs.setCentreCompactClock(it) },
     )
-    Footnote("Swipe down from the top-left of the Liquid Glass home screen. Drag the slider left for clearer glass, right for more tint and easier reading.")
+    Footnote("Swipe down from the top-left of the Lidox home screen. Drag the slider left for clearer glass, right for more tint and easier reading.")
 
     SectionHeader("Show Previews")
     val previews by NotifyPrefs.showPreviews.collectAsState()
@@ -1121,13 +1121,13 @@ internal fun ColumnScope.BlurGlassPage() {
             FrostedBackdrop.Mode.Live -> SetRow("Home screen blur", value = "Live")
             FrostedBackdrop.Mode.Snapshot -> SetRow(
                 "Home screen blur",
-                subtitle = "Your phone switches Android\u2019s live blur off, so Liquid Glass blurs a snapshot instead.",
+                subtitle = "Your phone switches Android\u2019s live blur off, so Lidox blurs a snapshot instead.",
                 value = "On",
             )
             FrostedBackdrop.Mode.None -> SetRow(
                 "Turn on home screen blur",
                 subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
-                    "Turn on the Liquid Glass helper in Accessibility and the home screen blurs a snapshot instead.",
+                    "Turn on the Lidox helper in Accessibility and the home screen blurs a snapshot instead.",
                 action = "Turn on",
                 onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
             )

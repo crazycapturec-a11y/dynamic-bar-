@@ -1,0 +1,90 @@
+name: Bug report
+description: Something in Lidox does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. The more of this you fill in, the faster it
+        can be fixed — most overlay bugs are phone-specific.
+
+  - type: input
+    id: version
+    attributes:
+      label: Lidox version
+      description: Settings → About shows it (for example 1.57).
+      placeholder: "1.57"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: "Samsung Galaxy S23, Android 15 (One UI 7)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: helpers
+    attributes:
+      label: Are the accessibility helpers switched on?
+      description: Android Settings → Accessibility → Installed apps.
+      options:
+        - Both on
+        - Only "Lidox lock screen depth"
+        - Only "Lidox Control Centre switches"
+        - Both off
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it go wrong?
+      options:
+        - Dynamic island
+        - Home screen / launcher
+        - Lock screen
+        - StandBy
+        - Control Centre
+        - Notification Centre / history
+        - Settings / onboarding
+        - Software update
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Play music in Spotify
+        2. Tap the island
+        3. The progress bar jumps back to the start
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Helper report (optional but very useful)
+      description: |
+        Settings → Control Centre → Helper report → Copy, then paste here. It
+        contains no notification text, only what the helpers and the island did.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I am on the newest release (the app updates itself from Releases).
+        - label: I searched the existing issues.
+          required: true

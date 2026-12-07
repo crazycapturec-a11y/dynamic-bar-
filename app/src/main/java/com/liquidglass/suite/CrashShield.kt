@@ -36,15 +36,25 @@ object CrashShield {
         val store = context.applicationContext.getSharedPreferences("crash_shield", Context.MODE_PRIVATE)
         prefs = store
         _last.value = store.getString(KEY, "") ?: ""
+        // Debug builds keep Android's own crash behaviour: while developing (and
+        // in CI smoke runs) a crash has to be loud and get a stack trace, not be
+        // swallowed by the shield that exists to protect users.
+        if (BuildConfig.DEBUG) return
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             record(error)
-            // A background thread just ends; only the main thread may still take the app down.
-            if (thread === Looper.getMainLooper().thread) previous?.uncaughtException(thread, error)
+            // Background threads: note the error, then let Android end the thread
+            // the normal way. Swallowing these hid bugs and left half-dead threads
+            // (and half-updated state) behind for no benefit.
+            if (thread !== Looper.getMainLooper().thread) previous?.uncaughtException(thread, error)
         }
 
-        // Errors on the main thread: note them and keep the main loop going.
+        // Main thread: note the error and keep the loop going, so a single bad tap
+        // handler does not take the island and its accessibility helpers down with
+        // it (Android then refuses to restart a helper whose process crashed).
+        // Anything the loop cannot survive is rethrown after [tooMany], which
+        // hands control back to Android.
         Handler(Looper.getMainLooper()).post {
             while (true) {
                 try {

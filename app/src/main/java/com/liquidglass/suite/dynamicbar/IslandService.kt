@@ -806,7 +806,7 @@ class IslandService : Service() {
             .setContentTitle(if (helperStopped) "Island helper has stopped" else "Island is on")
             .setContentText(
                 if (helperStopped) {
-                    "Tap, then turn \u201cLiquid Glass lock screen depth\u201d off and on again"
+                    "Tap, then turn \u201c${getString(R.string.depth_service_label)}\u201d off and on again"
                 } else {
                     "Live activities on your status bar"
                 },

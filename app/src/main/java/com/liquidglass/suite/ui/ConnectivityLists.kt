@@ -2,7 +2,6 @@ package com.liquidglass.suite.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -11,7 +10,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.Bundle
 import android.provider.Settings
 
 /** One Wi-Fi network for the big connectivity card's list. */
@@ -147,34 +145,4 @@ internal object ConnectivityLists {
         context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrDefault(false)
-}
-
-/**
- * Invisible screen that shows Android's permission pop-up for one permission,
- * then closes. Control Centre lives in a window that can't ask by itself.
- */
-class PermissionAskActivity : Activity() {
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val permission = intent.getStringExtra(EXTRA_PERMISSION)
-        if (savedInstanceState != null || permission == null || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
-            finish()
-            return
-        }
-        window.decorView.postDelayed({ if (!isFinishing) finish() }, 30_000L)
-        requestPermissions(arrayOf(permission), REQUEST)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        @Suppress("DEPRECATION")
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        finish()
-    }
-
-    companion object {
-        const val EXTRA_PERMISSION = "permission"
-        private const val REQUEST = 41
-    }
 }

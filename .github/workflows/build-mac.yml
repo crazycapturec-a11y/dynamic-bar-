@@ -56,7 +56,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Island-mac
-          path: mac/dist/Island-mac.zip
+          path: |
+            mac/dist/Island-mac.zip
+            mac/dist/Island-mac.zip.sha256
 
   publish:
     needs: build
@@ -90,10 +92,10 @@ jobs:
           [ -s notes.md ] || echo "Island for Mac ${version}" > notes.md
 
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" Island-mac.zip --clobber
+            gh release upload "$tag" Island-mac.zip Island-mac.zip.sha256 --clobber
             gh release edit "$tag" --notes-file notes.md
           else
-            gh release create "$tag" Island-mac.zip \
+            gh release create "$tag" Island-mac.zip Island-mac.zip.sha256 \
               --target "$GITHUB_SHA" \
               --title "Island for Mac ${version}" \
               --notes-file notes.md \

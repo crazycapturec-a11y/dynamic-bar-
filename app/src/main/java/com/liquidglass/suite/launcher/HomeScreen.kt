@@ -1393,7 +1393,7 @@ private fun EditBar(
                     MenuDivider()
                     MenuItem("Customise", R.drawable.ic_set_grid) { menu = false; onCustomise() }
                     MenuDivider()
-                    MenuItem("Liquid Glass Settings", R.drawable.ic_set_tune) { menu = false; onSettings() }
+                    MenuItem("Lidox Settings", R.drawable.ic_set_tune) { menu = false; onSettings() }
                 }
             }
         }
@@ -1511,7 +1511,7 @@ private fun SearchPill(onClick: () -> Unit) {
 /* Top bar                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Shown until Liquid Glass is the default home app. */
+/** Shown until Lidox is the default home app. */
 @Composable
 private fun SetDefaultChip(onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(EditBarHeight).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {

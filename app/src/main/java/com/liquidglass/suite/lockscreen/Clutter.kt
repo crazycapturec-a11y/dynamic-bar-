@@ -19,11 +19,11 @@ enum class ClutterItem(val title: String, val hint: String) {
     ),
     Shortcuts(
         "Android lock screen shortcuts",
-        "Lock screen \u2192 Shortcuts: turn them off. Liquid Glass has its own torch and camera.",
+        "Lock screen \u2192 Shortcuts: turn them off. Lidox has its own torch and camera.",
     ),
     LockNotifications(
         "Lock screen notifications",
-        "Notifications \u2192 Lock screen notifications: switch off or show icons only. Liquid Glass shows them instead.",
+        "Notifications \u2192 Lock screen notifications: switch off or show icons only. Lidox shows them instead.",
     ),
     StatusIcons(
         "Notification icons in status bar",
@@ -31,7 +31,7 @@ enum class ClutterItem(val title: String, val hint: String) {
     ),
     NowBar(
         "Music in Now bar",
-        "Lock screen \u2192 Now bar: turn off Media. The Liquid Glass player shows it instead.",
+        "Lock screen \u2192 Now bar: turn off Media. The Lidox player shows it instead.",
     ),
 }
 

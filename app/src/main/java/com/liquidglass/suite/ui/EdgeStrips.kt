@@ -239,7 +239,7 @@ object EdgeStrips {
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.gravity = gravity
-            title = if (kind == PanelKind.Control) "Liquid Glass Control Centre strip" else "Liquid Glass Notification strip"
+            title = if (kind == PanelKind.Control) "Lidox Control Centre strip" else "Lidox Notification strip"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
                 fitInsetsSides = 0

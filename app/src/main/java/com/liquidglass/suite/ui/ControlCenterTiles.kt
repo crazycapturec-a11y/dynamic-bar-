@@ -197,7 +197,7 @@ object CcTileActions {
                 toast("Tap Screen recorder")
                 true
             } else {
-                toast("Turn on the Liquid Glass helper in Accessibility first")
+                toast("Turn on the Lidox helper in Accessibility first")
                 false
             }
         }
