@@ -135,7 +135,8 @@ fun OverlayBanners() {
             if (slideX.value != 0f) launch { slideX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 380f)) }
             if (offset.value != 0f) offset.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = 420f))
             if (expanded) return@LaunchedEffect
-            delay(BannerRules.SHOW_MS)
+            // Settings → Notification time; "Until I tap" stays until you swipe or tap it.
+            delay(com.liquidglass.suite.dynamicbar.IslandPrefs.noticeHoldMs() ?: return@LaunchedEffect)
             slideAway()
         }
 

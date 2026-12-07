@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The one-time guide's "done" mark is never backed up,
+     so uninstalling and installing again shows the guide again. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="onboarding.xml" />
+</full-backup-content>

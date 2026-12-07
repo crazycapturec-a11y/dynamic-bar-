@@ -135,7 +135,8 @@ fun HomeBanners(modifier: Modifier = Modifier) {
 
         LaunchedEffect(Unit) {
             offset.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = 420f))
-            delay(BannerRules.SHOW_MS)
+            // Settings → Notification time; "Until I tap" stays until you swipe or tap it.
+            delay(com.liquidglass.suite.dynamicbar.IslandPrefs.noticeHoldMs() ?: return@LaunchedEffect)
             dismiss()
         }
 

@@ -11,6 +11,18 @@ import com.liquidglass.suite.prefs.asPref
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
+/** iOS Settings → Notifications → Display As. */
+object DisplayAs {
+    /** Just "8 Notifications" at the bottom; tap to see them. */
+    const val COUNT = 0
+    /** One stack: the newest card on top, "N more from …" under it. */
+    const val STACK = 1
+    /** Every app's notifications in its own group, like older iOS. */
+    const val LIST = 2
+
+    val labels = listOf("Count", "Stack", "List")
+}
+
 /** Card colour presets on Lock Screen → Cards: hue (0–360), saturation, brightness. */
 data class CardPreset(val hue: Float, val saturation: Float, val brightness: Float)
 
@@ -58,11 +70,15 @@ object NotifyPrefs {
     private val summaryAppsPref = StringSetPref("summary_apps")
 
     // Cards
-    private val presetPref = IntPref("card_preset", 1)
-    private val huePref = FloatPref("card_hue", 0f)
-    private val saturationPref = FloatPref("card_saturation", 0f)
-    private val brightnessPref = FloatPref("card_brightness", 0.04f)
-    private val opacityPref = FloatPref("card_opacity", 1f)
+    // v1.54: light grey frosted glass with dark text (iOS 16+) is the default.
+    // New keys, so everyone gets it once; the old colour can be picked again.
+    private val presetPref = IntPref("card_preset_v2", FROSTED_PRESET)
+    private val huePref = FloatPref("card_hue_v2", 240f)
+    private val saturationPref = FloatPref("card_saturation_v2", 0.03f)
+    private val brightnessPref = FloatPref("card_brightness_v2", 0.86f)
+    private val opacityPref = FloatPref("card_opacity_v2", 0.85f)
+    /** iOS "Display As": Count, Stack (default) or List. */
+    private val displayAsPref = IntPref("display_as", DisplayAs.STACK)
     private val raisePref = IntPref("raise_dp", 0)
 
     // Notification Centre (home screen), iOS 26 / 27
@@ -74,7 +90,7 @@ object NotifyPrefs {
         playerPref.asPref(), playerArtPref.asPref(), livePref.asPref(), alwaysOnLockPref.asPref(), homeBannersPref.asPref(), bannersEverywherePref.asPref(), stayAfterUnlockPref.asPref(), showPreviewsPref, adsPref.asPref(), screenshotsPref.asPref(),
         systemPref.asPref(), countersPref.asPref(), quietPref.asPref(), removePref.asPref(),
         keywordsPref, rulesPref, summaryPref.asPref(), summaryTimesPref, summaryAppsPref,
-        presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref,
+        presetPref, huePref, saturationPref, brightnessPref, opacityPref, raisePref, displayAsPref,
         centreGlassPref, centreCompactPref.asPref(),
     )
 
@@ -116,6 +132,10 @@ object NotifyPrefs {
     val cardBrightness: StateFlow<Float> = brightnessPref.state
     val cardOpacity: StateFlow<Float> = opacityPref.state
     val raiseDp: StateFlow<Int> = raisePref.state
+    /** How the lock screen shows notifications: see [DisplayAs]. */
+    val displayAs: StateFlow<Int> = displayAsPref.state
+
+    fun setDisplayAs(value: Int) = displayAsPref.set(prefs, value.coerceIn(0, 2))
 
     /** iOS 27 Liquid Glass slider for Notification Centre: 0 = Transparent, 1 = More Tinted. */
     val centreGlass: StateFlow<Float> = centreGlassPref.state
@@ -132,7 +152,12 @@ object NotifyPrefs {
         CardPreset(150f, 0.60f, 0.32f),
         CardPreset(46f, 0.62f, 0.38f),
         CardPreset(240f, 0.02f, 0.92f),
+        // iOS 16+: light grey frosted glass with dark text (the default).
+        CardPreset(240f, 0.03f, 0.86f),
     )
+
+    /** Index of the iOS 16+ grey frosted preset in [Presets]. */
+    const val FROSTED_PRESET = 8
 
     fun init(context: Context) {
         if (prefs != null) return

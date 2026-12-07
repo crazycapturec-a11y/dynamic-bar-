@@ -129,7 +129,9 @@ object EdgeStrips {
                 }
             }
         }
-        val wanted = ControlCenterPrefs.handle.value && !locked(context)
+        // Game Mode (pause): no strips over a game.
+        val wanted = ControlCenterPrefs.handle.value && !locked(context) &&
+            !com.liquidglass.suite.dynamicbar.GameMode.paused
         val paint = ControlCenterPrefs.showStrips.value
         val width = context.resources.displayMetrics.widthPixels
         val height = statusBarHeight(context) + dp(context, EXTRA_DP)

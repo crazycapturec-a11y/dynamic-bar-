@@ -139,3 +139,46 @@ jobs:
               --title "Island ${tag}" \
               --notes-file notes.md
           fi
+
+  # Test builds: every PR from this repo puts its APK on a hidden *prerelease*
+  # "v<version>-test". The app's update banner skips prereleases
+  # (update/AppUpdater.kt), so phones only get it from the link. The real
+  # release still happens only when the PR reaches main.
+  test-build:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: LiquidGlass-apk
+
+      - name: Publish test prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          tag="v${version}-test"
+          awk -v v="$version" '
+            $0 ~ "^## \\[?"v"\\]?" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          { echo "**TEST BUILD (PR #${PR}, ${HEAD_SHA:0:7}). Not a release: the in-app update banner ignores it.**"; echo; cat notes.md; } > test-notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" LiquidGlass.apk --clobber
+            gh release edit "$tag" --prerelease --notes-file test-notes.md
+          else
+            gh release create "$tag" LiquidGlass.apk \
+              --prerelease \
+              --target "$HEAD_SHA" \
+              --title "Island ${tag} (test)" \
+              --notes-file test-notes.md
+          fi

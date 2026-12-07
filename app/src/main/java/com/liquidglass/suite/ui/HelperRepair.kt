@@ -106,6 +106,25 @@ object HelperRepair {
             }.getOrDefault(false)
         }
 
+    /**
+     * Game Mode: switches [helper] off or back on in Android's list. Needs the
+     * secure settings permission; other apps' helpers are copied across untouched.
+     */
+    fun setEnabled(context: Context, helper: OurHelper, on: Boolean): Boolean {
+        if (!possible(context)) return false
+        return runCatching {
+            val ours = ComponentName(context, helper.service)
+            val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            val current = Settings.Secure.getString(context.contentResolver, key).orEmpty()
+            val entries = current.split(':').filter { it.isNotBlank() }
+            val without = entries.filterNot { same(it, ours) }
+            val next = if (on) without + ours.flattenToString() else without
+            Settings.Secure.putString(context.contentResolver, key, next.joinToString(":"))
+            if (on) Settings.Secure.putString(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+            true
+        }.getOrDefault(false)
+    }
+
     private fun same(flattened: String, ours: ComponentName): Boolean {
         val other = ComponentName.unflattenFromString(flattened.trim()) ?: return false
         return other.packageName == ours.packageName && other.className == ours.className

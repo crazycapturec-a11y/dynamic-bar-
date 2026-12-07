@@ -41,6 +41,23 @@ enum class IslandAction {
     PauseTimer,
     /** Pull the island down (iOS 27): the "Search or Ask" bar. */
     OpenSearch,
+    /** Swipe the island left: the next activity (the right bubble) takes the island. */
+    SwitchNext,
+    /** Swipe the island right: the previous activity (the left bubble). */
+    SwitchPrevious,
+    /** Tap the bubble right of the island. */
+    FocusRight,
+    /** Tap the bubble left of the island. */
+    FocusLeft,
+    /** Call card: mute / unmute the microphone. */
+    CallMute,
+    /** Call card: loudspeaker on / off. */
+    CallSpeaker,
+    /** Call card: hold / resume. */
+    CallHold,
+    /** A live activity's own first / second button (Pause, Cancel, Exit, Stop …). */
+    LiveButton1,
+    LiveButton2,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -82,6 +99,15 @@ object IslandActions {
             }
             IslandAction.PauseTimer -> IslandController.toggleTimerPause()
             IslandAction.OpenSearch -> com.liquidglass.suite.ui.IslandSearchActivity.open(context)
+            IslandAction.SwitchNext -> IslandController.cycle(forward = true)
+            IslandAction.SwitchPrevious -> IslandController.cycle(forward = false)
+            IslandAction.FocusRight -> IslandController.focusExtra(0)
+            IslandAction.FocusLeft -> IslandController.focusExtra(1)
+            IslandAction.CallMute -> CallActions.toggleMute(context)
+            IslandAction.CallSpeaker -> CallActions.toggleSpeaker(context)
+            IslandAction.CallHold -> CallActions.toggleHold(context)
+            IslandAction.LiveButton1 -> pressLive(context, 0)
+            IslandAction.LiveButton2 -> pressLive(context, 1)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
                 IslandController.clearStatus(StatusKind.Headset)
@@ -125,6 +151,12 @@ object IslandActions {
         } else {
             IslandController.clearStatus(status.kind)
         }
+    }
+
+    /** The live activity's own button; if the app took it away, open the app instead. */
+    private fun pressLive(context: Context, index: Int) {
+        val live = IslandController.content.value as? IslandContent.Live ?: return
+        if (!LiveActivities.press(live.key, index)) openLive(context, live)
     }
 
     /** Opens what the app's own notification opens (the trip, the route, the timer). */

@@ -47,6 +47,10 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -262,6 +266,17 @@ fun ControlCenter(onDismiss: () -> Unit) {
 
     var playerOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = playerOpen) { playerOpen = false }
+    // Hold the connectivity block (or tap between its buttons): the big iOS card.
+    var connOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = connOpen) { connOpen = false }
+    var hotspot by remember { mutableStateOf(false) }
+    LaunchedEffect(connOpen) {
+        while (connOpen) {
+            hotspot = withContext(Dispatchers.IO) { ConnectivityLists.hotspotOn(context) }
+            delay(1_500L)
+        }
+    }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     // iOS edit mode: + makes the controls jiggle, − removes one, the list
     // below adds more. Saved, so the layout survives restarts.
@@ -274,7 +289,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
     BackHandler(enabled = editing && !playerOpen) { editing = false }
     // The big player covers the panel completely: fade and sink the controls
     // behind it so nothing shows through the glass.
-    val behind by animateFloatAsState(if (playerOpen) 1f else 0f, spring(0.9f, 420f), label = "behind")
+    val behind by animateFloatAsState(if (playerOpen || connOpen) 1f else 0f, spring(0.9f, 420f), label = "behind")
     val blurs = remember { WindowBlur.supported(context) } || FrostedBackdrop.image != null
 
     // Swiping up always closes, even when the controls fill the screen and
@@ -379,6 +394,12 @@ fun ControlCenter(onDismiss: () -> Unit) {
                                     onCellular = { flip(SystemSwitch.MobileData) },
                                     onWifi = { flip(SystemSwitch.Wifi) },
                                     onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
+                                    onExpand = {
+                                        if (!editing) {
+                                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            connOpen = true
+                                        }
+                                    },
                                 )
                                 if (showMusic) {
                                     MediaTile(
@@ -644,7 +665,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
         }
 
         // Always-there way out: a bar at the bottom. Tap it or swipe it up.
-        if (!playerOpen) {
+        if (!playerOpen && !connOpen) {
             CloseBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 onClose = { if (editing) editing = false else onDismiss() },
@@ -676,6 +697,26 @@ fun ControlCenter(onDismiss: () -> Unit) {
                     }
                 },
                 onClose = { playerOpen = false },
+            )
+        }
+
+        // Hold the connectivity block: it grows into the big iOS card.
+        AnimatedVisibility(
+            visible = connOpen,
+            enter = fadeIn(tween(180)) + scaleIn(spring(0.78f, 380f), initialScale = 0.5f, transformOrigin = TransformOrigin(0.22f, 0.2f)),
+            exit = fadeOut(tween(150)) + scaleOut(tween(180), targetScale = 0.6f, transformOrigin = TransformOrigin(0.22f, 0.2f)),
+        ) {
+            ExpandedConnectivity(
+                state = state,
+                net = net,
+                hotspot = hotspot,
+                onAirplane = { flip(SystemSwitch.Airplane) },
+                onCellular = { flip(SystemSwitch.MobileData) },
+                onWifi = { flip(SystemSwitch.Wifi) },
+                onBluetooth = { flip(SystemSwitch.Bluetooth) { toggleBluetooth() } },
+                onHotspot = { flip(SystemSwitch.Hotspot) { ConnectivityLists.openHotspotSettings(context) } },
+                onQuickShare = { if (!ConnectivityLists.openQuickShare(context)) flip(SystemSwitch.QuickShare) },
+                onClose = { connOpen = false },
             )
         }
 
@@ -1033,6 +1074,7 @@ private fun MediaCard(
  * The iOS 2 × 2 connectivity block: aeroplane, mobile data, Wi-Fi and
  * Bluetooth as four round switches inside one glass square.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ConnectivityModule(
     state: QuickSettings.State,
@@ -1042,12 +1084,22 @@ private fun ConnectivityModule(
     onCellular: () -> Unit,
     onWifi: () -> Unit,
     onBluetooth: () -> Unit,
+    onExpand: () -> Unit,
 ) {
     val button = (size - gap * 2.5f) / 2
     Column(
         Modifier
             .size(size)
             .liquidGlass(RoundedCornerShape(size * 0.26f), fill = 0.05f, border = 0.35f, elevation = 8.dp)
+            .clip(RoundedCornerShape(size * 0.26f))
+            // iOS: hold the block (or tap between the buttons) for the big card.
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "Show all connections",
+                onLongClick = onExpand,
+                onClick = onExpand,
+            )
             .padding(gap),
         verticalArrangement = Arrangement.spacedBy(gap / 2),
     ) {
@@ -1057,6 +1109,7 @@ private fun ConnectivityModule(
                 label = "Aeroplane mode",
                 size = button,
                 background = if (state.airplane) IosOrange else null,
+                onLongClick = onExpand,
                 onClick = onAirplane,
             )
             CircleButton(
@@ -1064,6 +1117,7 @@ private fun ConnectivityModule(
                 label = "Mobile data",
                 size = button,
                 background = if (state.mobileData && !state.airplane) IosGreen else null,
+                onLongClick = onExpand,
                 onClick = onCellular,
             )
         }
@@ -1073,6 +1127,7 @@ private fun ConnectivityModule(
                 label = "Wi-Fi",
                 size = button,
                 background = if (state.wifi) IosBlue else null,
+                onLongClick = onExpand,
                 onClick = onWifi,
             )
             CircleButton(
@@ -1080,6 +1135,7 @@ private fun ConnectivityModule(
                 label = "Bluetooth",
                 size = button,
                 background = if (state.bluetooth) IosBlue else null,
+                onLongClick = onExpand,
                 onClick = onBluetooth,
             )
         }
@@ -1334,6 +1390,7 @@ private fun CcPill(
  * with one it is a solid circle (an "on" switch).
  */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun CircleButton(
     @DrawableRes icon: Int,
     label: String,
@@ -1341,6 +1398,7 @@ private fun CircleButton(
     background: Color? = null,
     tint: Color = Color.White,
     flat: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val base = Modifier.size(size)
@@ -1354,7 +1412,11 @@ private fun CircleButton(
             .background(background)
     }
     Box(
-        styled.clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        if (onLongClick != null) {
+            styled.combinedClickable(role = Role.Button, onClickLabel = label, onLongClick = onLongClick, onClick = onClick)
+        } else {
+            styled.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1881,4 +1943,354 @@ private fun AddRow(@DrawableRes icon: Int, label: String, adding: Boolean, onCli
         Spacer(Modifier.width(12.dp))
         Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* The big connectivity card (hold the 2 x 2 block)                    */
+/* ------------------------------------------------------------------ */
+
+private enum class ConnList { Wifi, Bluetooth }
+
+/**
+ * iOS: holding the connectivity block grows it into a big card with six
+ * labelled controls: Aeroplane Mode, Quick Share (Android's AirDrop), Mobile
+ * Data, Personal Hotspot, Wi-Fi and Bluetooth. Holding Wi-Fi or Bluetooth
+ * shows nearby networks or paired devices.
+ */
+@Composable
+private fun ExpandedConnectivity(
+    state: QuickSettings.State,
+    net: NetInfo,
+    hotspot: Boolean,
+    onAirplane: () -> Unit,
+    onCellular: () -> Unit,
+    onWifi: () -> Unit,
+    onBluetooth: () -> Unit,
+    onHotspot: () -> Unit,
+    onQuickShare: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var list by remember { mutableStateOf<ConnList?>(null) }
+    BackHandler(enabled = list != null) { list = null }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val shape = RoundedCornerShape(44.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onVerticalDrag = { _, delta -> pulled += delta },
+                    onDragEnd = { if (kotlin.math.abs(pulled) > 90f) onClose() },
+                )
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose,
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .padding(top = 44.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .liquidGlass(shape, fill = 0.10f, border = 0.42f, elevation = 18.dp)
+                .clip(shape)
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
+                .padding(horizontal = 18.dp, vertical = 26.dp),
+        ) {
+            Crossfade(targetState = list, label = "connList") { shown ->
+                when (shown) {
+                    null -> Column {
+                        Row(Modifier.fillMaxWidth()) {
+                            ConnBig(
+                                R.drawable.ic_cc_airplane, "Aeroplane Mode", if (state.airplane) "On" else "Off",
+                                if (state.airplane) IosOrange else null, Modifier.weight(1f), onClick = onAirplane,
+                            )
+                            ConnBig(
+                                R.drawable.ic_cc_quickshare, "Quick Share", "Nearby sharing",
+                                null, Modifier.weight(1f), onClick = onQuickShare,
+                            )
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            val dataOn = state.mobileData && !state.airplane
+                            ConnBig(
+                                R.drawable.ic_cc_cellular, "Mobile Data",
+                                when {
+                                    state.airplane -> "Aeroplane Mode"
+                                    dataOn -> net.carrier.ifBlank { "On" }
+                                    else -> "Off"
+                                },
+                                if (dataOn) IosGreen else null, Modifier.weight(1f), onClick = onCellular,
+                            )
+                            ConnBig(
+                                R.drawable.ic_cc_hotspot, "Personal Hotspot", if (hotspot) "Discoverable" else "Not Discoverable",
+                                if (hotspot) IosGreen else null, Modifier.weight(1f), onClick = onHotspot,
+                            )
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            ConnBig(
+                                R.drawable.ic_cc_wifi, "Wi-Fi",
+                                if (state.wifi) net.wifiName ?: "On" else "Off",
+                                if (state.wifi) IosBlue else null, Modifier.weight(1f),
+                                onLongClick = {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    list = ConnList.Wifi
+                                },
+                                onClick = onWifi,
+                            )
+                            ConnBig(
+                                R.drawable.ic_cc_bluetooth, "Bluetooth",
+                                if (state.bluetooth) net.btName ?: "On" else "Off",
+                                if (state.bluetooth) IosBlue else null, Modifier.weight(1f),
+                                onLongClick = {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    list = ConnList.Bluetooth
+                                },
+                                onClick = onBluetooth,
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            "Hold Wi-Fi or Bluetooth for networks and devices",
+                            color = Color.White.copy(alpha = 0.45f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    ConnList.Wifi -> WifiListCard(state.wifi, onToggle = onWifi, onBack = { list = null })
+                    ConnList.Bluetooth -> BluetoothListCard(state.bluetooth, onToggle = onBluetooth, onBack = { list = null })
+                }
+            }
+        }
+    }
+}
+
+/** One of the six big controls: a round switch with its name and state under it. */
+@Composable
+private fun ConnBig(
+    @DrawableRes icon: Int,
+    title: String,
+    status: String,
+    onColor: Color?,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircleButton(icon = icon, label = title, size = 64.dp, background = onColor, onLongClick = onLongClick, onClick = onClick)
+        Spacer(Modifier.height(8.dp))
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            status,
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+    }
+}
+
+/** The list's top line: back, the name and its on/off switch. */
+@Composable
+private fun ConnListHeader(title: String, on: Boolean, onToggle: () -> Unit, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "\u2039",
+            color = Color.White,
+            fontSize = 30.sp,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onBack)
+                .padding(horizontal = 10.dp),
+        )
+        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(
+            checked = on,
+            onCheckedChange = { onToggle() },
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedTrackColor = IosGreen,
+                checkedThumbColor = Color.White,
+                checkedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Box(Modifier.fillMaxWidth().height(0.6.dp).background(Color.White.copy(alpha = 0.18f)))
+}
+
+@Composable
+private fun ConnRow(
+    title: String,
+    trailing: String? = null,
+    @DrawableRes leading: Int? = null,
+    @DrawableRes icon: Int? = null,
+    iconAlpha: Float = 1f,
+    @DrawableRes lock: Int? = null,
+    accent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(22.dp)) {
+            if (leading != null) Icon(painterResource(leading), null, tint = IosBlue, modifier = Modifier.size(16.dp))
+        }
+        Text(
+            title,
+            color = if (accent) IosBlue else Color.White,
+            fontSize = 15.sp,
+            fontWeight = if (leading != null) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(trailing, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (lock != null) {
+            Icon(painterResource(lock), null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        if (icon != null) {
+            Icon(painterResource(icon), null, tint = Color.White.copy(alpha = iconAlpha), modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+/** iOS Wi-Fi menu: nearby networks; tap one to connect in Android's own Wi-Fi panel. */
+@Composable
+private fun WifiListCard(on: Boolean, onToggle: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ConnectivityLists.hasWifiListPermission(context)) }
+    var spots by remember { mutableStateOf<List<WifiSpot>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(on) {
+        ConnectivityLists.startScan(context)
+        while (true) {
+            allowed = ConnectivityLists.hasWifiListPermission(context)
+            spots = withContext(Dispatchers.IO) { ConnectivityLists.wifiSpots(context) }
+            loaded = true
+            delay(2_500L)
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        ConnListHeader("Wi-Fi", on, onToggle, onBack)
+        Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            when {
+                !on -> ConnNote("Wi-Fi is off.")
+                !allowed -> {
+                    ConnNote("Android shows nearby networks only to apps with precise location.")
+                    ConnRow("Allow to see networks", accent = true) {
+                        ConnectivityLists.askPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
+                }
+                spots.isEmpty() -> ConnNote(if (loaded) "No networks found." else "Looking for networks\u2026")
+                else -> {
+                    Text(
+                        "Networks",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp),
+                    )
+                    spots.forEach { spot ->
+                        ConnRow(
+                            title = spot.ssid,
+                            leading = if (spot.connected) R.drawable.ic_cc_check else null,
+                            icon = R.drawable.ic_cc_wifi,
+                            iconAlpha = 0.35f + 0.65f * (spot.level.coerceIn(0, 3) / 3f),
+                            lock = if (spot.secured) R.drawable.ic_cc_lock else null,
+                        ) { ConnectivityLists.openWifiPanel(context) }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(0.6.dp).background(Color.White.copy(alpha = 0.18f)))
+        ConnRow("Wi-Fi Settings\u2026") { ConnectivityLists.openWifiSettings(context) }
+    }
+}
+
+/** iOS Bluetooth menu: paired devices; tap one to connect in Bluetooth settings. */
+@Composable
+private fun BluetoothListCard(on: Boolean, onToggle: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ConnectivityLists.hasBluetoothPermission(context)) }
+    var spots by remember { mutableStateOf<List<BtSpot>>(emptyList()) }
+    LaunchedEffect(on) {
+        while (true) {
+            allowed = ConnectivityLists.hasBluetoothPermission(context)
+            spots = withContext(Dispatchers.IO) { ConnectivityLists.btSpots(context) }
+            delay(2_000L)
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        ConnListHeader("Bluetooth", on, onToggle, onBack)
+        Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            when {
+                !on -> ConnNote("Bluetooth is off.")
+                !allowed -> {
+                    ConnNote("Allow \u201cNearby devices\u201d so Lidox can list your Bluetooth devices.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        ConnRow("Allow Nearby devices", accent = true) {
+                            ConnectivityLists.askPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    }
+                }
+                spots.isEmpty() -> ConnNote("No paired devices.")
+                else -> {
+                    Text(
+                        "Devices",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp),
+                    )
+                    spots.forEach { spot ->
+                        ConnRow(
+                            title = spot.name,
+                            leading = if (spot.connected) R.drawable.ic_cc_check else null,
+                            trailing = if (spot.connected) "Connected" else "Not Connected",
+                            icon = R.drawable.ic_cc_bluetooth,
+                            iconAlpha = if (spot.connected) 1f else 0.5f,
+                        ) { ConnectivityLists.openBluetoothSettings(context) }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(0.6.dp).background(Color.White.copy(alpha = 0.18f)))
+        ConnRow("Bluetooth Settings\u2026") { ConnectivityLists.openBluetoothSettings(context) }
+    }
+}
+
+@Composable
+private fun ConnNote(text: String) {
+    Text(
+        text,
+        color = Color.White.copy(alpha = 0.6f),
+        fontSize = 14.sp,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+    )
 }

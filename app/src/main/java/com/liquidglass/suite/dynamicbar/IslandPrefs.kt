@@ -58,10 +58,16 @@ object IslandPrefs {
     private val motionStylePref = IntPref("motion_style", MotionStyle.IOS)
     private val motionSpeedPref = IntPref("motion_speed", MotionSpeed.NORMAL)
     private val chargeHoldPref = IntPref("charge_hold", ChargeHold.TWO)
+    private val noticeTimePref = IntPref("notice_time", NoticeTime.FIVE)
+    /** iPhone green call bar while you are away from the call screen (see CallBarStyle). */
+    private val callBarPref = IntPref("call_bar", CallBarStyle.PILL)
+    /** Look of the Lidox app itself: 0 Neon, 1 Aurora, 2 HUD (see ui.AppStyle). */
+    private val appStylePref = IntPref("app_style", 0)
     private val unlockStylePref = IntPref("unlock_style", UnlockStyle.SQUARE)
     private val autoSizePref = BooleanPref("auto_size", true)
     private val openSizePref = IntPref("open_size", OpenSize.IPHONE)
-    private val islandLookPref = IntPref("island_look", IslandLook.GLASS)
+    // v1.54: black with a soft glow in the App style colour is the new default (new key).
+    private val islandLookPref = IntPref("island_look_v2", IslandLook.GLOW)
     private val glassTintPref = IntPref("island_glass_tint", 60)
     // v1.40: the island opens Control Centre by default (a new key, so everyone gets it).
     private val pullActionPref = IntPref("island_pull_v2", PullAction.CONTROL_CENTRE)
@@ -74,8 +80,8 @@ object IslandPrefs {
         hideWhenIdlePref, motionBlurPref, autoSizePref, slideFromLeftPref,
     )
     private val ints = listOf(
-        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, unlockStylePref, openSizePref,
-        islandLookPref, glassTintPref, pullActionPref,
+        noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, appStylePref, unlockStylePref, openSizePref,
+        islandLookPref, glassTintPref, pullActionPref, callBarPref,
     )
 
     val enabled: StateFlow<Boolean> = enabledPref.state
@@ -119,12 +125,26 @@ object IslandPrefs {
     /** How long the charging animation stays after plugging in ([ChargeHold]). */
     val chargeHold: StateFlow<Int> = chargeHoldPref.state
 
+    /** How long a new notification (and a system pill) stays ([NoticeTime]). */
+    val noticeTime: StateFlow<Int> = noticeTimePref.state
+    val callBar: StateFlow<Int> = callBarPref.state
+    fun setCallBar(value: Int) = callBarPref.set(prefs, value.coerceIn(0, 2))
+
+    /** The Lidox app's own look (Neon, Aurora, HUD). */
+    val appStyle: StateFlow<Int> = appStylePref.state
+
+    /** [noticeTime] in ms, or null for "Until I tap". */
+    fun noticeHoldMs(): Long? = NoticeTime.millis(noticeTime.value)
+
+    /** How long a system pill stays: at least [minMs], and past the island's alert for it. */
+    fun systemHoldMs(minMs: Long): Long = maxOf(minMs, NoticeTime.systemMillis(noticeTime.value) + 600L)
+
     /** Island size from the real screen width (true) or the Width slider (false). */
     val autoSize: StateFlow<Boolean> = autoSizePref.state
     /** How wide the open island (cards) is: [OpenSize]. */
     val openSize: StateFlow<Int> = openSizePref.state
 
-    /** How the open island looks: [IslandLook.GLASS] (see-through, iOS 27) or [IslandLook.BLACK]. */
+    /** How the open island looks: [IslandLook.GLASS] (see-through), [IslandLook.BLACK] or [IslandLook.GLOW]. */
     val islandLook: StateFlow<Int> = islandLookPref.state
     /** Glass tint, 0 (clear) to 100 (tinted), like the iOS 27 Liquid Glass slider. */
     val glassTint: StateFlow<Int> = glassTintPref.state
@@ -186,6 +206,8 @@ object IslandPrefs {
     fun setMotionStyle(value: Int) = motionStylePref.set(prefs, value)
     fun setMotionSpeed(value: Int) = motionSpeedPref.set(prefs, value)
     fun setChargeHold(value: Int) = chargeHoldPref.set(prefs, value)
+    fun setNoticeTime(value: Int) = noticeTimePref.set(prefs, value)
+    fun setAppStyle(value: Int) = appStylePref.set(prefs, value)
     fun setAutoSize(value: Boolean) = autoSizePref.set(prefs, value)
     fun setOpenSize(value: Int) = openSizePref.set(prefs, value)
     fun setIslandLook(value: Int) = islandLookPref.set(prefs, value)
@@ -198,7 +220,16 @@ object IslandPrefs {
 object IslandLook {
     const val GLASS = 0
     const val BLACK = 1
-    val labels = listOf("Glass", "Black")
+    /** Black like the iPhone, with a soft moving glow in the App style colours. */
+    const val GLOW = 2
+    val labels = listOf("Glass", "Black", "Glow")
+
+    /** The two glow colours (ARGB) for App style 0 Neon, 1 Aurora, 2 HUD. Pure, for tests. */
+    fun glowColors(appStyle: Int): Pair<Long, Long> = when (appStyle) {
+        1 -> 0xFF19E6C1 to 0xFFFF4FD8
+        2 -> 0xFF00E5FF to 0xFF00FFA3
+        else -> 0xFF3D7BFF to 0xFFA54BFF
+    }
 
     /**
      * How much black is left in the open card for a glass [tint] (0..100):
@@ -217,8 +248,28 @@ object PullAction {
 
 /** Island sizes worked out from the screen, like the iPhone's. Pure, for tests. */
 object IslandSizing {
-    /** The screen width (dp) the 104 dp resting island was drawn for (an iPhone is 393 pt). */
+    /** The screen width (dp) the resting island was drawn for (an iPhone is 393 pt). */
     const val REFERENCE_WIDTH_DP = 393f
+
+    /** iPhone resting island: 126 x 37 pt on that 393 pt screen. */
+    const val RESTING_WIDTH_DP = 126f
+    const val RESTING_HEIGHT_DP = 37f
+
+    /**
+     * iPhone compact island: how far the leading and trailing views reach out
+     * of each side of the resting pill, in dp, for an activity [kind]. Artwork
+     * and a waveform need about 52 pt; a timer or call time a little more.
+     */
+    fun compactSide(kind: String): Float = when (kind) {
+        "music" -> 52f
+        "call" -> 62f
+        "charging" -> 46f
+        "timer" -> 56f
+        "notice" -> 68f
+        "status" -> 58f
+        "live" -> 56f
+        else -> 0f
+    }
 
     /** Resting island width multiplier for a screen [screenWidthDp] wide. */
     fun autoScale(screenWidthDp: Int): Float =
@@ -255,6 +306,34 @@ object UnlockStyle {
     const val SQUARE = 0
     const val RING = 1
     val labels = listOf("Face ID square", "Small ring")
+}
+
+/**
+ * How long a new notification stays in the island (and as a banner), and how
+ * long system pills (silent mode, headphones, low battery, ...) stay.
+ */
+object NoticeTime {
+    const val THREE = 0
+    const val FIVE = 1
+    const val EIGHT = 2
+    const val TEN = 3
+    const val UNTIL_TAP = 4
+    val labels = listOf("3 s", "5 s", "8 s", "10 s", "Until tap")
+
+    /** Milliseconds on screen, or null to stay until it is tapped. Pure, for tests. */
+    fun millis(choice: Int): Long? = when (choice) {
+        THREE -> 3_000L
+        EIGHT -> 8_000L
+        TEN -> 10_000L
+        UNTIL_TAP -> null
+        else -> 5_000L
+    }
+
+    /**
+     * System pills come and go by themselves (they are the phone, not an app),
+     * so "Until I tap" keeps them for the longest time instead of for ever.
+     */
+    fun systemMillis(choice: Int): Long = millis(choice) ?: 10_000L
 }
 
 /** How long the charging animation stays after plugging in. */

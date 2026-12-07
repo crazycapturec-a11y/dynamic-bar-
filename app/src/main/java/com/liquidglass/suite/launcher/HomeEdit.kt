@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -343,6 +344,29 @@ fun HomeCustomiseSheet(
             }
             Spacer(Modifier.width(10.dp))
             androidx.compose.material3.Switch(checked = iphone, onCheckedChange = { onIphone(it) })
+        }
+        Spacer(Modifier.height(10.dp))
+        // iPhone red number badges on app icons.
+        val badges by HomePrefs.badges.collectAsState()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable { HomePrefs.setBadges(!badges) }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Notification badges", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "A red number on each app icon with how many notifications it has.",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            androidx.compose.material3.Switch(checked = badges, onCheckedChange = { HomePrefs.setBadges(it) })
         }
         Spacer(Modifier.height(14.dp))
         Row(

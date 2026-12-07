@@ -52,8 +52,15 @@ internal object BatteryRules {
             val full = status == BatteryManager.BATTERY_STATUS_FULL || percent >= 100
             // Only a wall charger counts as fast; USB ports and wireless pads are slow.
             val fast = plugged == BatteryManager.BATTERY_PLUGGED_AC
+            val wireless = plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+            // Cable in but the phone stopped charging (Protect battery, too warm): On Hold.
+            val paused = !full && status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
             return BatteryDecision(
-                charging = if (chargingCard) IslandContent.Charging(percent, fast, full) else null,
+                charging = if (chargingCard) {
+                    IslandContent.Charging(percent, fast, full, wireless = wireless, paused = paused)
+                } else {
+                    null
+                },
                 showLow = false,
                 lowWarned = false,
             )
@@ -92,7 +99,11 @@ internal object BatteryRules {
  * "Fully charged" once for 2 s. "Always" keeps the old card until unplugged.
  * Pure (no Android), so it is unit tested.
  */
-internal class ChargePopup(private val holdMs: () -> Long?) {
+internal class ChargePopup(
+    /** Clock for the plug-in grace time (elapsedRealtime on the phone, fake in tests). */
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val holdMs: () -> Long?,
+) {
 
     sealed interface Act {
         /** Show [card]; hide it again after [hideAfterMs] (null = keep it up). */
@@ -106,30 +117,52 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
     private var session = false
     private var visible = false
     private var fullShown = false
+    private var pausedShown = false
+    private var sessionStart = 0L
 
-    /** One battery reading; [card] is null when unplugged (or charging cards are off). */
-    fun read(card: IslandContent.Charging?, first: Boolean): Act {
-        if (card == null) {
+    /**
+     * Samsung often says "not charging" for a moment right after the cable goes
+     * in. That is not "On Hold": for the first seconds of a plug-in it counts as charging.
+     */
+    private fun steady(card: IslandContent.Charging): IslandContent.Charging =
+        if (card.paused && now() - sessionStart < PAUSE_GRACE_MS) card.copy(paused = false) else card
+
+    /** One battery reading; [reading] is null when unplugged (or charging cards are off). */
+    fun read(reading: IslandContent.Charging?, first: Boolean): Act {
+        if (reading == null) {
             session = false
             visible = false
             fullShown = false
+            pausedShown = false
             return Act.Hide
         }
         val hold = holdMs()
         if (!session) {
             session = true
+            sessionStart = now()
+            val card = steady(reading)
             fullShown = card.full
+            // Already on hold when the island started: no popup for that.
+            pausedShown = reading.paused && first
             // Already charging when the island started: no replay (unless "Always").
             if (first && hold != null) return Act.None
             visible = true
             return Act.Show(card, hold)
         }
+        val card = steady(reading)
         if (visible) {
             if (card.full) fullShown = true
+            if (card.paused) pausedShown = true
             return Act.Update(card)
         }
         if (card.full && !fullShown) {
             fullShown = true
+            visible = true
+            return Act.Show(card, ChargeHold.FULL_MS)
+        }
+        // Charging stopped to protect the battery: "Charging On Hold" once, like the iPhone.
+        if (card.paused && !pausedShown) {
+            pausedShown = true
             visible = true
             return Act.Show(card, ChargeHold.FULL_MS)
         }
@@ -141,6 +174,11 @@ internal class ChargePopup(private val holdMs: () -> Long?) {
         if (!visible) return Act.None
         visible = false
         return Act.Hide
+    }
+
+    private companion object {
+        /** How long after plugging in a "not charging" reading is ignored. */
+        const val PAUSE_GRACE_MS = 15_000L
     }
 }
 
@@ -175,13 +213,15 @@ object BatteryWatcher {
                 // A fresh start time, so the plug-in (or "Fully charged") animation plays.
                 IslandController.clearCharging()
                 val card = act.card
-                IslandController.showCharging(card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L)
+                IslandController.showCharging(
+                    card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L, card.wireless, card.paused,
+                )
                 act.hideAfterMs?.let { main.postDelayed(hideCharging, it) }
             }
             is ChargePopup.Act.Update -> {
                 val card = act.card
                 val alertMs = IslandController.chargingAlertMs() ?: 3_000L
-                IslandController.showCharging(card.percent, card.fast, card.full, alertMs)
+                IslandController.showCharging(card.percent, card.fast, card.full, alertMs, card.wireless, card.paused)
             }
             ChargePopup.Act.Hide -> {
                 main.removeCallbacks(hideCharging)
@@ -274,7 +314,7 @@ object BatteryWatcher {
                     )
                 )
                 main.removeCallbacks(clearUnplugged)
-                main.postDelayed(clearUnplugged, BatteryRules.UNPLUGGED_PILL_MS)
+                main.postDelayed(clearUnplugged, IslandPrefs.systemHoldMs(BatteryRules.UNPLUGGED_PILL_MS))
             }
         } else if (plugged != 0 && wasPlugged == false) {
             // Plugged back in: the charging alert takes over from the pill.

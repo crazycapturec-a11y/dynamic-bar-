@@ -26,7 +26,7 @@ internal object PendingSwitches {
         SystemSwitch.Rotation -> state.rotationLocked
         SystemSwitch.PowerSaving -> state.batterySaver
         SystemSwitch.DoNotDisturb -> state.silent
-        SystemSwitch.Hotspot, SystemSwitch.Location, SystemSwitch.DarkMode -> null
+        SystemSwitch.Hotspot, SystemSwitch.Location, SystemSwitch.DarkMode, SystemSwitch.QuickShare -> null
     }
 
     fun with(switch: SystemSwitch, state: QuickSettings.State, on: Boolean): QuickSettings.State = when (switch) {
@@ -37,7 +37,7 @@ internal object PendingSwitches {
         SystemSwitch.Rotation -> state.copy(rotationLocked = on)
         SystemSwitch.PowerSaving -> state.copy(batterySaver = on)
         SystemSwitch.DoNotDisturb -> state.copy(silent = on)
-        SystemSwitch.Hotspot, SystemSwitch.Location, SystemSwitch.DarkMode -> state
+        SystemSwitch.Hotspot, SystemSwitch.Location, SystemSwitch.DarkMode, SystemSwitch.QuickShare -> state
     }
 
     /**

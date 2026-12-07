@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1232,14 +1233,17 @@ internal fun AppCell(
             )
         },
     ) {
-        AppIcon(
-            app,
-            if (large) LargeIconSize else IconSize,
-            style,
-            Modifier
-                .onGloballyPositioned { bounds = it.boundsInRoot() }
-                .graphicsLayer { alpha = dim },
-        )
+        Box {
+            AppIcon(
+                app,
+                if (large) LargeIconSize else IconSize,
+                style,
+                Modifier
+                    .onGloballyPositioned { bounds = it.boundsInRoot() }
+                    .graphicsLayer { alpha = dim },
+            )
+            IconBadge(rememberBadge(listOf(app.packageName)), Modifier.align(Alignment.TopEnd))
+        }
         if (showLabel) {
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1255,6 +1259,52 @@ internal fun AppCell(
                 modifier = Modifier.width(76.dp),
             )
         }
+    }
+}
+
+/** The unread count for these apps (0 = no badge), or 0 when badges are off. */
+@Composable
+private fun rememberBadge(packages: List<String>): Int {
+    val on by HomePrefs.badges.collectAsState()
+    val counts by com.liquidglass.suite.dynamicbar.sources.BadgeStore.counts.collectAsState()
+    if (!on) return 0
+    return packages.sumOf { counts[it] ?: 0 }
+}
+
+/** iPhone red badge with the unread count, on the icon's top-right corner. */
+@Composable
+private fun IconBadge(count: Int, modifier: Modifier = Modifier) {
+    val shown by animateFloatAsState(
+        if (count > 0) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f),
+        label = "badge",
+    )
+    // The number stays while the badge shrinks away.
+    val last = remember { intArrayOf(0) }
+    if (count > 0) last[0] = count
+    if (shown <= 0.01f) return
+    Box(
+        modifier
+            .offset(x = 7.dp, y = (-7).dp)
+            .graphicsLayer {
+                scaleX = shown
+                scaleY = shown
+            }
+            .height(23.dp)
+            .widthIn(min = 23.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFFF3B30))
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            com.liquidglass.suite.dynamicbar.sources.BadgeStore.label(last[0]),
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -1287,7 +1337,11 @@ private fun FolderCell(
             detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
         },
     ) {
-        FolderIcon(folder, members, IconSize, style)
+        Box {
+            FolderIcon(folder, members, IconSize, style)
+            // iOS: a folder's badge adds up the apps inside it.
+            IconBadge(rememberBadge(members.map { it.packageName }.distinct()), Modifier.align(Alignment.TopEnd))
+        }
         Spacer(Modifier.height(5.dp))
         Text(
             text = folder.name,

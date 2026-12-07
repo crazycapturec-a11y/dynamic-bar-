@@ -108,15 +108,25 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
     val compactClock by NotifyPrefs.centreCompactClock.collectAsState()
     val music by IslandController.nowPlaying.collectAsState()
     val cardFill = rememberCardColor()
-    // iOS 27 slider: Transparent shows the wallpaper bending through clear
-    // glass; More Tinted fills the card for easy reading.
+    val cardBrightness by NotifyPrefs.cardBrightness.collectAsState()
+    val cardSaturation by NotifyPrefs.cardSaturation.collectAsState()
+    val displayAs by NotifyPrefs.displayAs.collectAsState()
+    val cardText = com.liquidglass.suite.lockscreen.cardTextColor(cardBrightness, cardSaturation)
+    // Light cards (the iOS 16+ grey frosted default) keep enough frost for their
+    // dark text to read; dark cards follow the iOS 27 slider: Transparent shows
+    // the wallpaper bending through clear glass, More Tinted fills the card.
+    val lightCards = cardText != Color.White
     val cardStyle = CardStyle(
-        fill = cardFill.copy(alpha = (cardFill.alpha * (0.10f + 0.80f * tint)).coerceIn(0.05f, 0.9f)),
-        text = Color.White,
+        fill = if (lightCards) {
+            cardFill.copy(alpha = (cardFill.alpha * (0.75f + 0.35f * tint)).coerceIn(0.5f, 0.92f))
+        } else {
+            cardFill.copy(alpha = (cardFill.alpha * (0.10f + 0.80f * tint)).coerceIn(0.05f, 0.9f))
+        },
+        text = cardText,
         glass = true,
         hideText = hideText,
-        // iOS 26: clear Liquid Glass cards over the blurred wallpaper.
-        clearGlass = true,
+        // iOS 26: clear Liquid Glass cards over the blurred wallpaper (frosted when light).
+        clearGlass = !lightCards,
     )
     // Filter & Summary: hidden and held-back notifications stay out; the
     // player has its own card, so media notifications do not repeat.
@@ -284,6 +294,7 @@ fun NotificationCentre(onDismiss: () -> Unit, wallpaper: android.graphics.Bitmap
                                 group = true,
                                 messengersFirst = messengersFirst,
                                 limit = Int.MAX_VALUE,
+                                display = displayAs,
                                 onOpen = open,
                             )
                         }

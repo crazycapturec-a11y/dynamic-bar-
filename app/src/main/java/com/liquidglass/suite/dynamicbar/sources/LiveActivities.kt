@@ -50,6 +50,32 @@ internal object LiveRules {
         "com.motorola.timeweatherwidget", "com.asus.deskclock", "com.oplus.alarmclock",
     )
 
+    /** Quick Share (Samsung and Google), Nearby and Bluetooth file transfers. */
+    val TransferPackages = setOf(
+        "com.samsung.android.app.sharelive", "com.samsung.android.aware.service", "com.android.bluetooth",
+        "com.google.android.bluetooth", "com.samsung.android.bluetooth", "com.google.android.gms",
+        "com.google.android.apps.nearby", "com.android.nfc", "com.xiaomi.mi_connect_service",
+        "com.oplus.owork", "com.coloros.oshare", "com.huawei.android.instantshare",
+    )
+
+    /** Airline and flight-tracker apps. */
+    val FlightPackages = setOf(
+        "com.flightaware.android.liveFlightTracker", "com.flightradar24free", "com.flightradar24pro",
+        "com.tripit", "com.app.tripit", "com.emirates.ek.android", "com.qatarairways.android",
+        "com.aa.android", "com.delta.mobile.android", "com.united.mobile.android", "com.singaporeair.mobile",
+        "com.srilankan.airlines", "com.mihin.app", "com.airasia.mobile", "com.indigo.mobile", "com.goindigo.android",
+        "com.ba.mobile", "com.lufthansa.android.lufthansa", "com.afklm.mobile.android.gomobile.klm",
+        "com.turkishairlines.mobile", "com.etihad.app", "com.cathaypacific.mobile", "com.flydubai.android",
+        "com.google.android.apps.travel.onthego",
+    )
+
+    private val RecorderHints = listOf("recorder", "voicenote", "soundrecorder", "screenrecord", "smartcapture", "recordings")
+    private val TransferWords = listOf(
+        "quick share", "nearby share", "sending", "receiving", "transferring", "sharing file", "files to", "file to",
+        "files from", "file from", "bluetooth share",
+    )
+    private val FlightWords = listOf("gate", "boarding", "departs", "departure", "lands", "landing", "arrives", "terminal", "take off", "takeoff")
+
     /** Notification categories by their string values (some are newer than our compile SDK). */
     private const val CAT_NAVIGATION = "navigation"
     private const val CAT_STOPWATCH = "stopwatch"
@@ -70,10 +96,13 @@ internal object LiveRules {
         countDown: Boolean,
         media: Boolean,
         text: String,
+        /** The notification has a progress bar. */
+        hasProgress: Boolean = false,
     ): LiveKind? {
         if (media || category == CAT_CALL || category == CAT_TRANSPORT || category == CAT_ALARM) return null
         if (!ongoing && !promoted) return null
         val words = text.lowercase()
+        val pkg = packageName.lowercase()
         return when {
             category == CAT_NAVIGATION -> LiveKind.Navigation
             // Maps apps also keep "sharing location" / "running" notifications: only real guidance counts.
@@ -87,17 +116,36 @@ internal object LiveRules {
                 else -> null
             }
             category == CAT_STOPWATCH -> LiveKind.Stopwatch
+            // Screen recorder / voice recorder: the red dot and the running time.
+            RecorderHints.any { it in pkg } && ("record" in words || chronometer) -> LiveKind.Recording
+            packageName == "com.android.systemui" && "recording" in words -> LiveKind.Recording
+            // Quick Share / Bluetooth: only real transfers (Play services posts a lot of other things).
+            isTransfer(packageName, words, hasProgress) -> LiveKind.Transfer
             packageName in RidePackages -> LiveKind.Ride
             packageName in DeliveryPackages -> LiveKind.Delivery
+            packageName in FlightPackages -> LiveKind.Flight
+            "flight" in words && FlightWords.any { it in words } -> LiveKind.Flight
             promoted -> LiveKind.Update
             chronometer && countDown -> LiveKind.Timer
             else -> null
         }
     }
 
+    private fun isTransfer(packageName: String, words: String, hasProgress: Boolean): Boolean {
+        val named = "quick share" in words || "nearby share" in words || "bluetooth share" in words
+        val moving = TransferWords.any { it in words }
+        return when (packageName) {
+            // Play services: only with Quick Share / Nearby in the words, or a moving file with a bar.
+            "com.google.android.gms" -> named || (hasProgress && moving)
+            in TransferPackages -> moving || (hasProgress && named)
+            else -> named && hasProgress
+        }
+    }
+
     private val Turns = listOf("turn ", "head ", "continue", "roundabout", "exit", "keep left", "keep right", "arriv")
     private val Distance = Regex("""(\d+(?:[.,]\d+)?)\s*(km|mi|ft|yd|m)\b""", RegexOption.IGNORE_CASE)
     private val Minutes = Regex("""(\d+)\s*(?:-\s*\d+\s*)?(min|mins|minutes|minute)\b""", RegexOption.IGNORE_CASE)
+    private val Percent = Regex("""(\d{1,3})\s*%""")
     private val ClockTime = Regex("""\b(\d{1,2}[:.]\d{2})(?:\s*([ap]\.?m\.?))?""", RegexOption.IGNORE_CASE)
 
     /** The few characters the compact island shows next to the camera. */
@@ -109,7 +157,11 @@ internal object LiveRules {
             LiveKind.Ride, LiveKind.Delivery, LiveKind.Update ->
                 both.firstNotNullOfOrNull { Minutes.find(it) }?.let { "${it.groupValues[1]} min" }
                     ?: both.firstNotNullOfOrNull { ClockTime.find(it) }?.value?.trim()
-            LiveKind.Timer, LiveKind.Stopwatch -> both.firstNotNullOfOrNull { ClockTime.find(it) }?.groupValues?.get(1)
+            LiveKind.Timer, LiveKind.Stopwatch, LiveKind.Recording ->
+                both.firstNotNullOfOrNull { ClockTime.find(it) }?.groupValues?.get(1)
+            LiveKind.Transfer -> both.firstNotNullOfOrNull { Percent.find(it) }?.let { "${it.groupValues[1]}%" }
+            LiveKind.Flight -> both.firstNotNullOfOrNull { Minutes.find(it) }?.let { "${it.groupValues[1]} min" }
+                ?: both.firstNotNullOfOrNull { ClockTime.find(it) }?.value?.trim()
         }
         if (found != null) return found
         val first = title.ifBlank { detail }.trim()
@@ -126,7 +178,25 @@ internal object LiveRules {
         LiveKind.Delivery -> 0xFFFF9F0A
         LiveKind.Timer, LiveKind.Stopwatch -> 0xFFFF9F0A
         LiveKind.Update -> 0xFF0A84FF
+        LiveKind.Transfer -> 0xFF0A84FF
+        LiveKind.Recording -> 0xFFFF453A
+        LiveKind.Flight -> 0xFFFFD60A
     }
+
+    /** Button words that mean the activity is paused (it offers to carry on). */
+    fun pausedBy(buttons: List<String>): Boolean = buttons.any {
+        val b = it.lowercase()
+        "resume" in b || b == "start" || "continue" in b || b == "play"
+    }
+
+    /** Buttons worth showing in the island: not Reply / Mark as read / Settings. */
+    fun usefulButton(label: String, typesText: Boolean): Boolean {
+        val b = label.trim().lowercase()
+        if (b.isEmpty() || typesText) return false
+        return Skipped.none { it in b }
+    }
+
+    private val Skipped = listOf("reply", "mark as read", "settings", "mute", "snooze", "turn off notifications", "hide")
 }
 
 /**
@@ -142,6 +212,13 @@ object LiveActivities {
     private const val SAMSUNG_PREFIX = "android.ongoingActivityNoti"
 
     private val intents = ConcurrentHashMap<String, PendingIntent>()
+    private val buttons = ConcurrentHashMap<String, List<PendingIntent>>()
+
+    /** Presses the live activity's own button [index] (as shown in the island). */
+    fun press(key: String, index: Int): Boolean {
+        val intent = buttons[key]?.getOrNull(index) ?: return false
+        return com.liquidglass.suite.dynamicbar.AppLaunch.send(null, intent)
+    }
 
     /** Tap on the live activity: what the app itself opens from the notification. */
     fun intentFor(key: String): PendingIntent? = intents[key]
@@ -173,6 +250,8 @@ object LiveActivities {
             countDown = countDown,
             media = media,
             text = "$title $detail",
+            hasProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 ||
+                extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false),
         )
         if (kind == null || (title.isBlank() && detail.isBlank() && !chronometer)) {
             onRemoved(sbn.key)
@@ -186,6 +265,17 @@ object LiveActivities {
             extras.getInt("$SAMSUNG_PREFIX.progressMax", 0),
         )
         n.contentIntent?.let { intents[sbn.key] = it }
+        // The app's own buttons (Pause / Cancel, Exit navigation, Stop sharing, Call driver).
+        val actions = n.actions.orEmpty().filter {
+            LiveRules.usefulButton(it.title?.toString().orEmpty(), !it.remoteInputs.isNullOrEmpty()) && it.actionIntent != null
+        }.take(2)
+        buttons[sbn.key] = actions.map { it.actionIntent }
+        val labels = actions.map { it.title.toString().trim() }
+        val shortText = if (kind == LiveKind.Transfer && progress != null) {
+            "${(progress * 100).toInt()}%"
+        } else {
+            LiveRules.short(kind, title, detail)
+        }
         IslandController.setLive(
             IslandContent.Live(
                 key = sbn.key,
@@ -196,11 +286,13 @@ object LiveActivities {
                 art = largeIcon(context, n),
                 title = title.ifBlank { appLabel },
                 detail = detail,
-                short = LiveRules.short(kind, title, detail),
+                short = shortText,
                 progress = progress,
                 chronoBase = if (chronometer) n.`when` else 0L,
                 countDown = countDown,
                 accent = Color(LiveRules.accent(kind)),
+                buttons = labels,
+                paused = LiveRules.pausedBy(labels),
             )
         )
         return true
@@ -208,11 +300,13 @@ object LiveActivities {
 
     fun onRemoved(key: String) {
         intents.remove(key)
+        buttons.remove(key)
         IslandController.clearLive(key)
     }
 
     fun clear() {
         intents.clear()
+        buttons.clear()
         IslandController.clearAllLive()
     }
 

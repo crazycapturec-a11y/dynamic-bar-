@@ -660,7 +660,17 @@ object HomePrefs {
         prefs?.edit()?.putBoolean("large_icons", value)?.apply()
     }
 
+    /** iPhone red number badges on app icons, from your notifications. */
+    private val _badges = MutableStateFlow(true)
+    val badges: StateFlow<Boolean> = _badges.asStateFlow()
+
+    fun setBadges(value: Boolean) {
+        _badges.value = value
+        prefs?.edit()?.putBoolean("badges", value)?.apply()
+    }
+
     internal fun loadExtras(store: android.content.SharedPreferences) {
+        _badges.value = store.getBoolean("badges", true)
         _largeIcons.value = store.getBoolean("large_icons", false)
         _iosIcons.value = store.getBoolean("ios_icons", true)
         _launches.value = SearchMath.decodeCounts(store.getString("launch_counts", null))

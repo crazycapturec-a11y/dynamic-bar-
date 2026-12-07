@@ -661,6 +661,16 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         onCheckedChange = { NotifyPrefs.setIosNotifications(it) },
     )
     if (ios) {
+        SectionHeader("Display As")
+        val displayAs by NotifyPrefs.displayAs.collectAsState()
+        SegmentedCard(com.liquidglass.suite.notify.DisplayAs.labels, displayAs) { NotifyPrefs.setDisplayAs(it) }
+        Footnote(
+            when (displayAs) {
+                com.liquidglass.suite.notify.DisplayAs.COUNT -> "Count: only \u201c8 Notifications\u201d at the bottom. Tap it to see them."
+                com.liquidglass.suite.notify.DisplayAs.LIST -> "List: each app\u2019s notifications in its own group, like older iPhones."
+                else -> "Stack: one pile at the bottom, the newest on top and \u201c6 more from \u2026\u201d under it, like iOS 16 and later. Tap to see them all."
+            },
+        )
         RowGap()
         ToggleRow("Group by app", checked = group, onCheckedChange = { NotifyPrefs.setGroupByApp(it) })
         RowGap()

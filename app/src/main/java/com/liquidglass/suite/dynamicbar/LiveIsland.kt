@@ -79,7 +79,23 @@ internal fun LiveLeading(live: IslandContent.Live, size: Dp) {
                 TimerRing(fraction, live.accent, size * 0.8f)
             }
         }
+        // The red recording dot, softly pulsing.
+        LiveKind.Recording -> PulsingDot(live.accent, size * 0.62f)
+        LiveKind.Transfer -> EventGlyph(EventIcon.Share, live.accent, size * 0.8f)
+        LiveKind.Flight -> EventGlyph(EventIcon.Plane, live.accent, size * 0.8f)
         else -> Artwork(live.icon ?: live.art, size, size / 2)
+    }
+}
+
+/** A dot that breathes, for recordings. */
+@Composable
+internal fun PulsingDot(color: Color, size: Dp) {
+    val clock = rememberFrameMillis(active = true)
+    Canvas(Modifier.size(size)) {
+        val t = (clock.value % 1_400L) / 1_400f
+        val pulse = 0.5f + 0.5f * kotlin.math.sin(t * 2f * kotlin.math.PI.toFloat())
+        drawCircle(color.copy(alpha = 0.25f * pulse), this.size.minDimension / 2f)
+        drawCircle(color, this.size.minDimension * (0.3f + 0.04f * pulse))
     }
 }
 
@@ -98,7 +114,9 @@ internal fun LiveTrailing(live: IslandContent.Live) {
             style = TabularDigits,
         )
         val progress = live.progress
-        if (progress != null && live.kind != LiveKind.Timer && live.kind != LiveKind.Stopwatch) {
+        if (progress != null && live.kind != LiveKind.Timer && live.kind != LiveKind.Stopwatch &&
+            live.kind != LiveKind.Recording
+        ) {
             Spacer(Modifier.width(5.dp))
             TimerRing(progress, live.accent, 14.dp)
         }
@@ -111,89 +129,10 @@ internal fun LiveBubble(live: IslandContent.Live) {
     when (live.kind) {
         LiveKind.Timer, LiveKind.Stopwatch -> TimerRing(live.progress ?: 1f, live.accent, 20.dp)
         LiveKind.Navigation -> if (live.art != null) Artwork(live.art, 22.dp, 6.dp) else NavArrow(live.accent, 18.dp)
+        LiveKind.Recording -> PulsingDot(live.accent, 16.dp)
+        LiveKind.Transfer -> TimerRing(live.progress ?: 0f, live.accent, 20.dp)
+        LiveKind.Flight -> EventGlyph(EventIcon.Plane, live.accent, 16.dp)
         else -> Artwork(live.icon ?: live.art, 22.dp, 11.dp)
-    }
-}
-
-/** The opened card: app, what is happening, the big number, progress and Open. */
-@Composable
-internal fun ExpandedLive(live: IslandContent.Live, onOpen: () -> Unit) {
-    val big = liveShortText(live)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(start = 20.dp, end = 18.dp, top = 18.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(contentAlignment = Alignment.BottomEnd) {
-                if (live.kind == LiveKind.Navigation && live.art == null) {
-                    Box(
-                        Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(live.accent.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center,
-                    ) { NavArrow(live.accent, 26.dp) }
-                } else {
-                    Artwork(live.art ?: live.icon, 46.dp, 12.dp)
-                }
-                if (live.art != null && live.icon != null) {
-                    Box(Modifier.padding(start = 31.dp, top = 31.dp)) { Artwork(live.icon, 16.dp, 8.dp) }
-                }
-            }
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                StaggerIn(0) {
-                    Text(
-                        text = live.app,
-                        color = LiveMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                StaggerIn(1) {
-                    Text(
-                        text = live.title,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (live.detail.isNotBlank()) {
-                    StaggerIn(2) {
-                        Text(
-                            text = live.detail,
-                            color = LiveMuted,
-                            fontSize = 13.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = big,
-                color = if (live.kind == LiveKind.Ride) Color.White else live.accent,
-                fontSize = if (big.length <= 6) 26.sp else 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                style = TabularDigits,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                val progress = live.progress
-                if (progress != null) ProgressBar((progress * 1000).toLong(), 1000L, live.accent)
-            }
-            Spacer(Modifier.width(12.dp))
-            Pill("Open", onOpen)
-        }
     }
 }
 

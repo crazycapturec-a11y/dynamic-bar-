@@ -59,6 +59,7 @@ import com.liquidglass.suite.dynamicbar.RoundButton
 import com.liquidglass.suite.dynamicbar.ScrubBar
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
+import com.liquidglass.suite.notify.DisplayAs
 import com.liquidglass.suite.notify.NoticeRules
 import com.liquidglass.suite.ui.glass
 import kotlinx.coroutines.delay
@@ -94,6 +95,24 @@ object NoticeGrouping {
         val (chats, rest) = byTime.partition { NoticeRules.isMessenger(it.first().packageName, it.first().category) }
         return chats + rest
     }
+
+    /**
+     * The line under an iOS 16+ stack: "6 more from Slack, Yelp and LinkedIn".
+     * [apps] are the app names of the notifications that are not shown.
+     */
+    fun moreFrom(apps: List<String>): String {
+        if (apps.isEmpty()) return ""
+        val names = apps.distinct()
+        val list = when {
+            names.size == 1 -> names[0]
+            names.size <= 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(2).joinToString(", ") + " and ${names.size - 2} others"
+        }
+        return "${apps.size} more from $list"
+    }
+
+    /** iOS Count: "1 Notification", "8 Notifications". */
+    fun countLabel(count: Int): String = if (count == 1) "1 Notification" else "$count Notifications"
 }
 
 // iOS 26/27: rounder cards.
@@ -114,6 +133,8 @@ fun NoticeStacks(
     limit: Int = 3,
     /** Long-press a card: the iOS preview (full text, picture, Reply). */
     onPreview: ((ActiveNotice) -> Unit)? = null,
+    /** iOS Display As: [DisplayAs.STACK], [DisplayAs.COUNT] or [DisplayAs.LIST]. */
+    display: Int = DisplayAs.LIST,
     onOpen: (ActiveNotice) -> Unit,
 ) {
     val stacks = remember(notices, group, messengersFirst) { NoticeGrouping.arrange(notices, group, messengersFirst) }
@@ -130,6 +151,33 @@ fun NoticeStacks(
     }
     var expanded by remember { mutableStateOf<String?>(null) }
     val open = stacks.firstOrNull { it.first().packageName == expanded && it.size > 1 }
+
+    // Stack and Count fold everything into one place; a tap opens the full list.
+    var showAll by remember { mutableStateOf(false) }
+    LaunchedEffect(notices.isEmpty()) { if (notices.isEmpty()) showAll = false }
+    if (display != DisplayAs.LIST && notices.isNotEmpty()) {
+        if (!showAll) {
+            if (display == DisplayAs.COUNT) {
+                CountPill(notices.size, style) { showAll = true }
+            } else {
+                OneStack(notices, style, onPreview, onOptions = options, onExpand = { showAll = true }, onOpen = onOpen)
+            }
+            return
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
+            Box(
+                Modifier
+                    .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
+                    .clickable {
+                        expanded = null
+                        showAll = false
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text("Show less", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 
     Column(
         Modifier
@@ -218,6 +266,123 @@ fun NoticeStacks(
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
+        }
+    }
+}
+
+/**
+ * iOS 16+ "Stack": every notification in one pile. The newest card is on top,
+ * the next one peeks out under it with a single line, and a thin card at the
+ * bottom says "6 more from Slack, Yelp and LinkedIn". Tap to see them all.
+ */
+@Composable
+private fun OneStack(
+    notices: List<ActiveNotice>,
+    style: CardStyle,
+    onPreview: ((ActiveNotice) -> Unit)?,
+    onOptions: (ActiveNotice) -> Unit,
+    onExpand: () -> Unit,
+    onOpen: (ActiveNotice) -> Unit,
+) {
+    val sorted = remember(notices) { notices.sortedByDescending { it.postedAt } }
+    val top = sorted.first()
+    val second = sorted.getOrNull(1)
+    val rest = sorted.drop(2)
+    val tap = { if (sorted.size > 1) onExpand() else onOpen(top) }
+    val clearable = sorted.filter { !it.ongoing }
+    val peek = if (second != null) 34.dp else 0.dp
+    val more = if (rest.isNotEmpty()) 22.dp else 0.dp
+    SwipeCard(
+        clearable = clearable.isNotEmpty(),
+        onClear = { NotificationRelay.dismiss(clearable.map { it.key }) },
+        onOptions = { onOptions(top) },
+        onOpen = tap,
+        modifier = Modifier.cardAppear("stack:" + top.key, 0),
+    ) {
+        Box(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))) {
+            if (rest.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 26.dp)
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .cardSurface(style, alphaScale = 0.7f)
+                        .clip(CardShape)
+                        .clickable(onClick = onExpand),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Text(
+                        NoticeGrouping.moreFrom(rest.map { it.app }),
+                        color = style.text.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                    )
+                }
+            }
+            if (second != null) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = more)
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .cardSurface(style, alphaScale = 0.86f)
+                        .clip(CardShape)
+                        .clickable(onClick = onExpand)
+                        .padding(start = 14.dp, end = 14.dp, bottom = if (rest.isNotEmpty()) 13.dp else 9.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(style.text.copy(alpha = 0.10f))) {
+                        second.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+                    }
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        second.title.ifBlank { second.app },
+                        color = style.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (style.hideText) second.app else second.body,
+                        color = style.text.copy(alpha = 0.8f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(ago(second.postedAt), color = style.text.copy(alpha = 0.55f), fontSize = 12.sp)
+                }
+            }
+            Box(Modifier.padding(bottom = peek + more)) {
+                NoticeCard(top, style, count = 1, onLongClick = onPreview?.let { { it(top) } }, onClick = tap)
+            }
+        }
+    }
+}
+
+/** iOS "Count": just how many there are; tap to see them. */
+@Composable
+private fun CountPill(count: Int, style: CardStyle, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .cardSurface(style)
+                .clip(CardShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(NoticeGrouping.countLabel(count), color = style.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            Text("\u2303", color = style.text.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

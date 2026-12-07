@@ -3,6 +3,98 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.54
+- New: hold the Control Centre connectivity block (or tap between its buttons) and it grows into the big iOS card: Aeroplane Mode, Quick Share, Mobile Data, Personal Hotspot, Wi-Fi and Bluetooth, each with its name and status. Hold Wi-Fi for nearby networks or Bluetooth for your paired devices.
+- Fix: Notification Centre no longer drops down by itself right after you unlock.
+- New: notification cards look like iOS 16+: light grey frosted glass with dark text (lock screen and Notification Centre). Your old colour is still in Lock Screen → Cards.
+- New: Display As (Lock Screen → Notifications): Stack (default; newest on top, "6 more from Slack, Yelp and LinkedIn"), List (grouped by app), or Count ("8 Notifications"). Tap to see them all, "Show less" to fold them back.
+- New: red number badges on home screen icons and folders, from your notifications (switch in home screen Customise).
+- New: green call bar while you're in a call away from the call screen: a green pill with the call time (default) or a full "Tap to return to call" bar. Tap to go back to the call. Settings → Dynamic Island → Calls.
+- New: a one-time, step-by-step welcome guide on first open (like a login). Each permission step waits and moves on by itself when you switch it on; Skip on every step. It never shows again, even after updates. Uninstall and reinstall shows it again. People updating from an older Lidox do not see it.
+
+Installs over 1.53. **Test build first** — this one goes out only after you try it.
+
+**New: Game Mode** (Settings → Game Mode, on by default)
+- When a game comes to the front, Lidox's helpers get out of the way. **5 seconds after you leave the game** they come back by themselves. The island keeps working.
+- Games are found automatically (every app marked "Game" on the Play Store). You can add any app or remove one in the list.
+- **Real OFF / ON** when you have given the one-time PC permission (the same one used for hiding system icons) and **Usage access**. The helpers are then really switched off in Android's list, so games that look for Accessibility apps don't see them.
+- Without those it **pauses** instead. The helpers stay on in Android's settings but do nothing in games (no strips, no swipes).
+- A short "Helper off" / "back on" message (can be turned off). If Lidox or the phone stops during a game, the helpers are put back the next time it starts.
+
+**Island motion log:** the Helper report (Settings → Control Center → Helper report → Copy) now has the island's window mode (steady or not), how often the window changed in the last minute, and the last 60 things the island did, with times. Send it if the island still dances.
+
+**Test 5 fixes**
+- **The island no longer bumps sideways when it opens, closes or changes.** With the helper on, the window was already screen-wide, but the island's own view inside it still changed width and was put back in the centre one frame late, so it bumped a little on every change. Now that view is screen-wide too and never moves; the island is centred inside it in the same frame it is drawn.
+- Watches and other Bluetooth accessories no longer pop the island again and again: a watch that drops and re-makes its link stays quiet. Only a change that lasts (2.5 s for connected, 15 s for disconnected) shows, and nothing shows for devices already connected when the island starts.
+- Plugging in no longer shows "Charging On Hold" by mistake: Samsung says "not charging" for a moment after the cable goes in, so that is ignored for the first 15 seconds.
+- Live activity buttons: "Send" or "Extend" no longer get an X symbol (only whole words like End, Stop, Exit count).
+
+**The Dynamic Island now covers the iPhone's events.**
+
+*Charging*
+- Plugging in, wireless pads ("Wireless Charging" with the pad symbol), **Charging On Hold** in orange when the phone stops charging to protect the battery, green at 100%, low battery, and "Unplugged" with no card left behind.
+
+*Music*
+- The open player shows **where the sound plays** (Phone, or your buds / speaker name) under the artist; AirPlay changes it.
+- Buds connecting still show the AirPods-style battery ring.
+
+*Calls*
+- The open call card has **Mute, Speaker, Hold and End**, like the iPhone. Mute and Speaker light up white when on.
+- The small pill shows the call time with your voice waveform; muted shows a red slashed mic; on hold turns orange.
+- Lidox uses the phone app's own buttons when it has them, otherwise Android's mute / loudspeaker. If the phone doesn't allow it, the call screen opens.
+
+*Timers, stopwatch, recordings*
+- The Clock app's timer and stopwatch open like the iPhone timer: the round **Pause / Resume** and **X** buttons, and the big orange time.
+- **Screen recorder and Voice Recorder**: a red dot that breathes, the running time, and Stop.
+
+*Navigation, rides, deliveries, flights (automatic per app)*
+- Navigation: the big turn arrow and distance, the street, the arrival time, and the app's **Exit** button.
+- Rides: a **car driving along a bar** to you.
+- Deliveries: **four steps** (Ordered, Preparing, On the way, Delivered) with the current one glowing.
+- Flights: the **dotted arc between the airports** with the plane on it.
+- Other Live Updates with progress: **segment bars**.
+- Every live activity shows the app's own buttons (Pause, Cancel, Exit, Stop, Call driver …).
+
+*System (the Android versions of iPhone-only things)*
+- **Quick Share / Nearby / Bluetooth** sending or receiving files: the AirDrop-style ring filling up, then a tick.
+- **Google / Samsung Wallet** tap-to-pay: "Done" with a tick that draws itself (like Apple Pay).
+- **Find Hub / Find My Device**: phone ringing or an unknown tracker.
+- **Watches and Bluetooth accessories** connecting / disconnecting.
+- **Personal Hotspot** on / off.
+- **Flashlight**: the open card now has a **brightness bar** you drag (on phones that can dim the torch).
+- Silent, Focus, VPN and the unlock tick work as before.
+
+*Switching between activities*
+- **Swipe the island left or right** to bring the next activity in (music ↔ timer ↔ ride …).
+- **Tap a bubble** beside the island and that activity takes the island.
+- A notification, a short pill or a ringing call always stays in front until it's done.
+- Push the open island up to fold it back to the small pill.
+
+*New look for the open island:* **Glow** (Settings → Position & Camera → Open island look) is the new default. It's black like the iPhone, with a soft light round the edge in your App style colours that slowly turns. Glass and Black are still there.
+
+**A new futuristic look for the Lidox app.** Every page and every option is still there, they just look new:
+- A living background: deep space with slowly drifting colour light and twinkling stars linked by thin lines.
+- Dark glass cards with a glowing edge. A light follows your finger across any card you touch.
+- Pages zoom in out of the glass, and their rows float up one after another.
+- The main page has a living orb that breathes while the island is on, a status chip, a glowing "Turn everything on" button with colour flowing through it, live numbers (features on, live now, permissions) and big glass tiles.
+- Glowing icons, neon switches, sliding glowing tabs, glowing sliders, and titles with light running through the letters.
+- **New: App style** on the main page: **Neon** (blue and purple, like the icon), **Aurora** (green, pink and teal) or **HUD** (sci-fi grid, scan line, cut corners and a terminal font).
+
+**The island stops jumping.** When the island opened, closed, or a notification or song came in, it jumped to the left and slid back to the camera. The cause: every time the island changed size, its window changed size too, and the phone drew the old picture at the new window's left edge for a moment. Now (with the helper on) the island's window is always as wide as the screen and never changes width, and lets every touch through to the app below. A separate invisible window, exactly over the island, takes the island's taps.
+
+**Taps are back the way you like them.**
+- **Tap** the island: opens the card (player, Answer / Decline, timer). Tap again to close. Closing a notification's card clears that notification.
+- **Long-press** the island: opens the app behind it (Music, the call, the chat, the trip).
+- Timer, charging and status pills are the phone itself, so a long press does nothing on them.
+
+**New: Notification time** (Settings → Dynamic Island, under the notification style): **3 s, 5 s (default), 8 s, 10 s or Until tap.**
+- A new notification stays in the island for that long, then shows as a small pill for 2 seconds and goes.
+- Banners over apps and on the home screen stay for the same time.
+- System pills (Silent, headphones, low battery, VPN, Focus, charger unplugged) stay that long too. With "Until tap" they stay 10 seconds, because they go away by themselves.
+- Charging keeps its own "Charging animation stays" setting.
+
+Also in this build: the resting pill is the iPhone's 126 x 37 shape, and the island opens and closes with iOS springs.
+
 ## 1.53
 
 Installs over 1.52 (or tap Install on the Software Update banner).

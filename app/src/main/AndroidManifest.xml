@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Mute / speaker buttons on the island call card. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Pull down the phone's own quick panel when a switch (Bluetooth off) can't be done here. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Lock screen gallery: switching sets the phone's lock (and home) wallpaper. -->
@@ -40,6 +42,8 @@
     <!-- Software Update: opens Android's installer for the APK downloaded from GitHub releases. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Control Centre: the list of nearby Wi-Fi networks (asked only when that list is opened). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Devices / Batteries widgets: connected Bluetooth headphones and watches. -->
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -49,10 +53,15 @@
     <!-- Hide heads-up notifications: only works after the user grants it over adb. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Game Mode: which app is in front, also while the helpers are switched off. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".SuiteApplication"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -130,6 +139,13 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
+            android:theme="@style/Theme.LiquidGlass.Panel" />
+
+        <activity
+            android:name=".ui.PermissionAskActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:theme="@style/Theme.LiquidGlass.Panel" />
 
         <activity
