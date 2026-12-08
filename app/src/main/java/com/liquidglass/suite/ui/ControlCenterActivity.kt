@@ -91,12 +91,18 @@ class ControlCenterActivity : ComponentActivity() {
         super.onStop()
         // An app opened from a control, or the screen went off: go away
         // instead of waiting behind it.
-        if (!isChangingConfigurations) finishQuietly()
+        if (isChangingConfigurations) return
+        // The switches helper pulls the phone's own panel down to press a tile,
+        // and that covers this panel for a moment. That stop is not the user
+        // leaving: stay, so the panel is still there when the tile is pressed.
+        if (SystemToggles.pressedRecently()) return
+        finishQuietly()
     }
 
     // Home pressed (button or gesture): close at once.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (SystemToggles.pressedRecently()) return
         finishQuietly()
     }
 

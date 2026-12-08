@@ -74,9 +74,22 @@ object SystemToggles {
     /** True when the switches helper is running. */
     fun available(): Boolean = SwitchService.instance != null
 
+    /** When the helper last opened the phone's panel to press a switch. */
+    @Volatile
+    private var pressedAt = 0L
+
+    /**
+     * True for a few seconds after a press. Opening the phone's quick panel
+     * covers Control Centre, which stops its activity; the panel must not
+     * close itself for a stop it caused.
+     */
+    fun pressedRecently(): Boolean =
+        android.os.SystemClock.uptimeMillis() - pressedAt < PANEL_GRACE_MS
+
     /** Flips [switch]; [done] gets true when it was pressed. Failures go to [HelperLog]. */
     fun press(switch: SystemSwitch, done: (Boolean) -> Unit = {}) {
         scope.launch {
+            pressedAt = android.os.SystemClock.uptimeMillis()
             val ok = runCatching {
                 busy.withLock {
                     pressing = true
@@ -246,14 +259,16 @@ object SystemToggles {
         bounds.width().toLong() * bounds.height().toLong()
 
     /**
-     * Presses the tile: an accessibility click on it or the tile around the
-     * label; if Samsung ignores that, a real tap on its spot, with our panel
-     * letting touches through for that moment. Returns what worked.
-     */
-    /**
-     * Presses the tile and checks that it really changed: an accessibility click
-     * on the tile first, then a real tap on its spot. "ok" in the report now
-     * means the switch's own checked state moved, not just that a tap landed.
+     * Presses the tile exactly once: an accessibility click on the tile (or the
+     * clickable around the label), and a real tap on its spot only when the
+     * click was not delivered at all.
+     *
+     * It is never pressed twice. Samsung reports a tile's new state a moment or
+     * two late (Wi-Fi has to connect first), so a state that has not moved yet
+     * is not a refused press. This used to read the state after 320 ms, decide
+     * the click had failed and tap the tile a second time, which switched it
+     * straight back \u2014 so Wi-Fi, Bluetooth, data and DND looked like they did
+     * nothing at all.
      */
     private suspend fun press(service: AccessibilityService, switch: SystemSwitch, match: Match): String {
         val before = checkedOf(match.node)
@@ -261,6 +276,7 @@ object SystemToggles {
         match.node.getBoundsInScreen(labelBounds)
         val labelArea = area(labelBounds)
         var current: AccessibilityNodeInfo? = match.node
+        var clicked = false
         var depth = 0
         while (current != null && depth < 5) {
             val bounds = android.graphics.Rect()
@@ -270,12 +286,20 @@ object SystemToggles {
             val canClick = current.isClickable ||
                 current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
             if (canClick && current.isEnabled && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                val after = settle(service, switch, before)
-                if (moved(before, after)) return "ok (click, ${state(before)} \u2192 ${state(after)})"
+                clicked = true
                 break
             }
             current = current.parent
             depth++
+        }
+        if (clicked) {
+            val after = settle(service, switch, before)
+            return when {
+                before == null || after == null -> "ok (click)"
+                before != after -> "ok (click, ${state(before)} \u2192 ${state(after)})"
+                // Still on its way: report the press as done, never press again.
+                else -> "ok (click, ${state(before)} for now \u2014 phone catching up)"
+            }
         }
         // Only a tap on something the user can actually see: a hidden node's
         // position belongs to a panel that is not on screen.
@@ -315,15 +339,28 @@ object SystemToggles {
         null -> "no state"
     }
 
-    /** Lets the panel settle after a press, then reads the same switch again. */
+    /**
+     * Lets the panel settle after a press, then reads the same switch again.
+     * Wi-Fi and Bluetooth can take a second or two to report the change, so it
+     * watches for up to [SETTLE_MS] instead of reading once.
+     */
     private suspend fun settle(
         service: AccessibilityService,
         switch: SystemSwitch,
         before: Boolean?,
     ): Boolean? {
-        if (before == null) return null
-        delay(320L)
-        return checkedOf(find(service, switch)?.node)
+        if (before == null) {
+            delay(320L)
+            return null
+        }
+        val started = android.os.SystemClock.uptimeMillis()
+        var after: Boolean? = before
+        while (android.os.SystemClock.uptimeMillis() - started < SETTLE_MS) {
+            delay(200L)
+            after = checkedOf(find(service, switch)?.node) ?: return null
+            if (after != before) return after
+        }
+        return after
     }
 
     /** True when the open panel shows tiles at all (a half-open one shows none). */
@@ -468,5 +505,9 @@ object SystemToggles {
     private const val VISIBLE_BONUS = 40
     /** How much bigger than its label a clickable ancestor may be and still be a tile. */
     private const val MAX_TILE_GROWTH = 30L
+    /** How long a tile gets to report its new state after a press. */
+    private const val SETTLE_MS = 2_600L
+    /** Control Centre ignores a stop it caused while the helper drives the panel. */
+    private const val PANEL_GRACE_MS = 15_000L
     private const val DIALOG = "Dialog"
 }

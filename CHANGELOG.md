@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.64
+
+- Fix: the Control Centre switches do switch now. The helper clicked the tile, waited 320 ms, did not yet see the new state (Wi-Fi and Bluetooth take a second or two to report it) and tapped the tile again - which turned it straight back off. Every switch that shows on/off appeared to do nothing. A tile is now pressed exactly once, and the press counts as done while the phone catches up.
+- Fix: Control Centre no longer closes itself while a switch is being pressed. Opening the phone's panel to press the tile used to look like you had left the app, so the panel finished and vanished mid-press.
+
 ## 1.63
 
 - The island no longer stays dead after a burst of failures. It still stops hammering after five stops in a minute, but now tries once more a minute later instead of giving up until the phone is restarted.
