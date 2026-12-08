@@ -460,8 +460,8 @@ private object HeadsetPill {
 
 internal object HudRules {
     fun percent(value: Int, max: Int): Int {
-        val m = max.coerceAtLeast(1)
-        return (value.coerceIn(0, m) * 100f / m).roundToInt().coerceIn(0, 100)
+        if (max <= 0) return 0
+        return (value.coerceIn(0, max) * 100f / max).roundToInt().coerceIn(0, 100)
     }
 
     fun shouldShowBrightness(previous: Int, current: Int, manual: Boolean, hudVisible: Boolean): Boolean {

@@ -351,9 +351,14 @@ internal object StopwatchMath {
         val clamped = ms.coerceAtLeast(0L)
         val totalSec = clamped / 1000L
         val tenths = (clamped % 1000L) / 100L
-        val mins = totalSec / 60L
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
         val secs = totalSec % 60L
-        return String.format(java.util.Locale.US, "%02d:%02d.%d", mins, secs, tenths)
+        return if (hours > 0) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d.%d", hours, mins, secs, tenths)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d.%d", mins, secs, tenths)
+        }
     }
 }
 
