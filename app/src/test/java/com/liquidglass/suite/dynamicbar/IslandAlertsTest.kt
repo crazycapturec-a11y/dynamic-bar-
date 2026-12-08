@@ -23,13 +23,13 @@ class IslandAlertsTest {
         assertNull(alertFor(playing))
         assertNull(alertFor(call))
         assertNull(alertFor(timer))
-        assertNull(alertFor(IslandContent.Stopwatch(running = true)))
+        assertNull(alertFor(IslandContent.Stopwatch(startedAt = 0L, running = true)))
     }
 
     @Test
     fun `volume and brightness HUD pulse on every adjustment`() {
-        val volLow = IslandContent.Status(StatusKind.Volume, "Volume", "40%", Color.White, since = 100L, level = 0.4f)
-        val volHigh = IslandContent.Status(StatusKind.Volume, "Volume", "60%", Color.White, since = 200L, level = 0.6f)
+        val volLow = IslandContent.Status(StatusKind.Volume, "Volume", "40%", Color.White, level = 0.4f)
+        val volHigh = IslandContent.Status(StatusKind.Volume, "Volume", "60%", Color.White, level = 0.6f)
         val a = alertFor(volLow)!!
         val b = alertFor(volHigh)!!
         assertEquals(AlertStyle.Wide, a.style)
