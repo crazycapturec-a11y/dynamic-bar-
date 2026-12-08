@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.68
+
+- Test: SteadyHidden (5 tests) locks the 2.6 s idle-hide delay so the media-session blink cannot come back.
+- Fix: a switch that Samsung answers with a confirmation dialog ("Turn on Bluetooth?") now has that dialog's confirm button pressed, so the switch actually moves. DialogConfirm (4 tests) covers the button choice, including "Turn on" over "Turn on again tomorrow".
+
 ## 1.67
 
 - Fix: the island no longer blinks away and back while music plays. On some phones the media session drops for a second or two mid-song, and "hide when idle" took that as "nothing to show": the pill vanished and came back every couple of seconds. The island now waits 2.6 s of real quiet before hiding (it still returns instantly when something happens).

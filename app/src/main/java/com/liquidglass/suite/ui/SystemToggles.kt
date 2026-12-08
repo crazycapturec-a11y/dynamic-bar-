@@ -320,6 +320,14 @@ object SystemToggles {
         if (tapped && !tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
             return "click and tap refused"
         }
+        // Samsung may answer with a confirmation dialog ("Turn on Bluetooth?")
+        // instead of flipping the tile. Press its confirm button so the switch
+        // actually moves instead of looking like it did nothing.
+        val dialogStarted = android.os.SystemClock.uptimeMillis()
+        while (android.os.SystemClock.uptimeMillis() - dialogStarted < 600L) {
+            if (confirmDialog(service)) break
+            delay(120L)
+        }
         val after = settle(service, switch, before)
         val how = if (tapped) "tap at ${labelBounds.centerX()},${labelBounds.centerY()}" else "click"
         return when {
@@ -347,6 +355,53 @@ object SystemToggles {
         true -> "on"
         false -> "off"
         null -> "no state"
+    }
+
+    /**
+     * Presses the confirm button of a system dialog that is blocking a switch
+     * (Samsung's "Turn on Bluetooth?" prompt). Returns true when one was pressed.
+     */
+    private suspend fun confirmDialog(service: AccessibilityService): Boolean {
+        for (root in systemRoots(service)) {
+            val dialogs = mutableListOf<AccessibilityNodeInfo>()
+            collectDialogs(root, dialogs)
+            for (dialog in dialogs) {
+                val buttons = mutableListOf<AccessibilityNodeInfo>()
+                collectDialogButtons(dialog, buttons)
+                val labels = buttons.map {
+                    (it.text?.toString() ?: it.contentDescription?.toString() ?: "").trim()
+                }
+                val idx = DialogConfirm.pick(labels)
+                if (idx != null) {
+                    val btn = buttons[idx]
+                    if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                    val b = android.graphics.Rect()
+                    btn.getBoundsInScreen(b)
+                    if (!b.isEmpty && tap(service, b.exactCenterX(), b.exactCenterY())) return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun collectDialogs(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
+        if (node.className?.toString()?.contains("Dialog", ignoreCase = true) == true) {
+            out.add(node)
+            return
+        }
+        for (i in 0 until node.childCount) {
+            node.getChild(i)?.let { collectDialogs(it, out) }
+        }
+    }
+
+    private fun collectDialogButtons(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
+        val canClick = node.isClickable ||
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+        val label = (node.text?.toString() ?: node.contentDescription?.toString() ?: "").trim()
+        if (canClick && label.isNotEmpty()) out.add(node)
+        for (i in 0 until node.childCount) {
+            node.getChild(i)?.let { collectDialogButtons(it, out) }
+        }
     }
 
     /**

@@ -181,7 +181,7 @@ private fun kindKey(content: IslandContent): String = when (content) {
  * real live activity.
  */
 @Composable
-private fun rememberSteadyHidden(want: Boolean, quietMs: Long = 2_600L): Boolean {
+private fun rememberSteadyHidden(want: Boolean, quietMs: Long = SteadyHidden.QUIET_MS): Boolean {
     var hidden by remember { mutableStateOf(want) }
     LaunchedEffect(want) {
         if (want) {
