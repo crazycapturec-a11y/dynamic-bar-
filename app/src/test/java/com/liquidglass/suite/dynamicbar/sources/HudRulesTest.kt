@@ -17,10 +17,10 @@ class HudRulesTest {
 
     @Test
     fun `brightness ignores ambient 1-step jitter unless HUD is already open or jump is large`() {
-        assertFalse(HudRules.shouldShowBrightness(previous = 120, current = 121, autoBrightness = false, alreadyVisible = false))
-        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 125, autoBrightness = false, alreadyVisible = false))
-        assertFalse(HudRules.shouldShowBrightness(previous = 120, current = 128, autoBrightness = true, alreadyVisible = false))
-        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 134, autoBrightness = true, alreadyVisible = false))
-        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 122, autoBrightness = true, alreadyVisible = true))
+        assertFalse(HudRules.shouldShowBrightness(previous = 120, current = 121, manual = true, hudVisible = false))
+        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 125, manual = true, hudVisible = false))
+        assertFalse(HudRules.shouldShowBrightness(previous = 120, current = 128, manual = false, hudVisible = false))
+        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 134, manual = false, hudVisible = false))
+        assertTrue(HudRules.shouldShowBrightness(previous = 120, current = 122, manual = false, hudVisible = true))
     }
 }

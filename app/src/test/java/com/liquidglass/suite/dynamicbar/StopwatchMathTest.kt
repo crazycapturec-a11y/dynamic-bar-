@@ -22,10 +22,13 @@ class StopwatchMathTest {
 
     @Test
     fun `running and paused stopwatch compute elapsed cleanly`() {
-        val running = IslandContent.Stopwatch(running = true, baseMs = 5_000L, startedAt = 10_000L)
+        val running = IslandContent.Stopwatch(startedAt = 10_000L, accumulatedMs = 5_000L, running = true)
         assertEquals(8_500L, running.elapsedAt(13_500L))
 
-        val paused = IslandContent.Stopwatch(running = false, baseMs = 8_500L, startedAt = 10_000L)
+        val paused = IslandContent.Stopwatch(startedAt = 10_000L, accumulatedMs = 8_500L, running = false)
         assertEquals(8_500L, paused.elapsedAt(25_000L))
+
+        val lapped = StopwatchMath.lap(running, 13_500L)
+        assertEquals(listOf(8_500L), lapped.laps)
     }
 }

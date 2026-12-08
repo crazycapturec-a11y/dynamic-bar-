@@ -8,29 +8,85 @@ class AppHideRulesTest {
 
     @Test
     fun `camera hides island unless in call or torch only`() {
-        assertTrue(AppHideRules.shouldHide(cameraActive = true, hideInCamera = true, inCall = false, foregroundPkg = null, hiddenApps = emptySet()))
-        assertFalse(AppHideRules.shouldHide(cameraActive = true, hideInCamera = false, inCall = false, foregroundPkg = null, hiddenApps = emptySet()))
-        assertFalse(AppHideRules.shouldHide(cameraActive = true, hideInCamera = true, inCall = true, foregroundPkg = null, hiddenApps = emptySet()))
+        assertTrue(
+            AppHideRules.shouldHide(
+                foregroundPkg = null,
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = false,
+            ),
+        )
+        assertFalse(
+            AppHideRules.shouldHide(
+                foregroundPkg = null,
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = false,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = false,
+            ),
+        )
+        assertFalse(
+            AppHideRules.shouldHide(
+                foregroundPkg = null,
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = true,
+                inCall = false,
+            ),
+        )
+        assertFalse(
+            AppHideRules.shouldHide(
+                foregroundPkg = null,
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = true,
+            ),
+        )
     }
 
     @Test
-    fun `chosen foreground apps and camera packages hide the island`() {
+    fun `chosen foreground apps and camera packages hide the island, but own app never hides`() {
         assertTrue(
             AppHideRules.shouldHide(
-                cameraActive = false,
-                hideInCamera = false,
-                inCall = false,
                 foregroundPkg = "com.google.android.youtube",
+                ownPackage = "com.liquidglass.suite",
                 hiddenApps = setOf("com.google.android.youtube"),
+                hideInCamera = false,
+                cameraBusy = false,
+                torchOn = false,
+                inCall = false,
             ),
         )
         assertTrue(
             AppHideRules.shouldHide(
-                cameraActive = false,
-                hideInCamera = true,
-                inCall = false,
                 foregroundPkg = "com.google.android.GoogleCamera",
+                ownPackage = "com.liquidglass.suite",
                 hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = false,
+                torchOn = false,
+                inCall = false,
+            ),
+        )
+        assertFalse(
+            AppHideRules.shouldHide(
+                foregroundPkg = "com.liquidglass.suite",
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = setOf("com.liquidglass.suite"),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = false,
             ),
         )
         assertFalse(AppHideRules.isCameraPackage("com.spotify.music"))

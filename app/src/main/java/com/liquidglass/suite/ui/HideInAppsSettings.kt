@@ -70,7 +70,7 @@ internal fun HideInAppsPage() {
     } else {
         chosen.forEachIndexed { index, (pkg, label) ->
             if (index > 0) RowGap()
-            ToggleRow(label, true, { IslandPrefs.setAppHidden(pkg, it) })
+            ToggleRow(label, true, { IslandPrefs.setHiddenApp(pkg, it) })
         }
     }
 
@@ -79,7 +79,7 @@ internal fun HideInAppsPage() {
     val shown = if (showAll) others else others.take(10)
     shown.forEachIndexed { index, (pkg, label) ->
         if (index > 0) RowGap()
-        ToggleRow(label, false, { IslandPrefs.setAppHidden(pkg, it) })
+        ToggleRow(label, false, { IslandPrefs.setHiddenApp(pkg, it) })
     }
     if (others.size > 10) {
         RowGap()
