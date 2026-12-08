@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.app.NotificationManager
+import android.database.ContentObserver
 import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -13,7 +14,11 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.ui.graphics.Color
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
@@ -34,6 +39,7 @@ object StatusPills {
         if (pills && IslandPrefs.ringerPill.value) RingerPill.start(context)
         if (pills && IslandPrefs.torchPill.value) TorchPill.start(context)
         if (pills && IslandPrefs.vpnPill.value) VpnPill.start(context)
+        if (pills && IslandPrefs.hudPill.value) HudPill.start(context)
         // The headphone watcher also drives the Play suggestion.
         if ((pills && IslandPrefs.headsetPill.value) || IslandPrefs.playSuggestion.value) HeadsetPill.start(context)
         if (pills && SmartPrefs.focusPill.value) FocusPill.start(context)
@@ -46,6 +52,7 @@ object StatusPills {
         RingerPill.stop(context)
         TorchPill.stop(context)
         VpnPill.stop(context)
+        HudPill.stop(context)
         HeadsetPill.stop(context)
         FocusPill.stop(context)
         PrivacyWatch.stop(context)
@@ -371,6 +378,7 @@ private object HeadsetPill {
                 showMs = SUGGEST_MS,
                 color = last.accent,
             )
+            lookUpBattery(label)
         } else if (pillOn()) {
             show("$label connected", "Audio switched to $label")
             lookUpBattery(label)
@@ -389,7 +397,7 @@ private object HeadsetPill {
             batteryHandler.postDelayed({
                 if (current != label) return@postDelayed
                 val shown = IslandController.content.value as? IslandContent.Status
-                if (shown == null || shown.kind != StatusKind.Headset || shown.action != null) return@postDelayed
+                if (shown == null || shown.kind != StatusKind.Headset) return@postDelayed
                 if (leadingPercentOf(shown.detail) != null) return@postDelayed
                 val devices = runCatching {
                     com.liquidglass.suite.lockscreen.LockData.bluetoothDevices(context)
@@ -397,8 +405,13 @@ private object HeadsetPill {
                 val buds = devices.firstOrNull { it.name.equals(label, ignoreCase = true) }
                     ?: devices.firstOrNull { it.kind == com.liquidglass.suite.lockscreen.BtDevice.Kind.Headphones }
                     ?: return@postDelayed
+                val detail = if (shown.action == StatusAction.PlayMusic) {
+                    "${buds.percent}% \u00b7 " + shown.detail
+                } else {
+                    "${buds.percent}% \u00b7 $label"
+                }
                 IslandController.showStatus(
-                    IslandContent.Status(StatusKind.Headset, shown.title, "${buds.percent}% \u00b7 $label", accent)
+                    shown.copy(detail = detail)
                 )
             }, wait)
         }
@@ -439,4 +452,165 @@ private object HeadsetPill {
             else -> "Headphones"
         }
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Volume & Brightness HUD pills                                       */
+/* ------------------------------------------------------------------ */
+
+internal object HudRules {
+    fun percent(value: Int, max: Int): Int {
+        val m = max.coerceAtLeast(1)
+        return (value.coerceIn(0, m) * 100f / m).roundToInt().coerceIn(0, 100)
+    }
+
+    fun shouldShowBrightness(previous: Int, current: Int, manual: Boolean, hudVisible: Boolean): Boolean {
+        if (previous < 0 || current < 0 || current == previous) return false
+        val delta = abs(current - previous)
+        return when {
+            hudVisible -> delta >= 2
+            manual -> delta >= 4
+            else -> delta >= 12
+        }
+    }
+}
+
+private object HudPill {
+
+    private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+    private const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+    private const val EXTRA_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+    private const val EXTRA_PREV_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE_PREV"
+    private const val EXTRA_PREV_ALT = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+    private const val SHOW_MS = 1_750L
+    private const val START_QUIET_MS = 800L
+
+    private val TrackedStreams = setOf(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.STREAM_RING,
+        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.STREAM_ALARM,
+    )
+
+    private var appContext: Context? = null
+    private var volumeReceiver: BroadcastReceiver? = null
+    private var brightnessObserver: ContentObserver? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var startedAt = 0L
+    private var lastBrightness = -1
+    private var brightnessHudShowing = false
+    private val clearVolume = Runnable { IslandController.clearStatus(StatusKind.Volume) }
+    private val clearBrightness = Runnable {
+        brightnessHudShowing = false
+        IslandController.clearStatus(StatusKind.Brightness)
+    }
+
+    fun start(context: Context) {
+        if (appContext != null) return
+        val app = context.applicationContext
+        appContext = app
+        startedAt = SystemClock.elapsedRealtime()
+        lastBrightness = readBrightness(app)
+
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val vr = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (SystemClock.elapsedRealtime() - startedAt < START_QUIET_MS) return
+                val i = intent ?: return
+                val stream = i.getIntExtra(EXTRA_STREAM_TYPE, -1)
+                if (stream !in TrackedStreams) return
+                val value = i.getIntExtra(EXTRA_STREAM_VALUE, -1)
+                val prev = i.getIntExtra(EXTRA_PREV_ALT, i.getIntExtra(EXTRA_PREV_VALUE, -1))
+                if (value < 0 || value == prev) return
+                val max = runCatching { audio?.getStreamMaxVolume(stream) }.getOrNull()?.coerceAtLeast(1) ?: 15
+                val pct = HudRules.percent(value, max)
+                val level = (value.toFloat() / max).coerceIn(0f, 1f)
+                val title = when (stream) {
+                    AudioManager.STREAM_RING -> "Ringtone"
+                    AudioManager.STREAM_VOICE_CALL -> "Call Volume"
+                    AudioManager.STREAM_ALARM -> "Alarm"
+                    else -> "Volume"
+                }
+                IslandController.showStatus(
+                    IslandContent.Status(
+                        kind = StatusKind.Volume,
+                        title = title,
+                        detail = if (pct == 0) "Muted" else "$pct%",
+                        accent = if (pct == 0) Color(0xFFFF453A) else Color.White,
+                        level = level,
+                    )
+                )
+                handler.removeCallbacks(clearVolume)
+                handler.postDelayed(clearVolume, SHOW_MS)
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                app,
+                vr,
+                IntentFilter(ACTION_VOLUME_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
+        }.onSuccess { volumeReceiver = vr }
+
+        val bo = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                if (SystemClock.elapsedRealtime() - startedAt < START_QUIET_MS) return
+                val current = readBrightness(app)
+                val manual = isManualBrightness(app)
+                val show = HudRules.shouldShowBrightness(lastBrightness, current, manual, brightnessHudShowing)
+                if (current >= 0) lastBrightness = current
+                if (!show) return
+                val max = if (current > 255) 1000 else 255
+                val pct = HudRules.percent(current, max)
+                val level = (current.toFloat() / max).coerceIn(0f, 1f)
+                brightnessHudShowing = true
+                IslandController.showStatus(
+                    IslandContent.Status(
+                        kind = StatusKind.Brightness,
+                        title = "Brightness",
+                        detail = "$pct%",
+                        accent = Color(0xFFFFD60A),
+                        level = level,
+                    )
+                )
+                handler.removeCallbacks(clearBrightness)
+                handler.postDelayed(clearBrightness, SHOW_MS)
+            }
+        }
+        runCatching {
+            app.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                bo,
+            )
+        }.onSuccess { brightnessObserver = bo }
+    }
+
+    fun stop(context: Context) {
+        val app = context.applicationContext
+        volumeReceiver?.let { runCatching { app.unregisterReceiver(it) } }
+        brightnessObserver?.let { runCatching { app.contentResolver.unregisterContentObserver(it) } }
+        volumeReceiver = null
+        brightnessObserver = null
+        appContext = null
+        lastBrightness = -1
+        brightnessHudShowing = false
+        handler.removeCallbacks(clearVolume)
+        handler.removeCallbacks(clearBrightness)
+        IslandController.clearStatus(StatusKind.Volume)
+        IslandController.clearStatus(StatusKind.Brightness)
+    }
+
+    private fun readBrightness(context: Context): Int = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+    }.getOrDefault(-1)
+
+    private fun isManualBrightness(context: Context): Boolean = runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+        ) == Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+    }.getOrDefault(false)
 }

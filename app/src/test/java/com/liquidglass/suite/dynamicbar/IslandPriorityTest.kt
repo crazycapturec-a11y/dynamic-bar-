@@ -90,6 +90,14 @@ class IslandPriorityTest {
     }
 
     @Test
+    fun `stopwatch sits between timer and charging and drops into the bubble behind music`() {
+        val stopwatch = IslandContent.Stopwatch(running = true, baseMs = 1_000L, startedAt = 1_000L)
+        assertSame(stopwatch, pickContent(charging = charging, stopwatch = stopwatch))
+        assertSame(timer, pickContent(timer = timer, stopwatch = stopwatch))
+        assertSame(stopwatch, pickSecondary(playing, playing, null, null, emptyList(), stopwatch = stopwatch))
+    }
+
+    @Test
     fun `most important short pill wins`() {
         val vpn = status(StatusKind.Vpn)
         val headset = status(StatusKind.Headset)

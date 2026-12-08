@@ -3,6 +3,15 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.69
+
+- **Volume & brightness HUD pill**: Adjusting media volume or brightness now shows an animated level bar and percentage right inside the island (Settings → Dynamic Island → Live Pills → Volume & brightness).
+- **Quick utility drawer & built-in Stopwatch**: Tap the resting island for Stopwatch, 5m Timer, Torch, and Screenshot. Starting the stopwatch keeps a live timer in the pill and expands to Start/Pause, Lap, and Reset controls.
+- **Inline Reply & notification actions**: Expanded notification cards now surface up to two notification actions, including an inline Reply field that sends straight from the island without opening the app.
+- **Auto-hide in Camera & fullscreen apps**: Automatically hides the island (and side pill) when the camera opens or when inside chosen apps (Settings → Dynamic Island → Hide in apps).
+- **Charging speed & time-to-full + headset battery %**: The charging card now reports wattage and remaining charge time when Android provides them, and the expanded music player displays connected Bluetooth headset battery beside the audio route.
+- **StandBy Photo Frame**: Swipe between Widgets, Clock, Photos, and Now Playing in StandBy, with your chosen photo slideshow (Settings → Lock Screen → StandBy photos) and corner clock over Night Mode.
+
 ## 1.68
 
 - Test: SteadyHidden (5 tests) locks the 2.6 s idle-hide delay so the media-session blink cannot come back.

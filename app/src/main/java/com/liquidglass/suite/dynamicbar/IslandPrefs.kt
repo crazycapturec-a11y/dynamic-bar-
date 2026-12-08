@@ -44,6 +44,9 @@ object IslandPrefs {
     private val torchPillPref = BooleanPref("torch_pill", true)
     private val vpnPillPref = BooleanPref("vpn_pill", true)
     private val headsetPillPref = BooleanPref("headset_pill", true)
+    private val hudPillPref = BooleanPref("hud_pill", true)
+    private val idleDrawerPref = BooleanPref("idle_drawer", true)
+    private val hideInCameraPref = BooleanPref("hide_in_camera", true)
     private val autoAnchorPref = BooleanPref("auto_anchor", true)
     private val aiGlowPref = BooleanPref("ai_glow", true)
     private val hideInShotsPref = BooleanPref("hide_in_screenshots", true)
@@ -75,7 +78,8 @@ object IslandPrefs {
 
     private val all = listOf(
         enabledPref, musicPref, callsPref, noticesPref, chargingPref, batteryAlertsPref,
-        pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, autoAnchorPref,
+        pillsPref, ringerPillPref, torchPillPref, vpnPillPref, headsetPillPref, hudPillPref,
+        idleDrawerPref, hideInCameraPref, autoAnchorPref,
         aiGlowPref, hideInShotsPref, playSuggestionPref, beatRingPref, unlockAnimationPref, appAuthPref, liveActivitiesPref,
         hideWhenIdlePref, motionBlurPref, autoSizePref, slideFromLeftPref,
     )
@@ -83,6 +87,10 @@ object IslandPrefs {
         noticeOutlinePref, motionStylePref, motionSpeedPref, chargeHoldPref, noticeTimePref, appStylePref, unlockStylePref, openSizePref,
         islandLookPref, glassTintPref, pullActionPref, callBarPref,
     )
+
+    private val _hiddenApps = MutableStateFlow<Set<String>>(emptySet())
+    /** Apps in which the visual island hides itself while they are in front. */
+    val hiddenApps: StateFlow<Set<String>> = _hiddenApps.asStateFlow()
 
     val enabled: StateFlow<Boolean> = enabledPref.state
     val music: StateFlow<Boolean> = musicPref.state
@@ -95,6 +103,12 @@ object IslandPrefs {
     val torchPill: StateFlow<Boolean> = torchPillPref.state
     val vpnPill: StateFlow<Boolean> = vpnPillPref.state
     val headsetPill: StateFlow<Boolean> = headsetPillPref.state
+    /** Volume & brightness HUD bar inside the island when adjusted. */
+    val hudPill: StateFlow<Boolean> = hudPillPref.state
+    /** Tapping the resting island opens a compact quick-actions drawer. */
+    val idleDrawer: StateFlow<Boolean> = idleDrawerPref.state
+    /** Hide the visual island while a camera viewfinder is open. */
+    val hideInCamera: StateFlow<Boolean> = hideInCameraPref.state
     val autoAnchor: StateFlow<Boolean> = autoAnchorPref.state
     /** Siri-style rainbow glow while an assistant or AI app is on screen. */
     val aiGlow: StateFlow<Boolean> = aiGlowPref.state
@@ -169,6 +183,7 @@ object IslandPrefs {
         )
         all.forEach { it.load(p) }
         ints.forEach { it.load(p) }
+        _hiddenApps.value = p.getStringSet("hidden_apps", emptySet()).orEmpty().toSet()
     }
 
     fun setGeometry(geometry: IslandGeometry) {
@@ -191,6 +206,14 @@ object IslandPrefs {
     fun setTorchPill(value: Boolean) = torchPillPref.set(prefs, value)
     fun setVpnPill(value: Boolean) = vpnPillPref.set(prefs, value)
     fun setHeadsetPill(value: Boolean) = headsetPillPref.set(prefs, value)
+    fun setHudPill(value: Boolean) = hudPillPref.set(prefs, value)
+    fun setIdleDrawer(value: Boolean) = idleDrawerPref.set(prefs, value)
+    fun setHideInCamera(value: Boolean) = hideInCameraPref.set(prefs, value)
+    fun setHiddenApp(packageName: String, hidden: Boolean) {
+        val next = if (hidden) _hiddenApps.value + packageName else _hiddenApps.value - packageName
+        _hiddenApps.value = next
+        prefs?.edit()?.putStringSet("hidden_apps", next)?.apply()
+    }
     fun setAutoAnchor(value: Boolean) = autoAnchorPref.set(prefs, value)
     fun setAiGlow(value: Boolean) = aiGlowPref.set(prefs, value)
     fun setHideInScreenshots(value: Boolean) = hideInShotsPref.set(prefs, value)
@@ -265,6 +288,7 @@ object IslandSizing {
         "call" -> 62f
         "charging" -> 46f
         "timer" -> 56f
+        "stopwatch" -> 58f
         "notice" -> 68f
         "status" -> 58f
         "live" -> 56f

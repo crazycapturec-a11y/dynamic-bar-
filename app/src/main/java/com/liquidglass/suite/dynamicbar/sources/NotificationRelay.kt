@@ -102,7 +102,15 @@ class NotificationRelay : NotificationListenerService() {
         }
     }
 
-    private val clearNotice = Runnable { IslandController.clearNotice() }
+    private val clearNotice: Runnable = object : Runnable {
+        override fun run() {
+            if (IslandController.noticeHold.value) {
+                handler.postDelayed(this, 1_000L)
+            } else {
+                IslandController.clearNotice()
+            }
+        }
+    }
 
     override fun onListenerConnected() {
         instance = this
@@ -289,6 +297,7 @@ class NotificationRelay : NotificationListenerService() {
         if (!IslandPrefs.notices.value || codeShown) return
 
         rememberIntent(notice.key, notice.contentIntent)
+        rememberActions(notice.key, notice.actions)
         IslandController.showNotice(
             IslandContent.Notice(
                 app = notice.app,
@@ -312,6 +321,7 @@ class NotificationRelay : NotificationListenerService() {
         LiveActivities.onRemoved(sbn.key)
         CallNotices.onRemoved(sbn.key)
         previewed.remove(sbn.key)
+        recentActions.remove(sbn.key)
         // Dismissed elsewhere: its banner over apps goes too.
         com.liquidglass.suite.launcher.BannerQueue.remove(sbn.key)
         val current = IslandController.content.value
@@ -625,11 +635,23 @@ class NotificationRelay : NotificationListenerService() {
 
         /** Tap intents of the latest island previews, in case the notification is gone by the tap. */
         private val recentIntents = java.util.concurrent.ConcurrentHashMap<String, android.app.PendingIntent>()
+        private val recentActions = java.util.concurrent.ConcurrentHashMap<String, List<NoticeAction>>()
 
         internal fun rememberIntent(key: String, intent: android.app.PendingIntent?) {
             if (intent == null) return
             if (recentIntents.size > 20) recentIntents.clear()
             recentIntents[key] = intent
+        }
+
+        internal fun rememberActions(key: String, actions: List<NoticeAction>) {
+            if (recentActions.size > 20) recentActions.clear()
+            recentActions[key] = actions
+        }
+
+        fun actionsFor(key: String?): List<NoticeAction> {
+            key ?: return emptyList()
+            return NoticeStore.items.value.firstOrNull { it.key == key }?.actions
+                ?: recentActions[key].orEmpty()
         }
 
         /**

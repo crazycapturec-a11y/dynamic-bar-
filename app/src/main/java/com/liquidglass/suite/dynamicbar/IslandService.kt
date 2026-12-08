@@ -120,6 +120,7 @@ class IslandService : Service() {
     private var touchParams: WindowManager.LayoutParams? = null
     private var touchWidth = 0
     private var touchHeight = 0
+    private var islandFocusable = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -135,6 +136,7 @@ class IslandService : Service() {
         attachOverlay()
         // Helpers out of the way while a game is in front, back 5 s after it.
         GameMode.start(this)
+        AppHideWatch.start(this)
 
         LockTrigger.start(this)
         // Manifest receivers never get POWER_CONNECTED on Android 8+, so the
@@ -190,9 +192,13 @@ class IslandService : Service() {
                 .collect { callBar.refresh() }
         }
 
-        // "Hide when idle" also hides the upright pill while the phone is sideways.
+        // "Hide when idle" and auto-hide in apps also apply to the sideways pill.
         coroutineScope.launch {
-            combine(IslandPrefs.hideWhenIdle, IslandController.content) { hide, content -> hide to (content is IslandContent.Idle) }
+            combine(
+                IslandPrefs.hideWhenIdle,
+                IslandController.content,
+                AppHideWatch.hidden,
+            ) { hide, content, appHide -> Triple(hide, content is IslandContent.Idle, appHide) }
                 .distinctUntilChanged()
                 .collect { sidePill.refresh() }
         }
@@ -259,6 +265,11 @@ class IslandService : Service() {
             BannerQueue.wantsFocus.collect { focus -> setBannerFocusable(focus) }
         }
 
+        // Inline Reply inside the Island's expanded notification needs keyboard focus too.
+        coroutineScope.launch {
+            IslandController.wantsFocus.collect { focus -> setIslandFocusable(focus) }
+        }
+
         // The Calls switch starts and stops the phone watcher live.
         coroutineScope.launch {
             IslandPrefs.calls.collect { on ->
@@ -284,11 +295,12 @@ class IslandService : Service() {
                     IslandPrefs.playSuggestion,
                     com.liquidglass.suite.notify.SmartPrefs.focusPill,
                     com.liquidglass.suite.notify.SmartPrefs.privacyDots,
+                    IslandPrefs.hudPill,
                 )
             ) { v ->
                 val pills = v[0]
                 // Re-run on any change (the list itself), on when anything is wanted.
-                v.toList() to ((pills && (v[1] || v[2] || v[3] || v[4] || v[6])) || v[5] || v[7])
+                v.toList() to ((pills && (v[1] || v[2] || v[3] || v[4] || v[6] || v[8])) || v[5] || v[7])
             }.collect { (_, on) ->
                 StatusPills.stop(this@IslandService)
                 if (on) StatusPills.start(this@IslandService)
@@ -368,6 +380,7 @@ class IslandService : Service() {
         BatteryWatcher.stop(this)
         PhoneWatcher.stop()
         StatusPills.stop(this)
+        AppHideWatch.stop(this)
         GameMode.stop()
         detachOverlay()
         runningFlag.value = false
@@ -609,6 +622,7 @@ class IslandService : Service() {
      * fallback cannot leave the island deaf.
      */
     private fun ensureReachable() {
+        if (islandFocusable) return
         val draw = params ?: return
         val manager = windowManager ?: return
         if (fixedWidth && touchView != null) return
@@ -953,6 +967,40 @@ class IslandService : Service() {
         runCatching { manager.updateViewLayout(view, layout) }
     }
 
+    private fun setIslandFocusable(focusable: Boolean) {
+        val view = composeView ?: return
+        val layout = params ?: return
+        val manager = windowManager ?: return
+        if (islandFocusable == focusable) return
+        islandFocusable = focusable
+        var flags = layout.flags
+        flags = if (focusable) {
+            flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (fixedWidth && touchView != null) {
+            flags = if (focusable) {
+                flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            } else {
+                flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            }
+            touchView?.visibility = if (focusable) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        layout.flags = flags
+        layout.softInputMode = if (focusable) {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
+        runCatching { manager.updateViewLayout(view, layout) }
+        if (focusable) {
+            view.post { runCatching { view.requestFocus() } }
+        } else {
+            placeTouch()
+        }
+    }
+
     private fun statusBarHeight(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24).toInt()
@@ -1126,6 +1174,7 @@ private fun IslandOverlay(
     val cameraOn by IslandController.cameraInUse.collectAsState()
     val micOn by IslandController.micInUse.collectAsState()
     val hideIdle by IslandPrefs.hideWhenIdle.collectAsState()
+    val appHidden by AppHideWatch.hidden.collectAsState()
     // Hidden for a split second while the helper screenshots the bare wallpaper.
     val captureHidden by IslandController.captureHidden.collectAsState()
     if (captureHidden) return
@@ -1154,6 +1203,7 @@ private fun IslandOverlay(
                 },
                 onSeek = { position -> MediaActions.seekTo(position) },
                 hideWhenIdle = hideIdle,
+                forceHide = appHidden,
                 onHiddenChange = onHidden,
                 onWindowWidth = onWindowWidth,
                 onTouchArea = onTouchArea,

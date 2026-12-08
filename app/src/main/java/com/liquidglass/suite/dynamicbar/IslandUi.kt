@@ -1,6 +1,7 @@
 package com.liquidglass.suite.dynamicbar
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,8 +18,23 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import com.liquidglass.suite.dynamicbar.sources.AudioRoute
+import com.liquidglass.suite.dynamicbar.sources.BatteryRules
+import com.liquidglass.suite.dynamicbar.sources.NoticeAction
+import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
+import com.liquidglass.suite.lockscreen.NoticeActions
+import com.liquidglass.suite.ui.AppFont
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -158,8 +174,13 @@ private fun activityKey(content: IslandContent): String = when (content) {
     is IslandContent.Call -> "call"
     is IslandContent.Charging -> "charging"
     is IslandContent.Timer -> "timer"
+    is IslandContent.Stopwatch -> "stopwatch"
     is IslandContent.Notice -> "notice:" + (content.key ?: content.title)
-    is IslandContent.Status -> "status:${content.kind.name}:${content.title}"
+    is IslandContent.Status -> if (content.kind == StatusKind.Volume || content.kind == StatusKind.Brightness) {
+        "status:${content.kind.name}"
+    } else {
+        "status:${content.kind.name}:${content.title}"
+    }
     is IslandContent.Live -> "live:" + content.key
 }
 
@@ -170,6 +191,7 @@ private fun kindKey(content: IslandContent): String = when (content) {
     is IslandContent.Call -> "call"
     is IslandContent.Charging -> "charging"
     is IslandContent.Timer -> "timer"
+    is IslandContent.Stopwatch -> "stopwatch"
     is IslandContent.Notice -> "notice"
     is IslandContent.Status -> "status:${content.kind.name}"
     is IslandContent.Live -> "live:${content.kind.name}"
@@ -229,6 +251,8 @@ fun DynamicIsland(
     privacyDot: Color? = null,
     /** Nothing running: the island shrinks into the camera and disappears until something starts. */
     hideWhenIdle: Boolean = false,
+    /** Auto-hide in Camera / chosen apps. */
+    forceHide: Boolean = false,
     /** Told when the island has hidden itself (true) or come back (false), to let touches through. */
     onHiddenChange: (Boolean) -> Unit = {},
     /** Settings previews: show the open card without a tap. */
@@ -247,7 +271,8 @@ fun DynamicIsland(
     val hapticView = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val expandable = content != IslandContent.Idle
+    val idleDrawerOn by IslandPrefs.idleDrawer.collectAsState()
+    val expandable = content != IslandContent.Idle || (idleDrawerOn && !forceHide)
     // Settings → Launcher → Motion / Dynamic Island → Notifications.
     val blurOn by IslandPrefs.motionBlur.collectAsState()
     val outline by IslandPrefs.noticeOutline.collectAsState()
@@ -259,8 +284,23 @@ fun DynamicIsland(
     }
 
     var expanded by remember { mutableStateOf(false) }
+    var noticeReplyOpen by remember { mutableStateOf(false) }
     LaunchedEffect(content::class) { expanded = false }
     LaunchedEffect(collapseKey) { expanded = false }
+    LaunchedEffect(forceHide) { if (forceHide) expanded = false }
+    LaunchedEffect(expanded, content) {
+        if (!expanded || content !is IslandContent.Notice) {
+            noticeReplyOpen = false
+        }
+    }
+    DisposableEffect(expanded, content is IslandContent.Notice) {
+        val hold = expanded && content is IslandContent.Notice
+        IslandController.setNoticeHold(hold)
+        onDispose {
+            IslandController.setNoticeHold(false)
+            IslandController.setFocus(false)
+        }
+    }
     // A ringing call opens the island by itself, like iOS, and folds it back
     // into the small call pill once it is answered (or stops ringing), so the
     // island never stays stuck open on a card that no longer applies.
@@ -276,16 +316,20 @@ fun DynamicIsland(
     val noticeTime by IslandPrefs.noticeTime.collectAsState()
     val alert = alertFor(content, NoticeTime.millis(noticeTime), NoticeTime.systemMillis(noticeTime))
     var shownAlert by remember { mutableStateOf<String?>(null) }
+    var lastAlertKey by remember { mutableStateOf<String?>(null) }
     // Charging alerts already played this plug-in: the card coming back after a
     // notification (or a flaky reading while unplugging) stays a quiet pill.
     val playedCharging = remember { mutableSetOf<String>() }
-    LaunchedEffect(alert?.key) {
+    LaunchedEffect(alert?.key, alert?.pulse) {
         val current = alert
         if (current == null) {
+            lastAlertKey = null
             shownAlert = null
             return@LaunchedEffect
         }
-        if (current.key.startsWith("charging")) {
+        val isNewKey = current.key != lastAlertKey
+        lastAlertKey = current.key
+        if (isNewKey && current.key.startsWith("charging")) {
             // "charging:<since>" plays once per plug-in, and not at all if the
             // session already opened as "Charged" (a full phone being unplugged
             // reports "not charging" for a moment before the cable reads out).
@@ -298,9 +342,11 @@ fun DynamicIsland(
                 shownAlert = null
                 return@LaunchedEffect
             }
+        } else if (!isNewKey && shownAlert == null) {
+            return@LaunchedEffect
         }
         shownAlert = current.key
-        IslandHaptics.alert(hapticView)
+        if (isNewKey) IslandHaptics.alert(hapticView)
         delay(current.durationMs)
         shownAlert = null
     }
@@ -374,10 +420,12 @@ fun DynamicIsland(
     val dotInside = privacyDot != null &&
         (presentation == Presentation.Resting || presentation == Presentation.Lock)
     val dotOutside = privacyDot != null && presentation == Presentation.Compact && secondary == null
-    // Idle with nothing to show: shrink into the camera hole and fade away;
-    // the next activity grows back out of the camera, like iOS.
-    val wantHidden = hideWhenIdle && !aiGlow && privacyDot == null && secondary == null && tertiary == null &&
-        (presentation == Presentation.Resting || (presentation == Presentation.Lock && badge == LockBadge.Locked))
+    // Idle with nothing to show (or auto-hidden in Camera / chosen apps):
+    // shrink into the camera hole and fade away; coming back is immediate.
+    val wantHidden = forceHide || (
+        hideWhenIdle && !aiGlow && privacyDot == null && secondary == null && tertiary == null &&
+            (presentation == Presentation.Resting || (presentation == Presentation.Lock && badge == LockBadge.Locked))
+        )
     // Nothing to show for a moment is not the same as nothing to show: without
     // this the pill fades out and back in again whenever a notification, a status
     // pill or the privacy dot flickers for a frame, which reads as blinking.
@@ -385,7 +433,7 @@ fun DynamicIsland(
     // the media session for a second or two while it is still playing, and at
     // 650 ms the island hid and reappeared with the pill over and over (a SM-A075F
     // report showed that cycle every 1.7 s, with 39 window changes a minute).
-    val idleHidden = rememberSteadyHidden(wantHidden)
+    val idleHidden = rememberSteadyHidden(wantHidden, quietMs = if (forceHide) 120L else SteadyHidden.QUIET_MS)
     // The privacy dot sits inside the pill's right end; it no longer widens the
     // island, so a microphone or camera that keeps switching on and off cannot
     // make the idle pill grow and shrink.
@@ -426,8 +474,11 @@ fun DynamicIsland(
     val lastDot = privacyDot ?: heldDot.value
     val dotInAlpha by frameAnimate(if (dotInside) 1f else 0f, FrameSpec.Tween(260))
     val dotOutAlpha by frameAnimate(if (dotOutside) 1f else 0f, FrameSpec.Tween(260))
+    val noticeActions = remember(notice?.key) {
+        NotificationRelay.actionsFor(notice?.key).take(2)
+    }
     val wantedHeight = if (idleHidden) HiddenSize else when (presentation) {
-        Presentation.Expanded -> expandedHeight(content)
+        Presentation.Expanded -> expandedHeight(content, noticeActions.isNotEmpty(), noticeReplyOpen)
         Presentation.CardAlert -> alertCardHeight(content)
         Presentation.WideAlert -> WideHeight
         Presentation.FaceId -> RestingHeight
@@ -898,7 +949,17 @@ fun DynamicIsland(
                 blurOn = blurOn,
                 modifier = Modifier.fillMaxSize(),
             ) { state, emerge ->
-                Body(state, emerge, onAction, onSeek)
+                Body(
+                    state = state,
+                    emerge = emerge,
+                    onAction = onAction,
+                    onSeek = onSeek,
+                    onCloseDrawer = { setExpanded(false) },
+                    onNoticeReplyChange = { open ->
+                        noticeReplyOpen = open
+                        IslandController.setFocus(open)
+                    },
+                )
             }
         }
     }
@@ -1196,6 +1257,7 @@ private fun compactKind(content: IslandContent): String = when (content) {
     is IslandContent.Call -> "call"
     is IslandContent.Charging -> "charging"
     is IslandContent.Timer -> "timer"
+    is IslandContent.Stopwatch -> "stopwatch"
     is IslandContent.Notice -> "notice"
     is IslandContent.Status -> "status"
     is IslandContent.Live -> "live"
@@ -1206,14 +1268,23 @@ private fun compactKind(content: IslandContent): String = when (content) {
  * at the top centre. Music is the tall one (song, scrub bar, controls); the
  * rest are a single row.
  */
-private fun expandedHeight(content: IslandContent): Dp = when (content) {
-    IslandContent.Idle -> 84.dp
+private fun expandedHeight(
+    content: IslandContent,
+    noticeHasActions: Boolean = false,
+    noticeReplyOpen: Boolean = false,
+): Dp = when (content) {
+    IslandContent.Idle -> 108.dp
     is IslandContent.Music -> 194.dp
     // Ringing: one row with Decline / Answer. Live call: a second row of Mute, Speaker, Hold, End.
     is IslandContent.Call -> if (content.incoming) 92.dp else 146.dp
     is IslandContent.Charging -> 92.dp
     is IslandContent.Timer -> 96.dp
-    is IslandContent.Notice -> 116.dp
+    is IslandContent.Stopwatch -> if (content.laps.isNotEmpty()) 118.dp else 96.dp
+    is IslandContent.Notice -> when {
+        noticeReplyOpen -> 158.dp
+        noticeHasActions -> 144.dp
+        else -> 116.dp
+    }
     is IslandContent.Status -> when {
         content.action == StatusAction.PlayMusic -> 92.dp
         // The tall torch card with its brightness bar (phones that can dim the torch).
@@ -1242,6 +1313,8 @@ private fun Body(
     emerge: Float,
     onAction: (IslandAction) -> Unit,
     onSeek: (Long) -> Unit,
+    onCloseDrawer: () -> Unit = {},
+    onNoticeReplyChange: (Boolean) -> Unit = {},
 ) {
     when (state.presentation) {
         Presentation.Resting -> Unit
@@ -1252,9 +1325,13 @@ private fun Body(
         Presentation.WideAlert -> WideAlertBody(state.content, emerge)
         Presentation.CardAlert -> {
             val c = state.content
-            if (c is IslandContent.Notice) ExpandedNotice(c, onAction) else Expanded(c, onAction, onSeek)
+            if (c is IslandContent.Notice) {
+                ExpandedNotice(c, onAction, showActions = false, onReplyOpenChange = onNoticeReplyChange)
+            } else {
+                Expanded(c, onAction, onSeek, onCloseDrawer, onNoticeReplyChange)
+            }
         }
-        Presentation.Expanded -> Expanded(state.content, onAction, onSeek)
+        Presentation.Expanded -> Expanded(state.content, onAction, onSeek, onCloseDrawer, onNoticeReplyChange)
     }
 }
 
@@ -1496,6 +1573,20 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
             )
         }
 
+        is IslandContent.Stopwatch -> {
+            val elapsed by rememberStopwatchElapsed(content)
+            Split(
+                emerge,
+                leading = { Glyph(GlyphKind.Clock, IosOrange, 16.dp) },
+                trailing = {
+                    SmallLabel(
+                        StopwatchMath.formatCompact(elapsed),
+                        if (content.running) IosOrange else MutedWhite,
+                    )
+                },
+            )
+        }
+
         // iOS shows only the app's icon in the compact island for a
         // notification; the words wait for the expanded card.
         is IslandContent.Notice -> Split(
@@ -1622,6 +1713,47 @@ private fun WideAlertBody(content: IslandContent, emerge: Float) {
                 }
             }
 
+            // Volume / Brightness HUD: smooth animated bar on the right of the camera.
+            StatusKind.Volume, StatusKind.Brightness -> {
+                val target = (content.level ?: 0f).coerceIn(0f, 1f)
+                val level by animateFloatAsState(target, tween(110), label = "hudLevel")
+                val tint = content.accent
+                Split(
+                    emerge,
+                    leading = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusIcon(content.kind, content.detail, tint, 18.dp)
+                            Spacer(Modifier.width(6.dp))
+                            AlertLabel(
+                                if (content.kind == StatusKind.Brightness) "Bright" else content.title,
+                                Color.White,
+                            )
+                        }
+                    },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .width(58.dp)
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(level)
+                                        .clip(CircleShape)
+                                        .background(tint),
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            SmallLabel(content.detail, tint)
+                        }
+                    },
+                )
+            }
+
             // A watch or accessory: its symbol and name left, Connected right.
             StatusKind.Bluetooth -> Split(
                 emerge,
@@ -1704,6 +1836,7 @@ private fun BubbleContent(content: IslandContent) {
             val remaining by rememberRemaining(content)
             TimerRing(remaining.toFloat() / content.totalMs.coerceAtLeast(1L), IosOrange, 20.dp)
         }
+        is IslandContent.Stopwatch -> Glyph(GlyphKind.Clock, if (content.running) IosOrange else MutedWhite, 16.dp)
         is IslandContent.Status -> StatusIcon(content.kind, content.detail, content.accent, 15.dp)
         is IslandContent.Charging -> if (content.paused) {
             Glyph(GlyphKind.Pause, IosOrange, 13.dp)
@@ -1724,19 +1857,92 @@ private fun Expanded(
     content: IslandContent,
     onAction: (IslandAction) -> Unit,
     onSeek: (Long) -> Unit,
+    onCloseDrawer: () -> Unit = {},
+    onNoticeReplyChange: (Boolean) -> Unit = {},
 ) {
     when (content) {
-        IslandContent.Idle -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No live activity", color = MutedWhite, fontSize = 11.sp)
-        }
+        IslandContent.Idle -> ExpandedIdleDrawer(onAction, onCloseDrawer)
 
         is IslandContent.Music -> ExpandedMusic(content, onAction, onSeek)
         is IslandContent.Call -> ExpandedCall(content, onAction)
         is IslandContent.Charging -> ExpandedCharging(content)
         is IslandContent.Timer -> ExpandedTimer(content, onAction)
-        is IslandContent.Notice -> ExpandedNotice(content, onAction)
+        is IslandContent.Stopwatch -> ExpandedStopwatch(content, onAction)
+        is IslandContent.Notice -> ExpandedNotice(content, onAction, showActions = true, onReplyOpenChange = onNoticeReplyChange)
         is IslandContent.Status -> ExpandedStatus(content, onAction)
         is IslandContent.Live -> ExpandedLive(content, onAction)
+    }
+}
+
+/** Quick utility drawer when the resting island is tapped. */
+@Composable
+private fun ExpandedIdleDrawer(onAction: (IslandAction) -> Unit, onClose: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = CardSide - 2.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DrawerTile("Stopwatch", IosOrange.copy(alpha = 0.24f), IosOrange, GlyphKind.Clock) {
+            onClose()
+            onAction(IslandAction.StartStopwatch)
+        }
+        DrawerTextTile("5m Timer", Color(0xFF0A84FF).copy(alpha = 0.24f), Color(0xFF0A84FF), "5m") {
+            onClose()
+            onAction(IslandAction.StartQuickTimer5m)
+        }
+        DrawerTile("Torch", Color(0xFFFFD60A).copy(alpha = 0.22f), Color(0xFFFFD60A), GlyphKind.Torch) {
+            onClose()
+            onAction(IslandAction.ToggleTorch)
+        }
+        DrawerTextTile("Shot", Color.White.copy(alpha = 0.16f), Color.White, "\u25A3") {
+            onClose()
+            onAction(IslandAction.Screenshot)
+        }
+    }
+}
+
+@Composable
+private fun DrawerTile(
+    label: String,
+    bg: Color,
+    fg: Color,
+    glyph: GlyphKind,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        RoundButton(glyph, 46.dp, bg, iconColor = fg, onClick = onClick)
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = MutedWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DrawerTextTile(
+    label: String,
+    bg: Color,
+    fg: Color,
+    badge: String,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(badge, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = TabularDigits)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = MutedWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -1779,12 +1985,14 @@ private fun ExpandedMusic(
                     overflow = TextOverflow.Ellipsis,
                 )
                 // Where the sound plays: Phone, or the buds / speaker (tap AirPlay to change).
-                val output by com.liquidglass.suite.dynamicbar.sources.AudioRoute.output.collectAsState()
+                val output by AudioRoute.output.collectAsState()
+                val battery by AudioRoute.battery.collectAsState()
+                val outputText = if (battery != null) "$output \u00b7 $battery%" else output
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Glyph(GlyphKind.AirPlay, content.accent, 11.dp)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = output,
+                        text = outputText,
                         color = content.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -2059,15 +2267,17 @@ private fun ExpandedCharging(content: IslandContent.Charging) {
                 maxLines = 1,
             )
             Text(
-                text = when {
-                    content.full -> "You can unplug"
-                    content.paused -> "Paused to protect the battery"
-                    content.wireless -> "On the charging pad"
-                    else -> "Plugged in"
-                },
+                text = BatteryRules.chargeSubtitle(
+                    full = content.full,
+                    paused = content.paused,
+                    wireless = content.wireless,
+                    watts = content.watts,
+                    etaText = content.etaText,
+                ),
                 color = MutedWhite,
                 fontSize = 13.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Text(
@@ -2128,60 +2338,250 @@ private fun ExpandedTimer(content: IslandContent.Timer, onAction: (IslandAction)
     }
 }
 
-/** iPhone notification card: app icon, app name and "now", the sender in bold and the message, Open on the right. */
 @Composable
-private fun ExpandedNotice(content: IslandContent.Notice, onAction: (IslandAction) -> Unit) {
-    // iOS: the app icon pops, then app name, title and message rise in one
-    // after another, and the button lands last.
-    Row(
+private fun ExpandedStopwatch(content: IslandContent.Stopwatch, onAction: (IslandAction) -> Unit) {
+    val elapsed by rememberStopwatchElapsed(content)
+    Column(
         Modifier
             .fillMaxSize()
-            .padding(start = CardSide - 4.dp, end = CardSide - 6.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = CardSide - 2.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 44.dp, 11.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            StaggerIn(0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = content.app,
-                        color = MutedWhite,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(text = "now", color = MutedWhite, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PopIn(delayMs = 90L, from = 0.5f) {
+                RoundButton(
+                    if (content.running) GlyphKind.Pause else GlyphKind.Play,
+                    50.dp,
+                    IosOrange.copy(alpha = 0.26f),
+                    iconColor = IosOrange,
+                ) { onAction(IslandAction.ToggleStopwatch) }
+            }
+            Spacer(Modifier.width(12.dp))
+            PopIn(delayMs = 130L, from = 0.5f) {
+                if (content.running) {
+                    Box(
+                        Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onAction(IslandAction.LapStopwatch) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Lap", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    RoundButton(GlyphKind.Close, 50.dp, Color.White.copy(alpha = 0.2f), iconColor = Color.White) {
+                        onAction(IslandAction.ResetStopwatch)
+                    }
                 }
             }
-            StaggerIn(1) {
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = content.title,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = if (content.running) "Stopwatch" else "Paused",
+                    color = IosOrange,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = StopwatchMath.formatExpanded(elapsed),
+                    color = IosOrange.copy(alpha = if (content.running) 1f else 0.7f),
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Light,
+                    style = TabularDigits,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (content.body.isNotEmpty()) {
-                StaggerIn(2) {
+        }
+        val latestLap = content.laps.firstOrNull()
+        if (latestLap != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Lap ${content.laps.size} \u00b7 ${StopwatchMath.formatExpanded(latestLap)}",
+                color = MutedWhite,
+                fontSize = 12.sp,
+                style = TabularDigits,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** iPhone notification card: app icon, app name and "now", the sender in bold, message, and quick actions / inline reply. */
+@Composable
+private fun ExpandedNotice(
+    content: IslandContent.Notice,
+    onAction: (IslandAction) -> Unit,
+    showActions: Boolean = true,
+    onReplyOpenChange: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val actions = remember(content.key, showActions) {
+        if (showActions) NotificationRelay.actionsFor(content.key).take(2) else emptyList()
+    }
+    var replying by remember(content.key) { mutableStateOf<NoticeAction?>(null) }
+    var draft by remember(content.key) { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(replying) {
+        onReplyOpenChange(replying != null)
+        if (replying != null) {
+            delay(80L)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    DisposableEffect(content.key) {
+        onDispose { onReplyOpenChange(false) }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = CardSide - 4.dp, end = CardSide - 6.dp, top = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 44.dp, 11.dp) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                StaggerIn(0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = content.app,
+                            color = MutedWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = "now", color = MutedWhite, fontSize = 12.sp)
+                    }
+                }
+                StaggerIn(1) {
                     Text(
-                        text = content.body,
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 14.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 2,
+                        text = content.title,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (content.body.isNotEmpty()) {
+                    StaggerIn(2) {
+                        Text(
+                            text = content.body,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            maxLines = if (actions.isNotEmpty() || replying != null) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            PopIn(delayMs = 240L, from = 0.6f) { Pill("Open") { onAction(IslandAction.OpenSource) } }
+        }
+
+        val reply = replying
+        if (reply != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontFamily = AppFont),
+                    cursorBrush = SolidColor(Color(0xFF0A84FF)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        val trimmed = draft.trim()
+                        if (trimmed.isNotEmpty() && NoticeActions.perform(context, reply, trimmed)) {
+                            replying = null
+                            onReplyOpenChange(false)
+                            Toast.makeText(context, "Sent", Toast.LENGTH_SHORT).show()
+                            onAction(IslandAction.DismissNotice)
+                        }
+                    }),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                    decorationBox = { inner ->
+                        if (draft.isEmpty()) Text(reply.title, color = MutedWhite, fontSize = 14.sp)
+                        inner()
+                    },
+                )
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable {
+                            replying = null
+                            onReplyOpenChange(false)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Text("\u2715", color = MutedWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (draft.isBlank()) Color.White.copy(alpha = 0.15f) else Color(0xFF0A84FF))
+                        .clickable(enabled = draft.isNotBlank()) {
+                            val trimmed = draft.trim()
+                            if (NoticeActions.perform(context, reply, trimmed)) {
+                                replying = null
+                                onReplyOpenChange(false)
+                                Toast.makeText(context, "Sent", Toast.LENGTH_SHORT).show()
+                                onAction(IslandAction.DismissNotice)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Text("\u2191", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            }
+        } else if (actions.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEach { noticeAction ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.13f))
+                            .clickable {
+                                if (noticeAction.isReply) {
+                                    replying = noticeAction
+                                } else if (NoticeActions.perform(context, noticeAction, null)) {
+                                    onAction(IslandAction.DismissNotice)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            noticeAction.title,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        PopIn(delayMs = 240L, from = 0.6f) { Pill("Open") { onAction(IslandAction.OpenSource) } }
     }
 }
 
@@ -2240,6 +2640,24 @@ private fun ExpandedStatus(content: IslandContent.Status, onAction: (IslandActio
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (content.level != null) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(content.level.coerceIn(0f, 1f))
+                            .clip(CircleShape)
+                            .background(content.accent),
+                    )
+                }
             }
         }
         val action = content.action
@@ -2365,7 +2783,26 @@ private fun statusGlyph(kind: StatusKind): GlyphKind = when (kind) {
     StatusKind.Code -> GlyphKind.Key
     StatusKind.Focus -> GlyphKind.Moon
     StatusKind.Unplugged -> GlyphKind.Battery
-    StatusKind.Bluetooth, StatusKind.Hotspot, StatusKind.Payment, StatusKind.FindMy -> GlyphKind.Shield
+    StatusKind.Bluetooth, StatusKind.Hotspot, StatusKind.Payment, StatusKind.FindMy,
+    StatusKind.Volume, StatusKind.Brightness,
+    -> GlyphKind.Shield
+}
+
+@Composable
+private fun rememberStopwatchElapsed(stopwatch: IslandContent.Stopwatch): State<Long> {
+    val state = remember(stopwatch) {
+        mutableLongStateOf(stopwatch.elapsedAt(SystemClock.elapsedRealtime()))
+    }
+    val screenOn by ScreenState.on.collectAsState()
+    LaunchedEffect(stopwatch, screenOn) {
+        state.longValue = stopwatch.elapsedAt(SystemClock.elapsedRealtime())
+        if (!stopwatch.running || !screenOn) return@LaunchedEffect
+        while (true) {
+            delay(80L)
+            state.longValue = stopwatch.elapsedAt(SystemClock.elapsedRealtime())
+        }
+    }
+    return state
 }
 
 /* ------------------------------------------------------------------ */

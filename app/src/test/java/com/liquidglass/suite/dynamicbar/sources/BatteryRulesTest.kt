@@ -105,4 +105,30 @@ class BatteryRulesTest {
         assertFalse(BatteryRules.settling(pluggedNow = false, msSinceUnplug = 300L))
         assertFalse(BatteryRules.settling(pluggedNow = true, msSinceUnplug = -1L))
     }
+
+    @Test
+    fun `estimateWatts handles microamp vs milliamp and rejects bogus zero readings`() {
+        assertNull(BatteryRules.estimateWatts(currentUa = 0, voltageMv = 4200))
+        assertEquals(18, BatteryRules.estimateWatts(currentUa = 4_200_000, voltageMv = 4200))
+        // Some phones report negative current while charging and positive voltage in mV.
+        assertEquals(25, BatteryRules.estimateWatts(currentUa = -5_000_000, voltageMv = 5000))
+        // Devices reporting mA instead of uA still yield reasonable watt estimate.
+        assertEquals(15, BatteryRules.estimateWatts(currentUa = 3_000, voltageMv = 5000))
+    }
+
+    @Test
+    fun `formatChargeEta and chargeSubtitle produce concise copy`() {
+        assertNull(BatteryRules.formatChargeEta(0L))
+        assertEquals("45m to full", BatteryRules.formatChargeEta(45 * 60_000L))
+        assertEquals("1h 20m to full", BatteryRules.formatChargeEta(80 * 60_000L))
+        assertEquals("2h to full", BatteryRules.formatChargeEta(120 * 60_000L))
+        assertEquals(
+            "33W \u00b7 24m to full",
+            BatteryRules.chargeSubtitle(full = false, paused = false, wireless = false, watts = 33, etaText = "24m to full"),
+        )
+        assertEquals(
+            "You can unplug",
+            BatteryRules.chargeSubtitle(full = true, paused = false, wireless = false, watts = 33, etaText = "1m to full"),
+        )
+    }
 }

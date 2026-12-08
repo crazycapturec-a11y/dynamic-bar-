@@ -77,6 +77,10 @@ sealed interface IslandContent {
         val wireless: Boolean = false,
         /** Plugged in but not charging (battery protection, too warm): "Charging On Hold". */
         val paused: Boolean = false,
+        /** Estimated charge power in watts when reported by the device. */
+        val watts: Int? = null,
+        /** Formatted time-to-full string (e.g. "~18 min left"), if known. */
+        val etaText: String? = null,
     ) : IslandContent
 
     /** Both times are [SystemClock.elapsedRealtime] based, so clock changes cannot break it. */
@@ -87,6 +91,17 @@ sealed interface IslandContent {
         val pausedLeftMs: Long = -1L,
     ) : IslandContent {
         val paused: Boolean get() = pausedLeftMs >= 0L
+    }
+
+    /** Built-in stopwatch running directly in the island (no external Clock app needed). */
+    data class Stopwatch(
+        val startedAt: Long,
+        val accumulatedMs: Long = 0L,
+        val running: Boolean = true,
+        val laps: List<Long> = emptyList(),
+    ) : IslandContent {
+        fun elapsedAt(now: Long): Long =
+            accumulatedMs + if (running) (now - startedAt).coerceAtLeast(0L) else 0L
     }
 
     data class Notice(
@@ -138,6 +153,8 @@ sealed interface IslandContent {
         val action: StatusAction? = null,
         /** Album art for the “Play” suggestion when headphones connect. */
         val artwork: ImageBitmap? = null,
+        /** 0..1 level for Volume / Brightness HUD bars. */
+        val level: Float? = null,
     ) : IslandContent
 }
 
@@ -153,6 +170,8 @@ enum class StatusKind(val priority: Int, val lingering: Boolean) {
     LowBattery(1, lingering = true),
     Torch(2, lingering = true),
     Ringer(3, lingering = false),
+    Volume(3, lingering = false),
+    Brightness(3, lingering = false),
     Headset(4, lingering = false),
     Vpn(5, lingering = false),
     /** A security code (OTP) from a message, with Copy. */
@@ -211,6 +230,7 @@ internal fun pickContent(
     notice: IslandContent.Notice?,
     statuses: Collection<IslandContent.Status>,
     live: IslandContent.Live? = null,
+    stopwatch: IslandContent.Stopwatch? = null,
 ): IslandContent {
     val short = statuses.filterNot { it.kind.lingering }.minByOrNull { it.kind.priority }
     val lingering = statuses.filter { it.kind.lingering }.minByOrNull { it.kind.priority }
@@ -223,6 +243,7 @@ internal fun pickContent(
         charging != null -> charging
         live != null -> live
         timer != null -> timer
+        stopwatch != null -> stopwatch
         lingering != null -> lingering
         media != null -> media
         else -> IslandContent.Idle
@@ -242,7 +263,8 @@ internal fun pickSecondary(
     timer: IslandContent.Timer?,
     statuses: Collection<IslandContent.Status>,
     live: IslandContent.Live? = null,
-): IslandContent? = pickExtras(primary, media, call, timer, statuses, live).firstOrNull()
+    stopwatch: IslandContent.Stopwatch? = null,
+): IslandContent? = pickExtras(primary, media, call, timer, statuses, live, stopwatch = stopwatch).firstOrNull()
 
 /**
  * iOS 27 shows up to three live activities at once: the island plus a bubble
@@ -258,10 +280,11 @@ internal fun pickExtras(
     max: Int = 2,
     /** Every other running live activity (a ride and a timer and a share at once). */
     moreLives: Collection<IslandContent.Live> = emptyList(),
+    stopwatch: IslandContent.Stopwatch? = null,
 ): List<IslandContent> {
     val torch = statuses.firstOrNull { it.kind == StatusKind.Torch }
     val others = moreLives.filter { it.key != live?.key }.sortedBy { it.kind.priority }
-    val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, torch) + others
+    val candidates = listOfNotNull(call, live, media?.takeIf { it.playing }, timer, stopwatch, torch) + others
     val picked = mutableListOf<IslandContent>()
     for (candidate in candidates) {
         if (picked.size >= max) break
@@ -289,9 +312,49 @@ internal fun activityId(content: IslandContent): String = when (content) {
     is IslandContent.Call -> "call"
     is IslandContent.Charging -> "charging"
     is IslandContent.Timer -> "timer"
+    is IslandContent.Stopwatch -> "stopwatch"
     is IslandContent.Notice -> "notice"
     is IslandContent.Status -> "status:" + content.kind.name
     is IslandContent.Live -> "live:" + content.key
+}
+
+/** Pure stopwatch state transitions and formatting, kept free of Android types for tests. */
+internal object StopwatchMath {
+    fun start(now: Long): IslandContent.Stopwatch =
+        IslandContent.Stopwatch(startedAt = now, accumulatedMs = 0L, running = true, laps = emptyList())
+
+    fun toggle(current: IslandContent.Stopwatch, now: Long): IslandContent.Stopwatch =
+        if (current.running) {
+            current.copy(accumulatedMs = current.elapsedAt(now), running = false)
+        } else {
+            current.copy(startedAt = now, running = true)
+        }
+
+    fun lap(current: IslandContent.Stopwatch, now: Long): IslandContent.Stopwatch {
+        val elapsed = current.elapsedAt(now)
+        return current.copy(laps = (listOf(elapsed) + current.laps).take(20))
+    }
+
+    fun formatCompact(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
+
+    fun formatExpanded(ms: Long): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val totalSec = clamped / 1000L
+        val tenths = (clamped % 1000L) / 100L
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        return String.format(java.util.Locale.US, "%02d:%02d.%d", mins, secs, tenths)
+    }
 }
 
 /**
@@ -337,6 +400,7 @@ object IslandController {
     private val call = MutableStateFlow<IslandContent.Call?>(null)
     private val charging = MutableStateFlow<IslandContent.Charging?>(null)
     private val timer = MutableStateFlow<IslandContent.Timer?>(null)
+    private val stopwatch = MutableStateFlow<IslandContent.Stopwatch?>(null)
     private val notice = MutableStateFlow<IslandContent.Notice?>(null)
     private val statuses = MutableStateFlow<Map<StatusKind, IslandContent.Status>>(emptyMap())
     private val lives = MutableStateFlow<Map<String, IslandContent.Live>>(emptyMap())
@@ -346,23 +410,32 @@ object IslandController {
 
     private var timerJob: Job? = null
 
+    /** True while an inline reply box inside ExpandedNotice needs the soft keyboard. */
+    private val _wantsFocus = MutableStateFlow(false)
+    val wantsFocus: StateFlow<Boolean> = _wantsFocus.asStateFlow()
+
+    /** True while ExpandedNotice is open/replying so the auto-dismiss timer pauses. */
+    private val _noticeHold = MutableStateFlow(false)
+    val noticeHold: StateFlow<Boolean> = _noticeHold.asStateFlow()
+
     /** Bumped when the island should fold back to its resting pill (e.g. a tap outside it). */
     private val _collapseRequests = MutableStateFlow(0)
     val collapseRequests: StateFlow<Int> = _collapseRequests.asStateFlow()
 
     private val alerts = combine(notice, statuses, live) { n, s, l -> Triple(n, s.values, l) }
+    private val clocks = combine(timer, stopwatch) { t, sw -> t to sw }
 
     /** The island's own choice, before the user's swipe / bubble tap (see [arrange]). */
     private val baseContent: StateFlow<IslandContent> =
-        combine(media, call, charging, timer, alerts) { m, c, ch, t, (n, s, l) ->
-            pickContent(m, c, ch, t, n, s, l)
+        combine(media, call, charging, clocks, alerts) { m, c, ch, (t, sw), (n, s, l) ->
+            pickContent(m, c, ch, t, n, s, l, stopwatch = sw)
         }.stateIn(scope, SharingStarted.Eagerly, IslandContent.Idle)
 
-    private val longRunning = combine(timer, statuses, live) { t, s, l -> Triple(t, s.values, l) }
+    private val longRunning = combine(clocks, statuses, live) { (t, sw), s, l -> Triple(t to sw, s.values, l) }
 
     private val baseExtras: StateFlow<List<IslandContent>> =
-        combine(baseContent, media, call, longRunning, lives) { primary, m, c, (t, s, l), all ->
-            pickExtras(primary, m, c, t, s, l, moreLives = all.values)
+        combine(baseContent, media, call, longRunning, lives) { primary, m, c, (clk, s, l), all ->
+            pickExtras(primary, m, c, clk.first, s, l, moreLives = all.values, stopwatch = clk.second)
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** The activity the user swiped to or tapped (its [activityId]), null = the normal order. */
@@ -579,10 +652,12 @@ object IslandController {
         alertMs: Long = WIDE_ALERT_MS,
         wireless: Boolean = false,
         paused: Boolean = false,
+        watts: Int? = null,
+        etaText: String? = null,
     ) {
         // Same plug-in session keeps its start time, so its alert does not replay.
         val since = charging.value?.since ?: SystemClock.elapsedRealtime()
-        charging.value = IslandContent.Charging(percent, fast, full, since, alertMs, wireless, paused)
+        charging.value = IslandContent.Charging(percent, fast, full, since, alertMs, wireless, paused, watts, etaText)
     }
 
     fun clearCharging() {
@@ -598,6 +673,16 @@ object IslandController {
 
     fun clearNotice() {
         notice.value = null
+        _noticeHold.value = false
+        _wantsFocus.value = false
+    }
+
+    fun setFocus(focus: Boolean) {
+        _wantsFocus.value = focus
+    }
+
+    fun setNoticeHold(hold: Boolean) {
+        _noticeHold.value = hold
     }
 
     fun showStatus(status: IslandContent.Status) {
@@ -682,6 +767,25 @@ object IslandController {
         timerJob?.cancel()
         timerJob = null
         timer.value = null
+    }
+
+    fun startStopwatch() {
+        stopwatch.value = StopwatchMath.start(SystemClock.elapsedRealtime())
+    }
+
+    fun toggleStopwatch() {
+        val current = stopwatch.value ?: return
+        stopwatch.value = StopwatchMath.toggle(current, SystemClock.elapsedRealtime())
+    }
+
+    fun lapStopwatch() {
+        val current = stopwatch.value ?: return
+        if (!current.running) return
+        stopwatch.value = StopwatchMath.lap(current, SystemClock.elapsedRealtime())
+    }
+
+    fun resetStopwatch() {
+        stopwatch.value = null
     }
 
     private const val TIMER_DONE_SHOW_MS = 60_000L

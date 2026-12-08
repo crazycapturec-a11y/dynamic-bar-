@@ -47,7 +47,7 @@ object SystemEvents {
         val app = context.applicationContext
         HotspotWatch.stop(app)
         AccessoryWatch.stop(app)
-        AudioRoute.stop()
+        AudioRoute.stop(app)
     }
 
     /**
@@ -282,13 +282,22 @@ private object AccessoryWatch {
 /* ------------------------------------------------------------------ */
 
 object AudioRoute {
+    private const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+
     private val _output = MutableStateFlow("Phone")
 
     /** \"Phone\", or the buds / speaker / headphones the sound plays on. */
     val output: StateFlow<String> = _output.asStateFlow()
 
+    private val _battery = MutableStateFlow<Int?>(null)
+
+    /** Battery percentage of the active Bluetooth audio output, when reported by the device. */
+    val battery: StateFlow<Int?> = _battery.asStateFlow()
+
+    private var appContext: Context? = null
     private var manager: AudioManager? = null
     private var callback: AudioDeviceCallback? = null
+    private var batteryReceiver: BroadcastReceiver? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private val External = setOf(
@@ -298,9 +307,19 @@ object AudioRoute {
         AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL, AudioDeviceInfo.TYPE_HDMI,
     )
 
+    private val BluetoothOutputs = setOf(
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_HEARING_AID,
+    )
+
     fun start(context: Context) {
         if (callback != null) return
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val app = context.applicationContext
+        appContext = app
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val cb = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -310,21 +329,31 @@ object AudioRoute {
             callback = cb
             refresh()
         }
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) = refreshBattery()
+        }
+        runCatching {
+            ContextCompat.registerReceiver(app, r, IntentFilter(ACTION_BATTERY_LEVEL_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        }.onSuccess { batteryReceiver = r }
     }
 
-    fun stop() {
+    fun stop(context: Context) {
         val audio = manager
         val cb = callback
         if (audio != null && cb != null) runCatching { audio.unregisterAudioDeviceCallback(cb) }
+        batteryReceiver?.let { runCatching { context.applicationContext.unregisterReceiver(it) } }
+        batteryReceiver = null
         manager = null
         callback = null
+        appContext = null
+        _battery.value = null
     }
 
     private fun refresh() {
         val audio = manager ?: return
         val devices = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
         val device = devices.firstOrNull { it.type in External }
-        _output.value = when {
+        val name = when {
             device == null -> "Phone"
             device.productName.isNullOrBlank() || device.productName.toString() == "null" -> when (device.type) {
                 AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Headphones"
@@ -333,5 +362,26 @@ object AudioRoute {
             }
             else -> device.productName.toString()
         }
+        _output.value = name
+        if (device != null && device.type in BluetoothOutputs) {
+            refreshBattery(name)
+            handler.postDelayed({ refreshBattery() }, 1_200L)
+        } else {
+            _battery.value = null
+        }
+    }
+
+    private fun refreshBattery(label: String = _output.value) {
+        val ctx = appContext ?: return
+        if (label == "Phone" || label == "Headphones" || label == "TV") {
+            _battery.value = null
+            return
+        }
+        val devices = runCatching {
+            com.liquidglass.suite.lockscreen.LockData.bluetoothDevices(ctx)
+        }.getOrDefault(emptyList())
+        val match = devices.firstOrNull { it.name.equals(label, ignoreCase = true) }
+            ?: devices.firstOrNull { it.kind == com.liquidglass.suite.lockscreen.BtDevice.Kind.Headphones }
+        _battery.value = match?.percent
     }
 }
