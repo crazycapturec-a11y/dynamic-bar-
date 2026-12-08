@@ -792,15 +792,40 @@ class IslandService : Service() {
         // handler), it would sit there frozen and ignore every touch. Rebuild it.
         val heal = CoroutineExceptionHandler { _, error ->
             Log.w("IslandService", "Island stopped; rebuilding it", error)
+            noteIslandStop(error)
             rebuildSoon(created)
         }
         val job = CoroutineScope(context + heal).launch { created.runRecomposeAndApplyChanges() }
         job.invokeOnCompletion { cause ->
-            if (cause != null && cause !is CancellationException) rebuildSoon(created)
+            if (cause != null && cause !is CancellationException) {
+                noteIslandStop(cause)
+                rebuildSoon(created)
+            }
         }
         recomposerJob = job
         recomposer = created
         return created
+    }
+
+    /**
+     * Records why the island's composition stopped, in the Helper report, where
+     * the user can copy it: the exception class, its message and the first
+     * frames. Without this a recovering island leaves no trace anywhere except
+     * logcat, which needs a cable.
+     */
+    private fun noteIslandStop(error: Throwable?) {
+        if (error == null) return
+        runCatching {
+            val frames = error.stackTraceToString()
+                .lineSequence()
+                .filter { it.isNotBlank() }
+                .take(6)
+                .joinToString(" · ")
+            com.liquidglass.suite.ui.HelperLog.note(
+                this,
+                "Island stopped (${error.javaClass.simpleName}: ${error.message ?: "no message"}): $frames",
+            )
+        }
     }
 
     private var rebuilds = 0
@@ -815,7 +840,15 @@ class IslandService : Service() {
                 rebuildWindowStart = now
                 rebuilds = 0
             }
-            if (++rebuilds > 5) return@post
+            if (++rebuilds > 5) {
+                runCatching {
+                    com.liquidglass.suite.ui.HelperLog.note(
+                        this,
+                        "Island gave up rebuilding: 5 stops within a minute",
+                    )
+                }
+                return@post
+            }
             detachOverlay()
             attachOverlay()
         }
