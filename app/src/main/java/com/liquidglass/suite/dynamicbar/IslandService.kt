@@ -445,7 +445,9 @@ class IslandService : Service() {
         // that keeps an app-overlay window touchable at all times.
         fixedWidth = steady
         val layout = WindowManager.LayoutParams(
-            if (fixedWidth) CutoutAnchor.screenSize(this).first else WindowManager.LayoutParams.WRAP_CONTENT,
+            // Sized by hand anyway (see setIslandWidth), so start at the resting
+            // bucket: no resize is needed for the first dot or glow either.
+            if (fixedWidth) CutoutAnchor.screenSize(this).first else restingBucketWidth(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -594,7 +596,9 @@ class IslandService : Service() {
         val manager = windowManager ?: return
         if (fixedWidth && touchView != null) return
         val touchThrough = draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
-        if (!touchThrough && draw.width != WindowManager.LayoutParams.WRAP_CONTENT) return
+        // Touchable already: it may have a sized window (the resting bucket)
+        // rather than a wrap-content one and still take its own taps.
+        if (!touchThrough) return
         fixedWidth = false
         draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -723,21 +727,44 @@ class IslandService : Service() {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
         val width = widthPx.coerceIn(dp(40), screenWidth)
         wantedWidth = width
-        if (width > layout.width) {
-            view.removeCallbacks(shrinkWindow)
-            if (width - layout.width < WidthStep) return
-            applyIslandWidth(view, layout, width)
-        } else if (width < layout.width) {
-            view.removeCallbacks(shrinkWindow)
-            view.postDelayed(shrinkWindow, ShrinkDelay)
+        val bucket = restingBucketWidth()
+        when (IslandWindowWidth.decide(layout.width, width, bucket, WidthStep)) {
+            IslandWindowWidth.Action.Grow -> {
+                view.removeCallbacks(shrinkWindow)
+                applyIslandWidth(view, layout, IslandWindowWidth.target(width, bucket, WidthStep))
+            }
+            IslandWindowWidth.Action.Shrink -> {
+                view.removeCallbacks(shrinkWindow)
+                view.postDelayed(shrinkWindow, ShrinkDelay)
+            }
+            IslandWindowWidth.Action.Hold -> view.removeCallbacks(shrinkWindow)
         }
     }
 
-    /** Shrinks the window back to what the resting island needs, after the motion. */
+    /**
+     * The width the small island always gets: the resting pill plus the room the
+     * privacy dot, the Siri glow and a small pill need. The window is never
+     * narrower than this, so those ambient changes do not resize it at all —
+     * and a resize is what the system paints at the old left edge for a frame,
+     * which reads as the island dancing sideways.
+     */
+    private fun restingBucketWidth(): Int {
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val scale = IslandPrefs.widthScaleFor(
+            IslandPrefs.geometry.value,
+            IslandPrefs.autoSize.value,
+            resources.configuration.screenWidthDp,
+        )
+        val resting = IslandSizing.RESTING_WIDTH_DP * scale * resources.displayMetrics.density
+        return (resting + dp(RestingExtraDp)).toInt().coerceIn(dp(40), screenWidth)
+    }
+
+    /** Shrinks the window back to the resting bucket, after the motion. */
     private val shrinkWindow = Runnable {
         val view = composeView ?: return@Runnable
         val layout = params ?: return@Runnable
-        if (wantedWidth in 1 until layout.width) applyIslandWidth(view, layout, wantedWidth)
+        val target = IslandWindowWidth.target(wantedWidth, restingBucketWidth(), WidthStep)
+        if (target < layout.width) applyIslandWidth(view, layout, target)
     }
 
     private fun applyIslandWidth(
@@ -752,6 +779,9 @@ class IslandService : Service() {
 
     /** How much the window may grow in one step; see [setIslandWidth]. */
     private val WidthStep by lazy { dp(48) }
+
+    /** Room kept around the resting pill for the dot, the glow and a small pill. */
+    private val RestingExtraDp = 40
 
     /** How long the island must stay narrow before the window shrinks. */
     private val ShrinkDelay = 650L

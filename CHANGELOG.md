@@ -3,6 +3,10 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.66
+
+- Fix: the island stops dancing sideways again. On a phone without the depth helper the island's window was still resized to its exact width, so every small change - the privacy dot, the Siri glow, a compact pill coming and going - re-laid the window out, and Android paints a resized overlay at its old left edge for a frame. The window now starts, and stays, at one resting width that has room for all of those, and only a card that really needs the room widens it (in whole steps), returning to the same width afterwards. A flip between two small sizes now asks for the same width twice, so nothing moves.
+
 ## 1.65
 
 - Fix: Control Centre switches now work on a phone that is not in English. The helper looked for English words ("Wi-Fi", "Bluetooth") in the phone's panel, so on a Tamil, Hindi or any translated panel it found nothing and every switch failed. It now matches the tile's resource id, which is never translated, and keeps the words only as a fallback.
