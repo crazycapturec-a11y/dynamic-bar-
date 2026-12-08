@@ -50,6 +50,13 @@
   .badges{display:flex;gap:8px;justify-content:center;margin-top:22px;flex-wrap:wrap}
   .badge{font-size:11.5px;font-weight:700;letter-spacing:.4px;color:#c9d3e0;
     border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:rgba(255,255,255,.035)}
+  .stats{display:flex;gap:12px;justify-content:center;margin-top:26px;flex-wrap:wrap}
+  .stats[hidden],.statsNote[hidden]{display:none}
+  .stat{min-width:120px;padding:12px 16px;border:1px solid var(--line);border-radius:16px;
+    background:rgba(255,255,255,.03)}
+  .stat b{display:block;font-size:23px;letter-spacing:-.6px;line-height:1.2}
+  .stat span{font-size:11.5px;color:var(--dim);letter-spacing:.3px}
+  .statsNote{margin-top:10px;font-size:11px;color:var(--dim2)}
 
   .picker{
     margin:34px auto 0;max-width:760px;background:var(--card);border:1px solid var(--line);
@@ -144,6 +151,12 @@
       <span class="badge">NO ROOT</span>
       <span class="badge">MIT</span>
     </div>
+    <div class="stats" id="stats" hidden>
+      <div class="stat"><b id="statApk">—</b><span>Android downloads</span></div>
+      <div class="stat"><b id="statMac">—</b><span>Mac downloads</span></div>
+      <div class="stat"><b id="statWin">—</b><span>Windows downloads</span></div>
+    </div>
+    <p class="statsNote" id="statsNote" hidden>Counted by GitHub for every published version, updates included.</p>
   </section>
 
   <div class="picker" id="download">
@@ -211,7 +224,7 @@
 
 <script>
 const REPO = 'crazycapturec-a11y/dynamic-bar-';
-const API  = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+const API  = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
 const REL  = `https://github.com/${REPO}/releases`;
 
 const verSel = document.getElementById('ver');
@@ -226,6 +239,11 @@ const winBtn = document.getElementById('winBtn');
 const winMeta = document.getElementById('winMeta');
 const winChecksum = document.getElementById('winChecksum');
 const err = document.getElementById('err');
+const stats = document.getElementById('stats');
+const statsNote = document.getElementById('statsNote');
+const statApk = document.getElementById('statApk');
+const statMac = document.getElementById('statMac');
+const statWin = document.getElementById('statWin');
 
 let all = [];
 const apkOf = r => (r.assets || []).find(a => a.name.toLowerCase().endsWith('.apk'));
@@ -238,6 +256,11 @@ const isWin = r => r.tag_name && r.tag_name.startsWith('win-');
 
 const fmtSize = b => !b ? '—' : (b/1048576 >= 10 ? Math.round(b/1048576) : (b/1048576).toFixed(1)) + ' MB';
 const fmtDate = iso => new Date(iso).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
+const fmtNum = n => n.toLocaleString();
+// Downloads as GitHub counts them: one per finished asset download, so an
+// update downloaded by the app counts too. It is a download figure, not a
+// count of people — the page says so under the numbers.
+const downloadsOf = pick => all.reduce((n, r) => n + (pick(r)?.download_count || 0), 0);
 
 // Release notes arrive as markdown. The box is pre-wrap plain text, so unwrap
 // the bold markers and turn "- " lines into real bullets.
@@ -350,6 +373,15 @@ async function load(){
       renderNotes(start.body);
     }
     stateEl.textContent = `${phones.length} Android · ${macs.length} macOS · ${wins.length} Windows`;
+
+    const apkCount = downloadsOf(apkOf);
+    if (apkCount > 0){
+      statApk.textContent = fmtNum(apkCount);
+      statMac.textContent = fmtNum(downloadsOf(r => isMac(r) ? zipOf(r) : null));
+      statWin.textContent = fmtNum(downloadsOf(r => isWin(r) ? (exeOf(r) || zipOf(r)) : null));
+      stats.hidden = false;
+      statsNote.hidden = false;
+    }
   } catch (e) {
     // Offline, rate-limited, or opened as a local file: keep the buttons useful.
     stateEl.textContent = 'Live list unavailable — buttons open the newest release';
