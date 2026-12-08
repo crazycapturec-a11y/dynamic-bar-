@@ -6,11 +6,29 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
+    <!-- NotifyIcon (tray) and file-icon extraction use System.Windows.Forms /
+         System.Drawing. ImplicitUsings is off so WinForms/Drawing never
+         collide with WPF names like Application, Color, Button or Image. -->
+    <UseWinForms>true</UseWinForms>
     <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>LidoxIsland</RootNamespace>
     <AssemblyName>LidoxIsland</AssemblyName>
-    <ApplicationIcon />
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- windows/VERSION is the source of truth for releases; CI passes the
+         same value as /p:Version so the exe and the release tag agree. -->
+    <Version>0.1.0</Version>
+    <Company>Lidox</Company>
+    <Product>Lidox Island for Windows</Product>
+    <Description>Dynamic Island for Windows: now playing, timer, volume/brightness HUD, file shelf, privacy dots, battery and clock.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Windows.Media.Control (SMTC) + Windows.Storage.Streams projection. -->
+    <PackageReference Include="Microsoft.Windows.SDK.NET" Version="10.0.19041.39" />
+    <!-- WmiMonitorBrightness / WmiMonitorBrightnessMethods for laptop screen brightness. -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
 
 </Project>

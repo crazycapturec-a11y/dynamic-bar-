@@ -1,0 +1,140 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build windows/LidoxIsland/LidoxIsland.csproj -c Release 2>&1 | Tee-Object -FilePath windows-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Summarise failures
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path windows-build.log) {
+            Select-String -Path windows-build.log -Pattern "error " | Select-Object -First 40 | ForEach-Object {
+              Write-Output "::error::$($_.Line)"
+            }
+          }
+
+      # Self-contained single-file publish: the installer user needs no
+      # .NET runtime installed. Output goes to windows/dist/publish/,
+      # which LidoxIsland.iss packages.
+      - name: Publish
+        shell: pwsh
+        run: |
+          $version = (Get-Content windows/VERSION -Raw).Trim()
+          dotnet publish windows/LidoxIsland/LidoxIsland.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=$version -o windows/dist/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path windows/dist/publish/* -DestinationPath windows/dist/LidoxIsland-win.zip -Force
+          (Get-FileHash windows/dist/LidoxIsland-win.zip -Algorithm SHA256).Hash | Out-File -Encoding ascii windows/dist/LidoxIsland-win.zip.sha256
+
+      # windows-latest ships Inno Setup 6; install it only if missing.
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content windows/VERSION -Raw).Trim()
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install Inno Setup" }
+          }
+          & $iscc "/DMyAppVersion=$version" windows/LidoxIsland/LidoxIsland.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path windows/dist/LidoxIsland-Setup-win.exe)) {
+            throw "Installer was not created"
+          }
+          (Get-FileHash windows/dist/LidoxIsland-Setup-win.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii windows/dist/LidoxIsland-Setup-win.exe.sha256
+
+      - name: Check output
+        shell: pwsh
+        run: |
+          Get-ChildItem windows/dist/
+          Get-Item windows/dist/LidoxIsland-Setup-win.exe | Select-Object Length, FullName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LidoxIsland-windows
+          path: |
+            windows/dist/LidoxIsland-Setup-win.exe
+            windows/dist/LidoxIsland-Setup-win.exe.sha256
+            windows/dist/LidoxIsland-win.zip
+            windows/dist/LidoxIsland-win.zip.sha256
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: LidoxIsland-windows
+
+      - name: Publish to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Windows releases are tagged win-v<version> (windows/VERSION) so
+          # they never collide with Android v<versionName> or Mac mac-v*
+          # releases, and they are never marked Latest.
+          version=$(tr -d '[:space:]' < windows/VERSION)
+          tag="win-v${version}"
+
+          awk -v v="$version" '
+            $0 ~ "^## \\[?"v"\\]?" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' windows/CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Lidox Island for Windows ${version}" > notes.md
+
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" LidoxIsland-Setup-win.exe LidoxIsland-Setup-win.exe.sha256 LidoxIsland-win.zip LidoxIsland-win.zip.sha256 --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" LidoxIsland-Setup-win.exe LidoxIsland-Setup-win.exe.sha256 LidoxIsland-win.zip LidoxIsland-win.zip.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "Lidox Island for Windows ${version}" \
+              --notes-file notes.md \
+              --latest=false
+          fi

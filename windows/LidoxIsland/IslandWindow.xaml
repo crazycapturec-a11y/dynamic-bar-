@@ -2,104 +2,461 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Lidox Island"
-        Width="186" Height="37"
+        Width="176" Height="36"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Topmost="True"
+        AllowDrop="True"
         UseLayoutRounding="True"
-        MouseEnter="OnMouseEnter"
-        MouseLeave="OnMouseLeave">
+        MouseLeftButtonDown="OnWindowMouseLeftButtonDown"
+        MouseRightButtonUp="OnWindowMouseRightButtonUp"
+        DragEnter="OnWindowDragEnter"
+        DragOver="OnWindowDragOver"
+        Drop="OnWindowDrop">
 
-    <!-- The capsule: pure black, 1 px inner rim + top highlight, radius follows height. -->
+    <Window.Resources>
+        <Style x:Key="PillBtn" TargetType="Button">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="Foreground" Value="#EEF2F7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2CFFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CircleBtn" TargetType="Button">
+            <Setter Property="Background" Value="#1CFFFFFF"/>
+            <Setter Property="Foreground" Value="#F2F5F9"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="99">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Border x:Name="Capsule" Background="#050608" CornerRadius="18" SnapsToDevicePixels="True">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.55" Color="Black"/>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Opacity="0.55" Color="Black"/>
         </Border.Effect>
-        <Grid>
-            <!-- Rim: a hairline that makes the pill read as a hole in the screen. -->
-            <Border x:Name="Rim" CornerRadius="18" BorderThickness="1" BorderBrush="#16FFFFFF"
-                    IsHitTestVisible="False"/>
-
-            <!-- Resting: title + a tiny level meter, or just the clock. -->
-            <Grid x:Name="RestLayer" Margin="14,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <TextBlock x:Name="RestGlyph" Grid.Column="0" Text="♪" FontSize="13"
-                           Foreground="#E8EDF5" VerticalAlignment="Center" Margin="0,0,9,0"/>
-
-                <TextBlock x:Name="RestText" Grid.Column="1" Text="Not playing"
-                           FontSize="12.5" FontWeight="SemiBold" Foreground="#E8EDF5"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"/>
-
-                <StackPanel x:Name="Meter" Grid.Column="2" Orientation="Horizontal"
-                            VerticalAlignment="Center" Height="13">
-                    <Rectangle Width="2.5" Height="5"  Fill="#DDE4EE" RadiusX="1" RadiusY="1" Margin="1,0"/>
-                    <Rectangle Width="2.5" Height="12" Fill="#DDE4EE" RadiusX="1" RadiusY="1" Margin="1,0"/>
-                    <Rectangle Width="2.5" Height="8"  Fill="#DDE4EE" RadiusX="1" RadiusY="1" Margin="1,0"/>
-                </StackPanel>
+        <Grid x:Name="ClipRoot">
+            <!-- Custom background layer (album artwork or picture) -->
+            <Grid x:Name="BackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                <Image x:Name="BackdropImage" Stretch="UniformToFill" Opacity="0.9">
+                    <Image.Effect>
+                        <BlurEffect Radius="28"/>
+                    </Image.Effect>
+                </Image>
+                <Border x:Name="BackdropDim" Background="#66000000"/>
             </Grid>
 
-            <!-- Open: the card. Hidden until the pointer arrives. -->
-            <Grid x:Name="CardLayer" Margin="16,14" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+            <!-- Specular rim / glass highlight -->
+            <Border x:Name="Rim" CornerRadius="18" BorderThickness="1.1" IsHitTestVisible="False">
+                <Border.BorderBrush>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#44FFFFFF" Offset="0"/>
+                        <GradientStop Color="#16FFFFFF" Offset="0.45"/>
+                        <GradientStop Color="#22FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.BorderBrush>
+            </Border>
 
-                <Grid Grid.Row="0">
+            <!-- Notice glow outline -->
+            <Border x:Name="NoticeOutline" CornerRadius="26" BorderThickness="1.6"
+                    BorderBrush="#FF9F0A" Visibility="Collapsed" IsHitTestVisible="False"/>
+
+            <!-- COMPACT / PILL LAYER -->
+            <Grid x:Name="CompactLayer" Margin="12,0">
+                <!-- Standard pill (Idle / Music / Charging / Focus / Privacy / LowBattery) -->
+                <Grid x:Name="PillStandardGrid">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Width="54" Height="54" CornerRadius="15" Margin="0,0,13,0">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#F4D3AE" Offset="0"/>
-                                <GradientStop Color="#BB6D4C" Offset="0.55"/>
-                                <GradientStop Color="#2F1F28" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                    <!-- Left artwork or glyph -->
+                    <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                        <Border x:Name="PillArtBorder" Width="20" Height="20" CornerRadius="5" Visibility="Collapsed">
+                            <Image x:Name="PillArtImage" Stretch="UniformToFill"/>
+                        </Border>
+                        <TextBlock x:Name="PillGlyph" Text="◷" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="#E8EDF5" VerticalAlignment="Center"/>
+                    </Grid>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="CardTitle" Text="Not playing" FontSize="16" FontWeight="SemiBold"
-                                   Foreground="#F4F6F9" TextTrimming="CharacterEllipsis"
-                                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
-                        <TextBlock x:Name="CardArtist" Text="—" FontSize="13" Foreground="#9EA8B6"
-                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
-                                   FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                    <!-- Center text -->
+                    <TextBlock x:Name="PillText" Grid.Column="1" Text="12:00" FontSize="12.5"
+                               FontWeight="SemiBold" Foreground="#EFF3F8"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"/>
+
+                    <!-- Right side indicators -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                        <TextBlock x:Name="PillRightBadge" Text="" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="#FF9F0A" VerticalAlignment="Center" Margin="0,0,6,0"
+                                   Visibility="Collapsed"/>
+
+                        <!-- 4-bar equalizer -->
+                        <StackPanel x:Name="PillMeter" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Height="14" Visibility="Collapsed" Margin="0,0,4,0">
+                            <Rectangle x:Name="PillBar0" Width="2.5" Height="5" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                            <Rectangle x:Name="PillBar1" Width="2.5" Height="11" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                            <Rectangle x:Name="PillBar2" Width="2.5" Height="8" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                            <Rectangle x:Name="PillBar3" Width="2.5" Height="13" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                        </StackPanel>
+
+                        <TextBlock x:Name="PillPauseIcon" Text="❚❚" FontSize="9.5" FontWeight="Bold"
+                                   Foreground="#B89CF5" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,4,0"/>
+
+                        <!-- Mini HUD bar -->
+                        <Border x:Name="PillHudTrack" Width="76" Height="6" CornerRadius="3"
+                                Background="#33FFFFFF" VerticalAlignment="Center" Visibility="Collapsed">
+                            <Border x:Name="PillHudFill" Width="40" Height="6" CornerRadius="3"
+                                    Background="#FFFFFF" HorizontalAlignment="Left"/>
+                        </Border>
+
+                        <!-- Privacy dots -->
+                        <StackPanel x:Name="PillPrivacyDots" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
+                            <Ellipse x:Name="PillCamDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,3,0" Visibility="Collapsed"/>
+                            <Ellipse x:Name="PillMicDot" Width="6" Height="6" Fill="#FF9F0A" Visibility="Collapsed"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
 
-                <Grid Grid.Row="2" Margin="0,12,0,0">
+                <!-- Compact Timer mode (with quick pause/cancel buttons) -->
+                <Grid x:Name="PillTimerGrid" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PillTimerPauseBtn" Content="⏸" Width="21" Height="21"
+                                Background="#44FF9F0A" Foreground="#FF9F0A" FontSize="9.5"
+                                Margin="0,0,5,0" Style="{StaticResource CircleBtn}" Click="OnTimerPause"/>
+                        <Button Content="✕" Width="21" Height="21"
+                                Background="#28FFFFFF" Foreground="#D8E0EA" FontSize="9.5"
+                                Style="{StaticResource CircleBtn}" Click="OnTimerCancel"/>
+                    </StackPanel>
+                    <TextBlock x:Name="PillTimerText" Grid.Column="2" Text="5:00" FontSize="13"
+                               FontWeight="SemiBold" Foreground="#FF9F0A" VerticalAlignment="Center"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                </Grid>
+            </Grid>
+
+            <!-- TRANSIENT BANNER (Headphones / Notice) -->
+            <Grid x:Name="BannerLayer" Margin="18,12" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="BannerIconBg" Grid.Column="0" Width="42" Height="42" CornerRadius="21"
+                        Background="#22FFFFFF" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="BannerGlyph" Text="🎧" FontSize="18" Foreground="#FFFFFF"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="BannerTitle" Text="Headphones" FontSize="14" FontWeight="SemiBold"
+                               Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"
+                               FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                    <TextBlock x:Name="BannerBody" Text="Connected" FontSize="12" Foreground="#B2BCC9"
+                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- OPEN CARD LAYER (Home · Timer · Shelf) -->
+            <Grid x:Name="CardLayer" Margin="18,12,18,14" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Top Header Bar -->
+                <Grid Grid.Row="0" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Button Grid.Column="0" x:Name="PrevButton" Content="◀◀" Click="OnPrevious"
-                            Width="34" Height="34" Background="#14FFFFFF" Foreground="#EEF2F7"
-                            BorderThickness="0" FontSize="10" Cursor="Hand"/>
+                    <!-- Tab Switcher -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="TabHomeBtn" Content="Home" Height="22" Padding="10,0"
+                                FontSize="11" FontWeight="SemiBold" Margin="0,0,4,0"
+                                Style="{StaticResource PillBtn}" Click="OnTabHome"/>
+                        <Button x:Name="TabTimerBtn" Content="Timer" Height="22" Padding="10,0"
+                                FontSize="11" FontWeight="SemiBold" Margin="0,0,4,0"
+                                Style="{StaticResource PillBtn}" Click="OnTabTimer"/>
+                        <Button x:Name="TabShelfBtn" Content="Shelf" Height="22" Padding="10,0"
+                                FontSize="11" FontWeight="SemiBold"
+                                Style="{StaticResource PillBtn}" Click="OnTabShelf"/>
+                    </StackPanel>
 
-                    <Button Grid.Column="1" x:Name="PlayButton" Content="▶" Click="OnPlayPause"
-                            Width="44" Height="44" Margin="26,0" HorizontalAlignment="Center"
-                            Background="#24FFFFFF" Foreground="#EEF2F7" BorderThickness="0"
-                            FontSize="14" Cursor="Hand"/>
+                    <!-- Right Status: Update · Privacy · Battery · Settings -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="CardUpdateBtn" Content="Install" Height="21" Padding="9,0"
+                                Background="#30D158" Foreground="#050608" FontSize="10.5" FontWeight="Bold"
+                                Margin="0,0,8,0" Visibility="Collapsed"
+                                Style="{StaticResource PillBtn}" Click="OnUpdateClick"/>
 
-                    <Button Grid.Column="2" x:Name="NextButton" Content="▶▶" Click="OnNext"
-                            Width="34" Height="34" Background="#14FFFFFF" Foreground="#EEF2F7"
-                            BorderThickness="0" FontSize="10" Cursor="Hand"/>
+                        <StackPanel x:Name="CardPrivacyDots" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <Ellipse x:Name="CardCamDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,3,0" Visibility="Collapsed" ToolTip="Camera is on"/>
+                            <Ellipse x:Name="CardMicDot" Width="7" Height="7" Fill="#FF9F0A" Visibility="Collapsed" ToolTip="Microphone is on"/>
+                        </StackPanel>
+
+                        <StackPanel x:Name="CardBatteryPanel" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="0,0,8,0" Visibility="Collapsed">
+                            <TextBlock x:Name="CardBatteryText" Text="100%" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="#D5DDE8" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Border Width="22" Height="11" CornerRadius="3" BorderThickness="1" BorderBrush="#77FFFFFF" Padding="1.5">
+                                <Border x:Name="CardBatteryFill" Width="14" CornerRadius="1.5"
+                                        Background="#30D158" HorizontalAlignment="Left"/>
+                            </Border>
+                        </StackPanel>
+
+                        <Button x:Name="SettingsBtn" Content="⚙" Width="24" Height="22" FontSize="12"
+                                Style="{StaticResource CircleBtn}" ToolTip="Settings" Click="OnOpenSettings"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- HOME TAB -->
+                <Grid x:Name="HomeTabGrid" Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="156"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Music Panel -->
+                    <Grid Grid.Column="0" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Album Artwork -->
+                        <Border Grid.Column="0" Width="74" Height="74" CornerRadius="14" Margin="0,0,14,0"
+                                VerticalAlignment="Center" ClipToBounds="True">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#3B4454" Offset="0"/>
+                                    <GradientStop Color="#1B202A" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Grid>
+                                <TextBlock x:Name="CardArtFallback" Text="♪" FontSize="26"
+                                           Foreground="#B0BAC8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Image x:Name="CardArtworkImage" Stretch="UniformToFill"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Metadata, Seek, Transport -->
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="CardTitle" Text="Not Playing" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                                    <TextBlock x:Name="CardArtist" Text="Play Spotify, browser or media" FontSize="11.5"
+                                               Foreground="#9BA5B4" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="CardMeter" Grid.Column="1" Orientation="Horizontal"
+                                            VerticalAlignment="Center" Height="16" Margin="8,0,0,0">
+                                    <Rectangle x:Name="CardBar0" Width="2.5" Height="4" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                                    <Rectangle x:Name="CardBar1" Width="2.5" Height="12" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                                    <Rectangle x:Name="CardBar2" Width="2.5" Height="7" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                                    <Rectangle x:Name="CardBar3" Width="2.5" Height="14" Fill="#B89CF5" RadiusX="1.2" RadiusY="1.2" Margin="1,0"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Capsule Seek Bar -->
+                            <Grid Margin="0,9,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid x:Name="SeekTrack" Grid.Row="0" Height="12" Background="Transparent" Cursor="Hand"
+                                      MouseLeftButtonDown="OnSeekDown" MouseMove="OnSeekMove" MouseLeftButtonUp="OnSeekUp">
+                                    <Border x:Name="SeekBg" Height="4.5" CornerRadius="2.5" Background="#33FFFFFF" VerticalAlignment="Center"/>
+                                    <Border x:Name="SeekFill" Height="4.5" Width="0" CornerRadius="2.5" Background="#FFFFFF"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Grid Grid.Row="1" Margin="0,2,0,0">
+                                    <TextBlock x:Name="PosText" Text="0:00" FontSize="9.5" Foreground="#8893A4" HorizontalAlignment="Left"/>
+                                    <TextBlock x:Name="DurText" Text="-0:00" FontSize="9.5" Foreground="#8893A4" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </Grid>
+
+                            <!-- Transport Controls -->
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="⏮" Width="30" Height="28" FontSize="12" Background="Transparent"
+                                            Style="{StaticResource CircleBtn}" Click="OnPrevious" Margin="0,0,10,0"/>
+                                    <Button x:Name="PlayButton" Content="▶" Width="34" Height="30" FontSize="14"
+                                            Background="#22FFFFFF" Style="{StaticResource CircleBtn}" Click="OnPlayPause"/>
+                                    <Button Content="⏭" Width="30" Height="28" FontSize="12" Background="Transparent"
+                                            Style="{StaticResource CircleBtn}" Click="OnNext" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="OutputBtn" Grid.Column="2" Content="🔊" Width="26" Height="26"
+                                        HorizontalAlignment="Right" Background="Transparent" FontSize="12"
+                                        Style="{StaticResource CircleBtn}" Click="OnOutputClick"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Divider -->
+                    <Border Grid.Column="1" Width="1" Height="86" Background="#1CFFFFFF"
+                            Margin="16,0" VerticalAlignment="Center"/>
+
+                    <!-- Levels Panel (Brightness + Volume) -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <!-- Brightness -->
+                        <Grid x:Name="BrightnessRow" Margin="0,0,0,18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="BrightnessIcon" Grid.Column="0" Text="☀" FontSize="14"
+                                       Foreground="#D8E0EB" Width="24" TextAlignment="Center"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Grid x:Name="BrightnessTrack" Grid.Column="1" Height="22" Background="Transparent" Cursor="Hand"
+                                  MouseLeftButtonDown="OnBrightnessDown" MouseMove="OnBrightnessMove" MouseLeftButtonUp="OnBrightnessUp">
+                                <Border Height="7" CornerRadius="3.5" Background="#2EFFFFFF" VerticalAlignment="Center"/>
+                                <Border x:Name="BrightnessFill" Height="7" Width="60" CornerRadius="3.5" Background="#FFFFFF"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Grid>
+
+                        <!-- Volume -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="VolumeMuteBtn" Grid.Column="0" Content="🔊" Width="24" Height="24"
+                                    FontSize="12" Background="Transparent" Margin="0,0,8,0"
+                                    Style="{StaticResource CircleBtn}" Click="OnMuteToggle"/>
+                            <Grid x:Name="VolumeTrack" Grid.Column="1" Height="22" Background="Transparent" Cursor="Hand"
+                                  MouseLeftButtonDown="OnVolumeDown" MouseMove="OnVolumeMove" MouseLeftButtonUp="OnVolumeUp">
+                                <Border Height="7" CornerRadius="3.5" Background="#2EFFFFFF" VerticalAlignment="Center"/>
+                                <Border x:Name="VolumeFill" Height="7" Width="60" CornerRadius="3.5" Background="#FFFFFF"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <!-- TIMER TAB -->
+                <Grid x:Name="TimerTabGrid" Grid.Row="1" Visibility="Collapsed">
+                    <StackPanel x:Name="TimerIdlePanel" VerticalAlignment="Center">
+                        <TextBlock Text="Timer" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="1 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="1"/>
+                            <Button Content="3 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="3"/>
+                            <Button Content="5 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="5"/>
+                            <Button Content="10 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="10"/>
+                            <Button Content="15 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="15"/>
+                            <Button Content="30 min" Height="30" Padding="11,0" Margin="0,0,6,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="30"/>
+                            <Button Content="1 hr" Height="30" Padding="11,0" Background="#33FF9F0A" Foreground="#FF9F0A" FontWeight="SemiBold" FontSize="12" Style="{StaticResource PillBtn}" Click="OnTimerPreset" Tag="60"/>
+                        </StackPanel>
+                        <TextBlock Text="The countdown stays in the island; you'll hear a sound when it ends."
+                                   FontSize="11" Foreground="#8893A4" Margin="0,10,0,0"/>
+                    </StackPanel>
+
+                    <Grid x:Name="TimerRunningPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TimerStateLabel" Text="Timer" FontSize="12" Foreground="#9EA8B6"/>
+                            <TextBlock x:Name="TimerBigClock" Text="05:00" FontSize="38" FontWeight="Light"
+                                       Foreground="#FF9F0A" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                            <Border Height="5" Width="280" HorizontalAlignment="Left" CornerRadius="2.5"
+                                    Background="#33FF9F0A" Margin="0,4,0,0">
+                                <Border x:Name="TimerProgressFill" Height="5" Width="280" CornerRadius="2.5"
+                                        Background="#FF9F0A" HorizontalAlignment="Left"/>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="TimerPauseBtn" Content="⏸" Width="46" Height="46" FontSize="16"
+                                    Background="#38FF9F0A" Foreground="#FF9F0A" Margin="0,0,10,0"
+                                    Style="{StaticResource CircleBtn}" Click="OnTimerPause"/>
+                            <Button Content="✕" Width="46" Height="46" FontSize="16"
+                                    Background="#24FFFFFF" Foreground="#E5ECF5"
+                                    Style="{StaticResource CircleBtn}" Click="OnTimerCancel"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
+                <!-- SHELF TAB -->
+                <Grid x:Name="ShelfTabGrid" Grid.Row="1" Visibility="Collapsed">
+                    <Border x:Name="ShelfEmptyPanel" CornerRadius="16" BorderThickness="1.5"
+                            BorderBrush="#3DFFFFFF" Background="#08FFFFFF">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="📥" FontSize="22" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                            <TextBlock Text="Drop files here — drag back out anytime" FontSize="12"
+                                       Foreground="#9EA8B6" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid x:Name="ShelfItemsPanel" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="ShelfStack" Orientation="Horizontal" VerticalAlignment="Center"/>
+                        </ScrollViewer>
+                        <Button Grid.Column="1" Content="Clear" Height="28" Padding="12,0" Margin="10,0,0,0"
+                                VerticalAlignment="Center" FontSize="11.5"
+                                Style="{StaticResource PillBtn}" Click="OnShelfClear"/>
+                    </Grid>
                 </Grid>
             </Grid>
         </Grid>

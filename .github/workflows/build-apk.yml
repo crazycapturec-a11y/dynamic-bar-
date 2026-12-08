@@ -3,14 +3,18 @@ name: Build APK
 on:
   push:
     branches: [main]
-    # The Mac app has its own workflow (build-mac.yml).
+    # The Mac and Windows apps have their own workflows.
     paths-ignore:
       - 'mac/**'
+      - 'windows/**'
       - '.github/workflows/build-mac.yml'
+      - '.github/workflows/build-windows.yml'
   pull_request:
     paths-ignore:
       - 'mac/**'
+      - 'windows/**'
       - '.github/workflows/build-mac.yml'
+      - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
 # One build per branch / PR at a time; a newer push cancels the older run so two
