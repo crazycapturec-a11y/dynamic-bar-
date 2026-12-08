@@ -3,6 +3,13 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.65
+
+- Fix: Control Centre switches now work on a phone that is not in English. The helper looked for English words ("Wi-Fi", "Bluetooth") in the phone's panel, so on a Tamil, Hindi or any translated panel it found nothing and every switch failed. It now matches the tile's resource id, which is never translated, and keeps the words only as a fallback.
+- Fix: a hotspot tile is no longer mistaken for Wi-Fi when both are matched by id.
+- The release check no longer turns the build red: a push that does not bump the version still builds and tests, and only skips publishing (with a warning) so the v1.64 download is never overwritten.
+- The download page now has a real share picture, so a Lidox link shows an image in WhatsApp, Telegram and X instead of a bare text card.
+
 ## 1.64
 
 - Fix: the Control Centre switches do switch now. The helper clicked the tile, waited 320 ms, did not yet see the new state (Wi-Fi and Bluetooth take a second or two to report it) and tapped the tile again - which turned it straight back off. Every switch that shows on/off appeared to do nothing. A tile is now pressed exactly once, and the press counts as done while the phone catches up.

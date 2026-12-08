@@ -209,7 +209,14 @@ object SystemToggles {
                 if (node.className?.toString()?.contains(DIALOG, ignoreCase = true) == true) continue
                 val desc = node.contentDescription?.toString() ?: ""
                 val text = node.text?.toString() ?: ""
-                val score = maxOf(SwitchLabels.score(switch, desc), SwitchLabels.score(switch, text))
+                val viewId = node.viewIdResourceName
+                // Panel labels are translated; resource ids are not, so an id
+                // match still finds the tile on a phone that is not in English.
+                val score = maxOf(
+                    SwitchLabels.score(switch, desc),
+                    SwitchLabels.score(switch, text),
+                    SwitchIds.score(switch, viewId),
+                )
                 if (score >= 2) {
                     val bounds = android.graphics.Rect()
                     node.getBoundsInScreen(bounds)
@@ -220,7 +227,9 @@ object SystemToggles {
                             (if (node.isClickable) 1 else 0)
                         if (rank > bestRank) {
                             bestRank = rank
-                            best = Match(node, desc.ifEmpty { text }, score)
+                            val label = desc.ifEmpty { text }
+                                .ifEmpty { viewId?.substringAfterLast('/') ?: "" }
+                            best = Match(node, label, score)
                         }
                     }
                 }

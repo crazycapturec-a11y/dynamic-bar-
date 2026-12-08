@@ -129,9 +129,11 @@ jobs:
 
       # Publishing is keyed on versionName, so forgetting to bump it would
       # overwrite a release phones already run: the APK changes but nobody on
-      # that version is ever offered the update again. Refuse instead, unless
-      # the repository variable ALLOW_RELEASE_OVERWRITE is 'true'.
+      # that version is ever offered the update again. Skip publishing instead —
+      # a warning, not a red run, so a refactor-only push leaves main green —
+      # unless the repository variable ALLOW_RELEASE_OVERWRITE is 'true'.
       - name: Check the version was bumped
+        id: guard
         env:
           ALLOW_RELEASE_OVERWRITE: ${{ vars.ALLOW_RELEASE_OVERWRITE }}
         run: |
@@ -148,11 +150,12 @@ jobs:
           # the commit it peels to; the commit is the one to compare.
           published=$(git ls-remote --tags origin "refs/tags/${tag}" | awk '{print $1}' | tail -1 || true)
           if [ -n "$published" ] && [ "$published" != "$GITHUB_SHA" ]; then
-            echo "::error title=versionName not bumped::${tag} already points at ${published:0:7}, but this build is ${GITHUB_SHA:0:7}. Bump versionCode/versionName in app/build.gradle.kts and add the matching CHANGELOG.md section."
-            exit 1
+            echo "::warning title=versionName not bumped::${tag} already points at ${published:0:7}, so this build publishes nothing. Bump versionCode/versionName in app/build.gradle.kts and add the matching CHANGELOG.md section."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish to release
+        if: steps.guard.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
