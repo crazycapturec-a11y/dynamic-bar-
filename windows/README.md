@@ -1,30 +1,45 @@
-# Lidox Island for Windows — first slice
+# Lidox Island for Windows
 
 The Mac island is Swift + AppKit. **None of that runs on Windows**, so this is a
-new codebase in C# / WPF that reimplements the same idea: a small black capsule
-that sits over the middle of the taskbar, shows what is playing, and opens into
-a card.
+native C# / WPF implementation of the same Dynamic Island: a pure-black capsule
+at the top centre of the screen that reacts to live system events and opens into
+a tabbed card (`Home` · `Timer` · `Shelf`).
 
-## Status — read this first
+## Install
 
-This is a **first vertical slice, written but never compiled**: the machine that
-produced it has no Windows toolchain. Treat it as a starting point that a
-Windows machine turns into a real app, not as a finished product. Expect to fix
-build errors on the first `dotnet build`; the structure and the Win32/WinRT
-choices are the part that matters.
+Download `LidoxIsland-Setup-win.exe` from the newest `win-v*` release
+([Releases](https://github.com/crazycapturec-a11y/dynamic-bar-/releases)) and
+run it. It installs per-user (no admin prompt), adds a Start Menu shortcut,
+and can add a desktop shortcut and Start with Windows. A portable
+`LidoxIsland-win.zip` is published alongside it — unzip and run
+`LidoxIsland.exe`, no install needed.
 
-## What it does
+Windows 10 build 19041 (2004) or newer (x64). The installer is unsigned, so
+Windows SmartScreen may show "More info → Run anyway" on first launch.
 
-| Piece | State |
+## Feature parity
+
+| Feature | State |
 | --- | --- |
-| Borderless, always-on-top, transparent window, top centre of the screen | done |
-| Resting capsule that grows into a card on hover | done |
-| Now playing (title / artist / play state) via System Media Transport Controls | done |
-| Play / pause / next / previous through SMTC | done |
-| Clock + "not playing" resting state | done |
-| Notifications, timers, battery, charging, calendar | **not yet** |
-| Tray icon, start with Windows, settings window | **not yet** |
-| Multi-monitor and DPI changes | **not yet** (primary screen only) |
+| Borderless, topmost, transparent capsule at top centre (multi-DPI aware) | done |
+| Click-through when resting (`WS_EX_TRANSPARENT`), pointer-tracked hover/click open | done |
+| Configurable spring motion (`Smooth`, `iOS`, `Bouncy`) and speed (`Slow`, `Normal`, `Fast`) | done |
+| Now playing via SMTC: artwork, adaptive bars, title, artist, transport, output picker | done |
+| Interactive seek progress bar (live interpolated + drag-to-seek) | done |
+| Volume & mute slider + hardware-key HUD pill (Core Audio COM) | done |
+| Display brightness slider + hotkey HUD pill (WMI on built-in displays) | done |
+| Timer tab (1–60 min presets), compact countdown + pause/cancel, sound + glowing notice | done |
+| Drag-and-drop File Shelf (`Home` · `Timer` · `Shelf`), persisted across launches | done |
+| Battery: green charging flash pill on plug-in, low-battery pill, card battery meter | done |
+| Camera (green) & microphone (orange) privacy dots (`CapabilityAccessManager` Registry) | done |
+| Headphones / Bluetooth audio output connect pop-up | done |
+| Focus / Quiet Time flash pill (`SHQueryUserNotificationState`) | done |
+| Glass / Black open look + blurred Album Artwork or custom image backdrop | done |
+| System tray icon + tabbed Settings (`General`, `Motion`, `Background`) + Start with Windows | done |
+| GitHub `win-v*` update checker ("Install x.y" badge + notice) | done |
+| Inno Setup installer + portable ZIP + SHA-256 built by GitHub Actions | done |
+| Toast notifications | **not yet** — Windows restricts `UserNotificationListener` to packaged MSIX apps. |
+| Per-app native Acrylic blur | **not yet** — uses translucent dark glass (`#CC0A0D13` + specular rim) so rounded corners animate cleanly without DWM artefacts; true Acrylic/notifications need MSIX. |
 
 ## Build
 
@@ -35,39 +50,29 @@ dotnet build -c Release
 dotnet run -c Release
 ```
 
-Windows 10 build 19041 (2004) or newer, because the now-playing API comes from
-the Windows SDK (`Windows.Media.Control`) through CsWinRT.
+CI (`.github/workflows/build-windows.yml`) runs on every change under
+`windows/`: it builds, publishes a self-contained single-file `win-x64` exe,
+builds the Inno Setup installer (`LidoxIsland-Setup-win.exe`), and on `main`
+publishes `win-v<version>` (`windows/VERSION`) with the installer, portable
+ZIP and SHA-256 checksums. Windows releases are never marked Latest, so
+Android stays the Latest release.
 
-## How it works
+**To cut a release:** bump `windows/VERSION`, add a matching `## <version>`
+section to `windows/CHANGELOG.md`, and push to `main`.
 
-- `IslandWindow.xaml` — the capsule. `WindowStyle=None`, `AllowsTransparency`,
-  `Topmost`, `ShowInTaskbar=false`, positioned by hand at the top centre.
-- `IslandWindow.xaml.cs` — hover expands (width/height animate, corner radius
-  follows height), a `DispatcherTimer` keeps the clock honest, and the window is
-  repositioned on every resize so it stays centred.
-- `NowPlaying.cs` — wraps
-  `GlobalSystemMediaTransportControlsSessionManager.RequestAsync()`; exposes
-  `Changed`, `Title`, `Artist`, `IsPlaying` and the four transport commands.
+## Layout
 
-## Next steps, in order
-
-1. **Make it click-through when resting.** Add `WS_EX_TRANSPARENT` to the window
-   via `SetWindowLong`, so the capsule does not swallow clicks when it is small,
-   and remove it while the card is open. This is the Windows equivalent of the
-   Android `FLAG_NOT_TOUCHABLE` work.
-2. **Notification listener.** `UserNotificationListener` for toasts, with the
-   same two-line card the phone app uses.
-3. **Timers and charging** — `DispatcherTimer` plus
-   `System.Windows.Forms.SystemInformation.PowerStatus` (or WMI).
-4. **Tray icon + start with Windows** — `NotifyIcon` and a Run-key entry.
-5. **DPI / multi-monitor** — listen for `DisplaySettingsChanged`, re-centre.
-
-## Design rules (kept from the phone app)
-
-- The capsule is **pure black**; the rim is a 1 px inner stroke at 8.5 % plus a
-  1 px top highlight at 16 %, so it reads as a hole in the screen.
-- Radius follows height: 20 px at rest, 44 px open.
-- Springs, not linear easing: `ElasticEase` or a hand-rolled spring, never
-  `QuadraticEase`.
-- Type: Segoe UI Variable at 16 / 13 with −0.3 px tracking until a bundled
-  Inter is added.
+- `IslandWindow.xaml` / `IslandWindow.xaml.cs` — capsule, 30 Hz pointer/hover tracker, animations, Home/Timer/Shelf card, custom sliders.
+- `NowPlaying.cs` — SMTC session manager, artwork/accent extraction, live timeline, `TryChangePlaybackPositionAsync` seek.
+- `AudioService.cs` — Core Audio COM master volume/mute + WinMM device/headphone detection.
+- `BrightnessService.cs` — WMI brightness polling and setter (`System.Management`).
+- `BatteryService.cs` — Win32 `GetSystemPowerStatus` + charging-flash trigger.
+- `PrivacyService.cs` — HKCU `CapabilityAccessManager` webcam & mic indicators.
+- `FocusService.cs` — `SHQueryUserNotificationState` + notification toast setting watcher.
+- `TimerService.cs` — countdown timer, formatting and chime.
+- `ShelfService.cs` — persisted drag-and-drop file shelf + shell icon extraction.
+- `Prefs.cs` — JSON prefs in `%LocalAppData%\LidoxIsland\prefs.json` + Run key.
+- `UpdateChecker.cs` — GitHub `win-v*` version checker.
+- `TrayIcon.cs` — WinForms system tray menu.
+- `SettingsWindow.xaml` / `SettingsWindow.xaml.cs` — tabbed Settings UI.
+- `LidoxIsland.iss` — Inno Setup installer script.
