@@ -275,8 +275,9 @@ object SystemToggles {
         val labelBounds = android.graphics.Rect()
         match.node.getBoundsInScreen(labelBounds)
         val labelArea = area(labelBounds)
+        // The nearest clickable around the label that is a tile, not the panel.
+        var tile: AccessibilityNodeInfo? = null
         var current: AccessibilityNodeInfo? = match.node
-        var clicked = false
         var depth = 0
         while (current != null && depth < 5) {
             val bounds = android.graphics.Rect()
@@ -285,35 +286,39 @@ object SystemToggles {
             if (area(bounds) > labelArea * MAX_TILE_GROWTH) break
             val canClick = current.isClickable ||
                 current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
-            if (canClick && current.isEnabled && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                clicked = true
+            if (canClick && current.isEnabled) {
+                tile = current
                 break
             }
             current = current.parent
             depth++
         }
-        if (clicked) {
-            val after = settle(service, switch, before)
-            return when {
-                before == null || after == null -> "ok (click)"
-                before != after -> "ok (click, ${state(before)} \u2192 ${state(after)})"
-                // Still on its way: report the press as done, never press again.
-                else -> "ok (click, ${state(before)} for now \u2014 phone catching up)"
-            }
+
+        // What to press, and what that press means: both decided by
+        // [SwitchPress], so the press-once rule has a test of its own.
+        val visible = match.node.isVisibleToUser
+        val hasBounds = !labelBounds.isEmpty
+        val step = SwitchPress.step(canClick = tile != null, visible = visible, hasBounds = hasBounds)
+        val clicked = step == SwitchPress.Step.Click &&
+            tile?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        val used = SwitchPress.afterClick(clicked, visible, hasBounds)
+        if (used == SwitchPress.Step.None) {
+            // Only a tap on something the user can actually see: a hidden node's
+            // position belongs to a panel that is not on screen.
+            return if (!visible) "click refused, tile not on screen" else "click refused, no position to tap"
         }
-        // Only a tap on something the user can actually see: a hidden node's
-        // position belongs to a panel that is not on screen.
-        if (!match.node.isVisibleToUser) return "click refused, tile not on screen"
-        if (labelBounds.isEmpty) return "click refused, no position to tap"
-        if (!tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
+        val tapped = used == SwitchPress.Step.Tap
+        if (tapped && !tap(service, labelBounds.exactCenterX(), labelBounds.exactCenterY())) {
             return "click and tap refused"
         }
         val after = settle(service, switch, before)
-        return if (moved(before, after)) {
-            "ok (tap at ${labelBounds.centerX()},${labelBounds.centerY()}, ${state(before)} \u2192 ${state(after)})"
-        } else {
-            "tapped at ${labelBounds.centerX()},${labelBounds.centerY()} but the switch did not move " +
-                "(${state(before)})"
+        val how = if (tapped) "tap at ${labelBounds.centerX()},${labelBounds.centerY()}" else "click"
+        return when {
+            SwitchPress.result(used, before, after) == SwitchPress.Result.Failed ->
+                "$how but the switch did not move (${state(before)})"
+            before == null || after == null -> "ok ($how)"
+            // A click the phone has not caught up with yet is still a press.
+            else -> "ok ($how, ${state(before)} \u2192 ${state(after)})"
         }
     }
 
@@ -328,10 +333,6 @@ object SystemToggles {
         }
         return null
     }
-
-    private fun moved(before: Boolean?, after: Boolean?): Boolean =
-        // A tile with no checked state cannot be verified: a delivered press is all there is.
-        if (before == null || after == null) true else before != after
 
     private fun state(value: Boolean?): String = when (value) {
         true -> "on"
