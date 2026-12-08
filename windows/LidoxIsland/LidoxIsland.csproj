@@ -25,9 +25,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Windows.Media.Control (SMTC) + Windows.Storage.Streams projection. -->
-    <PackageReference Include="Microsoft.Windows.SDK.NET" Version="10.0.19041.39" />
-    <!-- WmiMonitorBrightness / WmiMonitorBrightnessMethods for laptop screen brightness. -->
+    <!-- WmiMonitorBrightness / WmiMonitorBrightnessMethods for laptop screen brightness.
+         WinRT APIs (Windows.Media.Control / Windows.Storage.Streams) are built into
+         the net8.0-windows10.0.19041.0 TargetFramework targeting pack. -->
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
