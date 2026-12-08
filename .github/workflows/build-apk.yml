@@ -3,14 +3,23 @@ name: Build APK
 on:
   push:
     branches: [main]
-    # The Mac app has its own workflow (build-mac.yml).
+    # The Mac app has its own workflow (build-mac.yml). The download site is a
+    # static page deployed by Vercel, so touching it must not rebuild the APK: a
+    # rebuild of an already-released versionName publishes over that release's
+    # asset, which AppUpdater (it compares versionName only) never offers.
     paths-ignore:
       - 'mac/**'
       - '.github/workflows/build-mac.yml'
+      - 'site/**'
+      - 'server.js'
+      - 'site.deploy.json'
   pull_request:
     paths-ignore:
       - 'mac/**'
       - '.github/workflows/build-mac.yml'
+      - 'site/**'
+      - 'server.js'
+      - 'site.deploy.json'
   workflow_dispatch:
 
 # One build per branch / PR at a time; a newer push cancels the older run so two
