@@ -181,7 +181,7 @@ private fun kindKey(content: IslandContent): String = when (content) {
  * real live activity.
  */
 @Composable
-private fun rememberSteadyHidden(want: Boolean, quietMs: Long = 650L): Boolean {
+private fun rememberSteadyHidden(want: Boolean, quietMs: Long = 2_600L): Boolean {
     var hidden by remember { mutableStateOf(want) }
     LaunchedEffect(want) {
         if (want) {
@@ -381,6 +381,10 @@ fun DynamicIsland(
     // Nothing to show for a moment is not the same as nothing to show: without
     // this the pill fades out and back in again whenever a notification, a status
     // pill or the privacy dot flickers for a frame, which reads as blinking.
+    // The quiet time has to outlast a *music* session blip too: some phones drop
+    // the media session for a second or two while it is still playing, and at
+    // 650 ms the island hid and reappeared with the pill over and over (a SM-A075F
+    // report showed that cycle every 1.7 s, with 39 window changes a minute).
     val idleHidden = rememberSteadyHidden(wantHidden)
     // The privacy dot sits inside the pill's right end; it no longer widens the
     // island, so a microphone or camera that keeps switching on and off cannot

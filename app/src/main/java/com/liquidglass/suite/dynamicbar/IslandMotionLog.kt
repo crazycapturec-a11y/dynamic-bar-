@@ -22,6 +22,10 @@ object IslandMotionLog {
     @Volatile
     var steady: Boolean = false
 
+    /** Why the island is not steady, when it is not: the one line that explains a report. */
+    @Volatile
+    var fallback: String = ""
+
     @Synchronized
     fun note(text: String) {
         lines.addLast(format.format(Date()) + "  " + text)
@@ -46,7 +50,11 @@ object IslandMotionLog {
 
     @Synchronized
     fun report(): String = buildString {
-        append("Island window: ").append(if (steady) "steady, screen-wide" else "follows the island (fallback)").append('\n')
+        append("Island window: ").append(
+            if (steady) "steady, screen-wide"
+            else "follows the island (fallback" +
+                (if (fallback.isEmpty()) "" else ": $fallback") + ")",
+        ).append('\n')
         append("Window changes in the last minute: ").append(windowChangesLastMinute()).append('\n')
         append("Island motion (newest last):\n")
         if (lines.isEmpty()) append("  (empty)\n")

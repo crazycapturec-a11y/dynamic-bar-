@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.67
+
+- Fix: the island no longer blinks away and back while music plays. On some phones the media session drops for a second or two mid-song, and "hide when idle" took that as "nothing to show": the pill vanished and came back every couple of seconds. The island now waits 2.6 s of real quiet before hiding (it still returns instantly when something happens).
+- Fix: the Helper report says why the island's window is not steady, instead of only "fallback" - the one line that explains a dancing island.
+- The island now tries to rebuild its steady, screen-wide window when the depth helper is bound but the steady window never took (for example when the second window was refused at start-up). Bounded to two tries, so a phone that always refuses it is not rebuilt in a loop.
+
 ## 1.66
 
 - Fix: the island stops dancing sideways again. On a phone without the depth helper the island's window was still resized to its exact width, so every small change - the privacy dot, the Siri glow, a compact pill coming and going - re-laid the window out, and Android paints a resized overlay at its old left edge for a frame. The window now starts, and stays, at one resting width that has room for all of those, and only a card that really needs the room widens it (in whole steps), returning to the same width afterwards. A flip between two small sizes now asks for the same width twice, so nothing moves.

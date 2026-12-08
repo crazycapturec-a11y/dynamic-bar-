@@ -162,9 +162,20 @@ class IslandService : Service() {
             var hosted = DepthCaptureService.overlayContext() != null
             DepthCaptureService.connected.drop(1).collect {
                 val nowHosted = DepthCaptureService.overlayContext() != null
-                if (nowHosted == hosted) return@collect
+                // Bound but not steady: the touch window was refused at start-up,
+                // or the two services connected in the other order. Rebuild once
+                // or twice instead of resizing the island all session.
+                val stuck = nowHosted && !IslandMotionLog.steady && steadyRetries < MAX_STEADY_RETRIES
+                if (nowHosted == hosted && !stuck) return@collect
+                if (stuck) steadyRetries++
                 hosted = nowHosted
-                IslandMotionLog.note(if (nowHosted) "helper connected: rebuild as steady window" else "helper gone: rebuild as app overlay")
+                IslandMotionLog.note(
+                    when {
+                        stuck -> "helper bound but island not steady (${IslandMotionLog.fallback}): rebuild"
+                        nowHosted -> "helper connected: rebuild as steady window"
+                        else -> "helper gone: rebuild as app overlay"
+                    },
+                )
                 detachOverlay()
                 attachOverlay()
             }
@@ -518,6 +529,7 @@ class IslandService : Service() {
         }
         if (fixedWidth) attachTouch(manager, windowType)
         IslandMotionLog.steady = fixedWidth
+        if (fixedWidth) IslandMotionLog.fallback = ""
         IslandMotionLog.note(
             "island window added: " + if (fixedWidth) "steady screen-wide, taps via touch window" else "app overlay, follows the island, taps direct",
         )
@@ -557,12 +569,17 @@ class IslandService : Service() {
         if (runCatching { manager.addView(proxy, layout) }.isSuccess) {
             touchView = proxy
             touchParams = layout
+            IslandMotionLog.fallback = ""
             placeTouch()
         } else {
             // No touch window: fall back to the island taking its own touches.
             fixedWidth = false
             IslandMotionLog.steady = false
+            IslandMotionLog.fallback = "touch window refused"
             IslandMotionLog.note("touch window refused: island follows its content again")
+            // Try once more shortly: the second window is sometimes refused while
+            // the first is still settling, and being steady is what stops the dance.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(::retrySteady, 1_200L)
             val draw = params ?: return
             draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -600,6 +617,7 @@ class IslandService : Service() {
         // rather than a wrap-content one and still take its own taps.
         if (!touchThrough) return
         fixedWidth = false
+        IslandMotionLog.fallback = "no touch window in place"
         draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         draw.width = WindowManager.LayoutParams.WRAP_CONTENT
@@ -782,6 +800,23 @@ class IslandService : Service() {
 
     /** Room kept around the resting pill for the dot, the glow and a small pill. */
     private val RestingExtraDp = 40
+
+    /** How often a bound helper may rebuild the window to get out of the fallback. */
+    private var steadyRetries = 0
+
+    /**
+     * Rebuilds the window as the steady one when the helper is bound but the
+     * touch window never took. Bounded, so a phone that always refuses it is not
+     * rebuilt in a loop (that would be its own kind of dance).
+     */
+    private fun retrySteady() {
+        if (fixedWidth || steadyRetries >= MAX_STEADY_RETRIES) return
+        if (DepthCaptureService.overlayContext() == null) return
+        steadyRetries++
+        IslandMotionLog.note("retrying the steady window (${IslandMotionLog.fallback})")
+        detachOverlay()
+        attachOverlay()
+    }
 
     /** How long the island must stay narrow before the window shrinks. */
     private val ShrinkDelay = 650L
@@ -1046,6 +1081,9 @@ class IslandService : Service() {
     companion object {
         private const val CHANNEL_ID = "island"
         private const val NOTIFICATION_ID = 1001
+
+        /** Bound so a phone that always refuses the touch window is not rebuilt in a loop. */
+        private const val MAX_STEADY_RETRIES = 2
 
         private val runningFlag = MutableStateFlow(false)
         val running: StateFlow<Boolean> = runningFlag.asStateFlow()
