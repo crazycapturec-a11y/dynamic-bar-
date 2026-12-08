@@ -151,7 +151,7 @@ public sealed class Prefs
             }
             else
             {
-                key.DeleteValue(RunValue, throwIfMissing: false);
+                key.DeleteValue(RunValue, throwOnMissingValue: false);
             }
         }
         catch { }
