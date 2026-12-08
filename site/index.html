@@ -4,7 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#07080b">
-<title>Lidox — Download</title>
+<title>Lidox Hub — Download</title>
+<meta name="description" content="Download Lidox Hub — the Dynamic Island, Control Centre, lock screen and launcher for Android, plus the Island for macOS. No root, no ads, no account.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lidox Hub">
+<meta property="og:title" content="Lidox Hub — Download">
+<meta property="og:description" content="The iPhone feel on your phone and your Mac: Dynamic Island, Control Centre, lock screen and launcher for Android, plus the Island for macOS. No root, no ads, no account.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Lidox Hub — Download">
+<meta name="twitter:description" content="Download the latest Lidox Hub APK for Android and the Island for macOS.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23c9ecff'/%3E%3Cstop offset='1' stop-color='%232e7cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M22 15h7v27h15v7H22z' fill='%230a2551'/%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#07080b; --card:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
@@ -98,7 +107,8 @@
 
   h3.sect{font-size:13px;letter-spacing:1.6px;text-transform:uppercase;color:var(--dim2);
     margin:52px 0 14px;font-weight:700}
-  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  @media (max-width:680px){ .steps{grid-template-columns:1fr} }
   .step{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:16px;padding:15px 16px}
   .step b{display:block;font-size:13px;margin-bottom:5px}
   .step span{font-size:12.5px;color:var(--dim);line-height:1.55}
@@ -113,7 +123,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand">LI<span>DOX</span></div>
+    <div class="brand">LIDOX<span>&nbsp;HUB</span></div>
     <nav>
       <a href="#download">Download</a>
       <a href="#install">Install</a>
@@ -123,7 +133,7 @@
 
   <section class="hero">
     <h1>The iPhone feel,<br><em>on your phone and your Mac.</em></h1>
-    <p>Lidox is a Dynamic Island, Control Centre, lock screen and launcher for Android — plus a full Island for macOS. No root, no ads, no account.</p>
+    <p>Lidox Hub is a Dynamic Island, Control Centre, lock screen and launcher for Android — plus a full Island for macOS. No root, no ads, no account.</p>
     <div class="badges">
       <span class="badge">ANDROID 8+</span>
       <span class="badge">macOS 13+</span>
@@ -146,7 +156,7 @@
         <div class="dt">Tuesday, December 8</div>
         <div class="ic"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </div>
-      <h2>Lidox for Android</h2>
+      <h2>Lidox Hub for Android</h2>
       <p class="sub">The island, Control Centre, lock screen and launcher.</p>
       <div class="meta" id="apkMeta"><span>.apk</span><span>—</span></div>
       <a class="btn main" id="apkBtn" href="https://github.com/crazycapturec-a11y/dynamic-bar-/releases/latest" rel="noopener">Download APK</a>
@@ -178,7 +188,7 @@
   <div class="err" id="err"></div>
 
   <footer>
-    Lidox is not affiliated with Apple. “Dynamic Island” is used to describe the feature, not a product of Apple.<br>
+    Lidox Hub is not affiliated with Apple. “Dynamic Island” is used to describe the feature, not a product of Apple.<br>
     <a href="https://github.com/crazycapturec-a11y/dynamic-bar-" target="_blank" rel="noopener">Source on GitHub</a> ·
     <a href="https://github.com/crazycapturec-a11y/dynamic-bar-/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> ·
     MIT licensed
@@ -208,6 +218,16 @@ const sumOf = r => (r.assets || []).find(a => a.name.toLowerCase().endsWith('.sh
 const fmtSize = b => !b ? '—' : (b/1048576 >= 10 ? Math.round(b/1048576) : (b/1048576).toFixed(1)) + ' MB';
 const fmtDate = iso => new Date(iso).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
 
+// Release notes arrive as markdown. The box is pre-wrap plain text, so unwrap
+// the bold markers and turn "- " lines into real bullets.
+function renderNotes(body){
+  notes.textContent = (body || '').trim()
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .split('\n')
+    .map(line => line.startsWith('- ') ? '\u2022 ' + line.slice(2) : line)
+    .join('\n');
+}
+
 function fillApk(r){
   const apk = apkOf(r);
   if (!apk || !r) { return; }
@@ -235,7 +255,7 @@ function select(tag, quiet){
   if (!r) return;
   if (apkOf(r)) fillApk(r);
   if (zipOf(r)) fillMac(r);
-  notes.textContent = (r.body || '').trim();
+  renderNotes(r.body);
   if (!quiet) verSel.value = tag;
 }
 
@@ -279,7 +299,7 @@ async function load(){
     const start = newestPhone || newestMac;
     if (start){
       verSel.value = start.tag_name;
-      notes.textContent = (start.body || '').trim();
+      renderNotes(start.body);
     }
     stateEl.textContent = `${phones.length} Android · ${macs.length} macOS`;
   } catch (e) {
