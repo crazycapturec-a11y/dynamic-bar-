@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.62
+
+- If the island ever stops drawing, the Helper report now records why: the exception, its message and the first frames, plus a line when it gives up restarting. Before this the reason only went to logcat, which needs a cable — so a crash could only be guessed at. Settings → Control Centre → Helper report → Copy, then send the "Last problem" lines.
+- The download page (`site/index.html`) lists the phone and Mac builds with a version picker, sizes, dates and release notes.
+- Windows: a first slice of Lidox Island for Windows lives in `windows/` — a capsule over the taskbar with now playing and the four transport buttons. It is written but not compiled (there is no Windows toolchain on the build machine), and `windows/README.md` says exactly what works and what does not.
+
 ## 1.61
 
 - Fix: the last of the island's sideways wobble on phones without the depth helper. Every frame of the opening and closing animation asked for a new window width, and each of those resizes made the system lay the window out at the new width a frame before it moved it, so the pill stepped sideways and back for the whole animation. The window now grows in a few coarse steps, so an opening card is never clipped, and shrinks once, 650 ms after the island has settled.
