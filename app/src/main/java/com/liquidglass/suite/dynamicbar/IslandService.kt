@@ -830,6 +830,8 @@ class IslandService : Service() {
 
     private var rebuilds = 0
     private var rebuildWindowStart = 0L
+    private var gaveUpOnce = false
+    private var retryScheduled = false
 
     /** Re-creates the overlay after its recomposer failed (at most a few times a minute). */
     private fun rebuildSoon(failed: Recomposer) {
@@ -841,11 +843,29 @@ class IslandService : Service() {
                 rebuilds = 0
             }
             if (++rebuilds > 5) {
-                runCatching {
-                    com.liquidglass.suite.ui.HelperLog.note(
-                        this,
-                        "Island gave up rebuilding: 5 stops within a minute",
-                    )
+                if (!gaveUpOnce) {
+                    gaveUpOnce = true
+                    runCatching {
+                        com.liquidglass.suite.ui.HelperLog.note(
+                            this,
+                            "Island stopped 5 times within a minute; trying every minute from now on",
+                        )
+                    }
+                }
+                // Stopping the hammering is right, but giving up for good is not: an
+                // island that died five times in a burst would stay dead until the
+                // phone is restarted. Try once more a minute later.
+                val handler = Handler(Looper.getMainLooper())
+                if (!retryScheduled) {
+                    retryScheduled = true
+                    handler.postDelayed({
+                        retryScheduled = false
+                        if (recomposer !== failed) return@postDelayed
+                        rebuildWindowStart = 0L
+                        rebuilds = 0
+                        detachOverlay()
+                        attachOverlay()
+                    }, 60_000L)
                 }
                 return@post
             }
