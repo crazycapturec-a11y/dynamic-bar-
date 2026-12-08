@@ -3,6 +3,10 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.63
+
+- The island no longer stays dead after a burst of failures. It still stops hammering after five stops in a minute, but now tries once more a minute later instead of giving up until the phone is restarted.
+
 ## 1.62
 
 - If the island ever stops drawing, the Helper report now records why: the exception, its message and the first frames, plus a line when it gives up restarting. Before this the reason only went to logcat, which needs a cable — so a crash could only be guessed at. Settings → Control Centre → Helper report → Copy, then send the "Last problem" lines.
