@@ -2,10 +2,16 @@ package com.liquidglass.suite.standby
 
 import android.app.AlarmManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Build
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -39,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +60,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,11 +81,14 @@ import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.sources.MediaActions
+import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.ui.StatusSnapshot
 import com.liquidglass.suite.ui.liquidGlass
 import com.liquidglass.suite.ui.rememberStatusSnapshot
 import com.liquidglass.suite.weather.WeatherRepo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -110,7 +122,7 @@ private val NightRed = Color(0xFFFF3B2F)
 
 /**
  * iOS 27 StandBy, the iPhone Duo way. Swipe sideways between Widgets, the
- * Clock and Now Playing. On the clock, swipe up or down for another face
+ * Clock, Photos and Now Playing. On the clock, swipe up or down for another face
  * (Digital, Analog, Solar, Floating) and long press to change its colour.
  * In a dark room everything turns dim red (Night Mode). Tap to leave.
  */
@@ -125,7 +137,7 @@ fun StandByScreen(onClose: () -> Unit) {
     val red by animateFloatAsState(if (dark) 1f else 0f, tween(1200), label = "night")
     LaunchedEffect(Unit) { WeatherRepo.init(context) }
 
-    val pages = if (music != null) 3 else 2
+    val pages = if (music != null) 4 else 3
     val savedView = StandByPrefs.view.collectAsState().value
     val pager = rememberPagerState(initialPage = savedView.coerceIn(0, pages - 1)) { pages }
     LaunchedEffect(pager.currentPage) { StandByPrefs.setView(pager.currentPage) }
@@ -169,6 +181,7 @@ fun StandByScreen(onClose: () -> Unit) {
             when (page) {
                 0 -> WidgetsView(snapshot, music, now)
                 1 -> ClockView(now, face, colours)
+                2 -> PhotoFrameView(now)
                 else -> if (music != null) NowPlayingView(music) else Box(Modifier.fillMaxSize())
             }
         }
@@ -565,6 +578,155 @@ private fun MusicWidget(music: IslandContent.Music) {
         }
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Photo Frame                                                          */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun PhotoFrameView(now: Long) {
+    val context = LocalContext.current
+    val uris by StandByPrefs.photos.collectAsState()
+    var frames by remember { mutableStateOf<List<ImageBitmap>>(emptyList()) }
+    var fallbackWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(uris) {
+        val loaded = withContext(Dispatchers.IO) {
+            uris.mapNotNull { raw -> decodeStandByUri(context, raw) }
+        }
+        frames = loaded
+        if (loaded.isEmpty()) {
+            fallbackWallpaper = withContext(Dispatchers.IO) {
+                WallpaperDepth.homeWallpaper(context)?.asImageBitmap()
+            }
+        } else {
+            fallbackWallpaper = null
+        }
+    }
+
+    var index by remember(frames.size) { mutableIntStateOf(0) }
+    LaunchedEffect(frames.size) {
+        if (frames.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(10_000L)
+            index = (index + 1) % frames.size
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            frames.isNotEmpty() -> {
+                val safeIndex = index.coerceIn(0, frames.lastIndex)
+                Crossfade(targetState = safeIndex, animationSpec = tween(900), label = "standbyPhoto") { i ->
+                    Image(
+                        bitmap = frames[i],
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            fallbackWallpaper != null -> {
+                Image(
+                    bitmap = fallbackWallpaper!!,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF0C1829), Color(0xFF1F1435), Color(0xFF0A0A0C)),
+                            ),
+                        ),
+                )
+                Text(
+                    "Choose StandBy photos in Settings \u2192 Lock Screen",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        // Bottom scrim so the corner clock stays readable over bright photos.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))),
+        )
+
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 28.dp, bottom = 26.dp),
+        ) {
+            Text(
+                text = timeText(context, now),
+                color = Color.White,
+                fontSize = 48.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 50.sp,
+            )
+            Text(
+                text = dateText(now, "EEEE, MMM d"),
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        if (frames.size > 1) {
+            Text(
+                text = "${index + 1} / ${frames.size}",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 28.dp, bottom = 30.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+private fun decodeStandByUri(context: Context, raw: String): ImageBitmap? = runCatching {
+    val uri = Uri.parse(raw)
+    val resolver = context.contentResolver
+    val bitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(resolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > 1600) {
+                val ratio = longest.toFloat() / 1600f
+                decoder.setTargetSampleSize(ratio.toInt().coerceAtLeast(1))
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        val sample = if (longest > 1600) (longest / 1600).coerceAtLeast(1) else 1
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+    bitmap?.asImageBitmap()
+}.getOrNull()
 
 /* ------------------------------------------------------------------ */
 /* Now Playing                                                          */

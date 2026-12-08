@@ -22,6 +22,8 @@ internal data class IslandAlert(
     val durationMs: Long,
     /** Shake side to side when it appears, like the iOS alarm / timer and low battery. */
     val shake: Boolean = false,
+    /** Updates on live HUD steps (volume / brightness) to refresh the hide timer without re-animating. */
+    val pulse: String = "",
 )
 
 /**
@@ -42,6 +44,8 @@ internal fun alertFor(
     is IslandContent.Status -> when (content.kind) {
         StatusKind.TimerDone -> IslandAlert("status:TimerDone", AlertStyle.Card, TIMER_DONE_ALERT_MS, shake = true)
         StatusKind.LowBattery -> IslandAlert("status:LowBattery", AlertStyle.Wide, systemMs, shake = true)
+        StatusKind.Volume, StatusKind.Brightness ->
+            IslandAlert("status:${content.kind.name}", AlertStyle.Wide, HUD_ALERT_MS, pulse = content.detail)
         // A security code opens as a card with its Copy button.
         StatusKind.Code -> if (content.action == StatusAction.CopyCode) {
             IslandAlert("status:Code:${content.title}", AlertStyle.Card, maxOf(CODE_ALERT_MS, systemMs))
@@ -83,7 +87,12 @@ internal fun alertFor(
         else -> null
     }
 
-    IslandContent.Idle, is IslandContent.Music, is IslandContent.Call, is IslandContent.Timer -> null
+    IslandContent.Idle,
+    is IslandContent.Music,
+    is IslandContent.Call,
+    is IslandContent.Timer,
+    is IslandContent.Stopwatch,
+    -> null
 }
 
 /** "15% left — plug in soon" → 15. */
@@ -96,6 +105,7 @@ internal const val UNTIL_TAPPED_MS = 86_400_000L
 internal const val CODE_ALERT_MS = 8_000L
 internal const val COPIED_ALERT_MS = 2_800L
 internal const val WIDE_ALERT_MS = 3_000L
+internal const val HUD_ALERT_MS = 1_700L
 internal const val TIMER_DONE_ALERT_MS = 12_000L
 internal const val SUGGEST_ALERT_MS = 7_000L
 internal const val LIVE_ALERT_MS = 4_000L

@@ -107,6 +107,7 @@ private enum class Page(val title: String, val parentName: String? = null) {
     ClockWidgets("Clock & Widgets", "LockScreen"),
     SystemClutter("Hide System Clutter", "LockScreen"),
     FilterSummary("Filter & Summary", "LockScreen"),
+    HideInApps("Hide in Apps", "Behavior"),
     BlurGlass("Blur & Liquid Glass"),
     Smart("Smart Features"),
     History("Notification History", "Smart"),
@@ -271,11 +272,23 @@ fun LiquidGlassApp() {
             when (shown) {
                 Page.Main -> MainPage(access, running, actions, mainScroll, open)
                 Page.Behavior -> SettingsPage(shown.title, back) {
-                    BehaviorPage(access, actions, openMotion = { launcherTab = 1; open(Page.Launcher) })
+                    BehaviorPage(
+                        access,
+                        actions,
+                        openMotion = { launcherTab = 1; open(Page.Launcher) },
+                        openHideInApps = { open(Page.HideInApps) },
+                    )
                 }
                 Page.Notifications -> SettingsPage(shown.title, back) {
-                    BehaviorPage(access, actions, startTab = 1, openMotion = { launcherTab = 1; open(Page.Launcher) })
+                    BehaviorPage(
+                        access,
+                        actions,
+                        startTab = 1,
+                        openMotion = { launcherTab = 1; open(Page.Launcher) },
+                        openHideInApps = { open(Page.HideInApps) },
+                    )
                 }
+                Page.HideInApps -> SettingsPage(shown.title, back) { HideInAppsPage() }
                 Page.Position -> SettingsPage(shown.title, back) { PositionPage() }
                 Page.LockScreen -> SettingsPage(shown.title, back) { LockScreenPage(access, actions, open) }
                 Page.ClockWidgets -> ClockWidgetsScreen(back) { actions.ask(it) }
@@ -616,12 +629,14 @@ private fun BehaviorPage(
     actions: SettingsActions,
     startTab: Int = 0,
     openMotion: () -> Unit = {},
+    openHideInApps: () -> Unit = {},
 ) {
     val music by IslandPrefs.music.collectAsState()
     val calls by IslandPrefs.calls.collectAsState()
     val charging by IslandPrefs.charging.collectAsState()
     val battery by IslandPrefs.batteryAlerts.collectAsState()
     val pills by IslandPrefs.pills.collectAsState()
+    val hudPill by IslandPrefs.hudPill.collectAsState()
     val ringer by IslandPrefs.ringerPill.collectAsState()
     val torch by IslandPrefs.torchPill.collectAsState()
     val vpn by IslandPrefs.vpnPill.collectAsState()
@@ -672,11 +687,35 @@ private fun BehaviorPage(
         RowGap()
         val unlockAnim by IslandPrefs.unlockAnimation.collectAsState()
         val hideIdle by IslandPrefs.hideWhenIdle.collectAsState()
+        val idleDrawer by IslandPrefs.idleDrawer.collectAsState()
+        val hideCamera by IslandPrefs.hideInCamera.collectAsState()
+        val hiddenApps by IslandPrefs.hiddenApps.collectAsState()
         ToggleRow(
             title = "Only when something is running",
             subtitle = "With nothing live, the island shrinks into the camera and hides. Music, calls, timers, notifications and the unlock bring it back.",
             checked = hideIdle,
             onCheckedChange = { IslandPrefs.setHideWhenIdle(it) },
+        )
+        RowGap()
+        ToggleRow(
+            title = "Quick actions on tap",
+            subtitle = "Tap the resting pill to open Stopwatch, 5m Timer, Torch and Screenshot.",
+            checked = idleDrawer,
+            onCheckedChange = { IslandPrefs.setIdleDrawer(it) },
+        )
+        RowGap()
+        NavRow(
+            "Hide in apps",
+            R.drawable.ic_set_fit,
+            SetUi.Indigo,
+            value = when {
+                hideCamera && hiddenApps.isNotEmpty() -> "Camera + ${hiddenApps.size}"
+                hideCamera -> "Camera"
+                hiddenApps.isNotEmpty() -> "${hiddenApps.size} apps"
+                else -> "Off"
+            },
+            subtitle = "Hide the island automatically while the camera or chosen fullscreen apps are open.",
+            onClick = openHideInApps,
         )
         RowGap()
         val liveOn by IslandPrefs.liveActivities.collectAsState()
@@ -792,6 +831,13 @@ private fun BehaviorPage(
             subtitle = if (pills) "Short pills for system changes, like iOS." else "Off \u2014 no extra pills.",
             checked = pills,
             onCheckedChange = { IslandPrefs.setPills(it) },
+        )
+        RowGap()
+        ToggleRow(
+            "Volume & brightness",
+            hudPill,
+            { IslandPrefs.setHudPill(it) },
+            subtitle = "Live level bar in the island when you adjust media volume or brightness.",
         )
         RowGap()
         ToggleRow("Ringer mode", ringer, { IslandPrefs.setRingerPill(it) }, subtitle = "Silent, vibrate and ringer back on.")
@@ -1301,10 +1347,32 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
             checked = standbyNight,
             onCheckedChange = { StandByPrefs.setNightMode(it) },
         )
+        val standbyPhotos by StandByPrefs.photos.collectAsState()
+        val pickStandByPhotos = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris ->
+            StandByPrefs.addPhotos(context, uris)
+        }
+        RowGap()
+        SetRow(
+            "StandBy photos",
+            value = if (standbyPhotos.isEmpty()) "Wallpaper" else "${standbyPhotos.size} chosen",
+            subtitle = "Shown in StandBy\u2019s Photo Frame view with a corner clock.",
+            action = "Choose",
+            onClick = { pickStandByPhotos.launch(arrayOf("image/*")) },
+        )
+        if (standbyPhotos.isNotEmpty()) {
+            RowGap()
+            SetRow(
+                "Clear StandBy photos",
+                action = "Clear",
+                onClick = { StandByPrefs.clearPhotos() },
+            )
+        }
         RowGap()
         SetRow("Preview StandBy", action = "Open", onClick = { StandByTrigger.show(context, preview = true) })
         Footnote(
-            "Swipe sideways for Widgets, Clock and Now Playing. On the clock, swipe up or down for " +
+            "Swipe sideways for Widgets, Clock, Photos and Now Playing. On the clock, swipe up or down for " +
                 "Digital, Analog, Solar or Floating, and long press to change its colour. Swipe a widget " +
                 "up or down for the next one. Pull the cable or tap the screen to leave StandBy."
         )
@@ -1764,6 +1832,7 @@ private fun hint(content: IslandContent): String = when (content) {
     is IslandContent.Call -> "A call is ringing or active. Tap for Answer / Decline, long-press for the call screen."
     is IslandContent.Charging -> "Charger plugged in."
     is IslandContent.Timer -> "Timer running. Tap for the countdown."
+    is IslandContent.Stopwatch -> "Stopwatch running. Tap for laps and controls."
     is IslandContent.Notice -> "A notification just arrived."
     is IslandContent.Status -> "A quick status pill. Tap it for the card."
     is IslandContent.Live -> "${content.app}: ${content.kind.label.lowercase()} live activity. Tap for the card, long-press to open the app."

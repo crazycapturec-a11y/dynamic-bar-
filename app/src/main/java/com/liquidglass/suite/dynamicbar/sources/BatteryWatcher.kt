@@ -5,9 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import com.liquidglass.suite.dynamicbar.ChargeHold
 import com.liquidglass.suite.dynamicbar.IslandContent
@@ -47,6 +50,8 @@ internal object BatteryRules {
         lowWarned: Boolean,
         chargingCard: Boolean,
         lowAlerts: Boolean,
+        watts: Int? = null,
+        etaText: String? = null,
     ): BatteryDecision {
         if (plugged != 0) {
             val full = status == BatteryManager.BATTERY_STATUS_FULL || percent >= 100
@@ -57,7 +62,15 @@ internal object BatteryRules {
             val paused = !full && status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
             return BatteryDecision(
                 charging = if (chargingCard) {
-                    IslandContent.Charging(percent, fast, full, wireless = wireless, paused = paused)
+                    IslandContent.Charging(
+                        percent = percent,
+                        fast = fast,
+                        full = full,
+                        wireless = wireless,
+                        paused = paused,
+                        watts = if (full || paused) null else watts,
+                        etaText = if (full || paused) null else etaText,
+                    )
                 } else {
                     null
                 },
@@ -91,6 +104,58 @@ internal object BatteryRules {
 
     const val UNPLUG_SETTLE_MS = 1_500L
     const val UNPLUGGED_PILL_MS = 3_200L
+
+    /** Formats [BatteryManager.computeChargeTimeRemaining] ms into a compact human ETA. */
+    fun formatChargeEta(ms: Long): String? {
+        if (ms <= 0L || ms > 24 * 60 * 60_000L) return null
+        val totalMinutes = ((ms + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours > 0 && mins > 0 -> "~$hours hr $mins min left"
+            hours > 0 -> "~$hours hr left"
+            else -> "~$mins min left"
+        }
+    }
+
+    /**
+     * Estimates charge power in watts from [BATTERY_PROPERTY_CURRENT_NOW] (uA on most
+     * devices, mA on a few) and [EXTRA_VOLTAGE] (mV). Null when invalid or too tiny.
+     */
+    fun estimateWatts(currentNow: Int, voltageMv: Int): Int? {
+        if (voltageMv !in 2_500..25_000 || currentNow == Int.MIN_VALUE) return null
+        val mag = abs(currentNow).toFloat()
+        if (mag < 100f) return null
+        // Android API specifies microamps, though a handful of OEM HALs report milliamps.
+        val amps = if (mag >= 20_000f) mag / 1_000_000f else mag / 1_000f
+        val watts = (amps * (voltageMv / 1_000f)).roundToInt()
+        return watts.takeIf { it in 2..240 }
+    }
+
+    /** Subtitle shown on the expanded charging card. */
+    fun chargeSubtitle(
+        full: Boolean,
+        paused: Boolean,
+        wireless: Boolean,
+        watts: Int?,
+        etaText: String?,
+    ): String = when {
+        full -> "You can unplug"
+        paused -> "Paused to protect the battery"
+        else -> {
+            val parts = buildList {
+                if (watts != null) add("${watts}W")
+                if (!etaText.isNullOrBlank()) add(etaText)
+            }
+            if (parts.isNotEmpty()) {
+                parts.joinToString(" \u00b7 ")
+            } else if (wireless) {
+                "On the charging pad"
+            } else {
+                "Plugged in"
+            }
+        }
+    }
 }
 
 /**
@@ -214,14 +279,18 @@ object BatteryWatcher {
                 IslandController.clearCharging()
                 val card = act.card
                 IslandController.showCharging(
-                    card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L, card.wireless, card.paused,
+                    card.percent, card.fast, card.full, act.hideAfterMs ?: 3_000L,
+                    card.wireless, card.paused, card.watts, card.etaText,
                 )
                 act.hideAfterMs?.let { main.postDelayed(hideCharging, it) }
             }
             is ChargePopup.Act.Update -> {
                 val card = act.card
                 val alertMs = IslandController.chargingAlertMs() ?: 3_000L
-                IslandController.showCharging(card.percent, card.fast, card.full, alertMs, card.wireless, card.paused)
+                IslandController.showCharging(
+                    card.percent, card.fast, card.full, alertMs,
+                    card.wireless, card.paused, card.watts, card.etaText,
+                )
             }
             ChargePopup.Act.Hide -> {
                 main.removeCallbacks(hideCharging)
@@ -323,6 +392,21 @@ object BatteryWatcher {
         }
         wasPlugged = plugged != 0
 
+        val bm = appContext?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val watts = if (plugged != 0 && bm != null) {
+            val currentNow = runCatching { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }
+                .getOrDefault(0)
+            val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+            BatteryRules.estimateWatts(currentNow, voltageMv)
+        } else {
+            null
+        }
+        val etaText = if (plugged != 0 && bm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { bm.computeChargeTimeRemaining() }.getOrNull()?.let(BatteryRules::formatChargeEta)
+        } else {
+            null
+        }
+
         val decision = BatteryRules.decide(
             percent = percent,
             plugged = plugged,
@@ -330,6 +414,8 @@ object BatteryWatcher {
             lowWarned = lowWarned,
             chargingCard = IslandPrefs.charging.value,
             lowAlerts = IslandPrefs.batteryAlerts.value,
+            watts = watts,
+            etaText = etaText,
         )
         val wasWarned = lowWarned
         lowWarned = decision.lowWarned

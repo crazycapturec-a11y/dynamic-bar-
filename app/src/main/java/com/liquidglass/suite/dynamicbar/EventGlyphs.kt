@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.Dp
 /** More island symbols, drawn in code (our own shapes, not Apple's). */
 internal enum class EventIcon {
     Hotspot, Bluetooth, Watch, Card, Check, Location, Mic, MicOff, Speaker,
-    RecordDot, Car, Scooter, Plane, Bag, Share, Wireless, Home, Flag,
+    RecordDot, Car, Scooter, Plane, Bag, Share, Wireless, Home, Flag, Sun,
 }
 
 @Composable
@@ -235,6 +235,25 @@ private fun DrawScope.drawEvent(kind: EventIcon, color: Color) {
             }
             drawPath(p, color)
         }
+
+        EventIcon.Sun -> {
+            val c = Offset(w / 2f, h / 2f)
+            drawCircle(color, w * 0.21f, c)
+            val inner = w * 0.31f
+            val outer = w * 0.44f
+            for (i in 0 until 8) {
+                val angle = (i * 45.0) * kotlin.math.PI / 180.0
+                val cos = kotlin.math.cos(angle).toFloat()
+                val sin = kotlin.math.sin(angle).toFloat()
+                drawLine(
+                    color,
+                    Offset(c.x + cos * inner, c.y + sin * inner),
+                    Offset(c.x + cos * outer, c.y + sin * outer),
+                    line * 0.9f,
+                    StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 
@@ -249,6 +268,8 @@ internal fun StatusIcon(kind: StatusKind, detail: String, color: Color, size: Dp
         StatusKind.LowBattery -> Glyph(GlyphKind.Battery, color, size)
         StatusKind.Torch -> Glyph(GlyphKind.Torch, color, size)
         StatusKind.Ringer -> Glyph(GlyphKind.Bell, color, size)
+        StatusKind.Volume -> EventGlyph(EventIcon.Speaker, color, size)
+        StatusKind.Brightness -> EventGlyph(EventIcon.Sun, color, size)
         StatusKind.Headset -> Glyph(GlyphKind.Headset, color, size)
         StatusKind.Vpn -> Glyph(GlyphKind.Shield, color, size)
         StatusKind.TimerDone -> Glyph(GlyphKind.Clock, color, size)

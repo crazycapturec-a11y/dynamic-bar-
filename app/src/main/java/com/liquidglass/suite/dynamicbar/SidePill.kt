@@ -57,7 +57,7 @@ internal class SidePill(private val context: Context) {
         // With "hide when idle" on, the pill shows only while something is live
         // (music, a call, a timer…), as it does upright.
         val busy = IslandController.content.value !is IslandContent.Idle
-        val show = camera != null && !barsHidden && (busy || !IslandPrefs.hideWhenIdle.value)
+        val show = camera != null && !barsHidden && !AppHideWatch.hidden.value && (busy || !IslandPrefs.hideWhenIdle.value)
         if (!show) {
             pill?.visibility = View.GONE
             return

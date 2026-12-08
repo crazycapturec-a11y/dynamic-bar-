@@ -58,6 +58,12 @@ enum class IslandAction {
     /** A live activity's own first / second button (Pause, Cancel, Exit, Stop …). */
     LiveButton1,
     LiveButton2,
+    /** Built-in island stopwatch & quick 5m timer from the Idle drawer. */
+    StartStopwatch,
+    ToggleStopwatch,
+    LapStopwatch,
+    ResetStopwatch,
+    StartQuickTimer5m,
 }
 
 /** Routes taps inside the island to the right system action. */
@@ -108,6 +114,11 @@ object IslandActions {
             IslandAction.CallHold -> CallActions.toggleHold(context)
             IslandAction.LiveButton1 -> pressLive(context, 0)
             IslandAction.LiveButton2 -> pressLive(context, 1)
+            IslandAction.StartStopwatch -> IslandController.startStopwatch()
+            IslandAction.ToggleStopwatch -> IslandController.toggleStopwatch()
+            IslandAction.LapStopwatch -> IslandController.lapStopwatch()
+            IslandAction.ResetStopwatch -> IslandController.resetStopwatch()
+            IslandAction.StartQuickTimer5m -> startTimer(context, 5)
             IslandAction.PlaySuggested -> {
                 MediaActions.resume(context)
                 IslandController.clearStatus(StatusKind.Headset)
