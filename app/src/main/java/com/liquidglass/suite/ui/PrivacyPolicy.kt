@@ -150,7 +150,7 @@ internal fun DisclosureActionButtons(
                 .weight(1f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, SetUi.Border, RoundedCornerShape(16.dp))
+                .border(1.dp, SetUi.Rim, RoundedCornerShape(16.dp))
                 .clickable(onClick = onDecline)
                 .padding(vertical = 14.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
