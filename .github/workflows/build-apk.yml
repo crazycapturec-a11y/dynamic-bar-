@@ -98,6 +98,17 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain assembleDirectRelease 2>&1 | tee -a gradle-output.log
 
+      - name: Verify direct merged manifest keeps expected components
+        run: |
+          set -euo pipefail
+          manifest=$(find app/build/intermediates -path "*directRelease*AndroidManifest.xml" | head -n 1)
+          test -n "$manifest"
+          grep -q 'android:foregroundServiceType="specialUse"' "$manifest"
+          grep -q 'PROPERTY_SPECIAL_USE_FGS_SUBTYPE' "$manifest"
+          grep -q 'ui\.SwitchService' "$manifest"
+          grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$manifest"
+          echo "Direct merged manifest verified ($manifest)."
+
       # Turns compiler errors, failed tests and lint errors into one check
       # annotation, so failures are readable from the PR without the raw log.
       - name: Summarise failures

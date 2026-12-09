@@ -109,6 +109,8 @@ jobs:
             fi
           done
           grep -q "<queries>" "$manifest"
+          grep -q 'android:foregroundServiceType="specialUse"' "$manifest"
+          grep -q 'PROPERTY_SPECIAL_USE_FGS_SUBTYPE' "$manifest"
           echo "Play merged manifest compliance verified ($manifest)."
 
       - name: Summarise failures
