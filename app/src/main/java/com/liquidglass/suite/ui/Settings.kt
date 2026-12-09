@@ -416,6 +416,9 @@ private fun MainPage(
             // A new version downloaded in the background: one tap to install.
             UpdateBanner()
 
+            // Once after each update: a short follow card with a Skip.
+            FollowBanner()
+
             // Hero: the living orb, the island's state and the master switch.
             Row(
                 Modifier

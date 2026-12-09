@@ -3,6 +3,13 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.72
+
+- Lidox is free, so after each update the app opens with one small card asking you to follow on Instagram, TikTok or Facebook. One tap opens the app. Tap **Skip** and it stays away until the next update.
+- Nothing is locked behind a follow: every feature works the same with or without it.
+- Fix: island unresponsive to touch after update / helper bind.
+- Fix: top-edge strips no longer overlap the island.
+
 ## 1.71
 
 - **Fix: island unresponsive to touch after update / helper bind**: Fixed the startup race where `IslandService` could stay attached as an app overlay underneath the status bar and top-edge pull strips even after the Depth helper connected, and ensured the island always re-attaches on top if strips are re-added.
