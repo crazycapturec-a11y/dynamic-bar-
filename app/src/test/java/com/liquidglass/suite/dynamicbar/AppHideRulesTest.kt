@@ -92,4 +92,32 @@ class AppHideRulesTest {
         assertFalse(AppHideRules.isCameraPackage("com.spotify.music"))
         assertTrue(AppHideRules.isCameraPackage("com.sec.android.app.camera"))
     }
+
+    @Test
+    fun `face unlock on keyguard does not hide lock pill unless real camera app is open`() {
+        assertFalse(
+            AppHideRules.shouldHide(
+                foregroundPkg = "com.android.systemui",
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = false,
+                keyguardLocked = true,
+            ),
+        )
+        assertTrue(
+            AppHideRules.shouldHide(
+                foregroundPkg = "com.sec.android.app.camera",
+                ownPackage = "com.liquidglass.suite",
+                hiddenApps = emptySet(),
+                hideInCamera = true,
+                cameraBusy = true,
+                torchOn = false,
+                inCall = false,
+                keyguardLocked = true,
+            ),
+        )
+    }
 }

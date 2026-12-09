@@ -130,4 +130,19 @@ internal object CutoutMath {
         val top = (centerY - pillHeight / 2).coerceIn(0, (screenHeight - pillHeight).coerceAtLeast(0))
         return left to top
     }
+
+    /** Horizontal shift of the centered overlay window so the resting pill sits on the camera hole. */
+    fun anchorOffsetX(
+        screenWidth: Int,
+        cutoutCenterX: Float?,
+        autoAnchor: Boolean,
+        offsetXPx: Float,
+        restingWidthPx: Float,
+        marginPx: Float,
+    ): Int {
+        val half = screenWidth / 2f
+        val limit = (half - restingWidthPx / 2f - marginPx).coerceAtLeast(0f)
+        val camera = if (autoAnchor && cutoutCenterX != null) cutoutCenterX - half else 0f
+        return (camera + offsetXPx).coerceIn(-limit, limit).toInt()
+    }
 }

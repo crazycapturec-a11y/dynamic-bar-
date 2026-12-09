@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.70
+
+- **Fix: island unresponsive to touch after update / helper bind**: Fixed the startup race where `IslandService` could stay attached as an app overlay underneath the status bar and top-edge pull strips even after the Depth helper connected, and ensured the island always re-attaches on top if strips are re-added.
+- **Fix: top-edge strips no longer overlap the island**: The left and right top-edge pull strips now leave a clear gap around the Dynamic Island so they can never swallow taps meant for the pill.
+- **Hardened touch window & diagnostics**: Added host context + explicit layout positioning/title for `TouchProxy`, guarded `ensureReachable` against hidden/landscape states, prevented Face Unlock from triggering camera auto-hide on the lock screen, synced lock badge state when unlocked inside apps, and added touch-layer & tap-count telemetry to the Helper report.
+
 ## 1.69
 
 - **Volume & brightness HUD pill**: Adjusting media volume or brightness now shows an animated level bar and percentage right inside the island (Settings → Dynamic Island → Live Pills → Volume & brightness).

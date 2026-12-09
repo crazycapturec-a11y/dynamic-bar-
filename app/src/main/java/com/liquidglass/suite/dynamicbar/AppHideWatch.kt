@@ -1,5 +1,6 @@
 package com.liquidglass.suite.dynamicbar
 
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -53,14 +54,15 @@ internal object AppHideRules {
         torchOn: Boolean,
         inCall: Boolean,
         resolvedCameras: Set<String> = emptySet(),
+        keyguardLocked: Boolean = false,
     ): Boolean {
         if (foregroundPkg == ownPackage) return false
         if (foregroundPkg != null && foregroundPkg in hiddenApps) return true
         if (!hideInCamera) return false
         if (isCameraPackage(foregroundPkg, resolvedCameras)) return true
         // When foreground package isn't known (no helper / no usage access), fall back to active camera sensor
-        // unless we're in a call or holding the torch.
-        return cameraBusy && !torchOn && !inCall
+        // unless we're in a call, holding the torch, or on the lock screen (Face Unlock).
+        return cameraBusy && !torchOn && !inCall && !keyguardLocked
     }
 }
 
@@ -141,6 +143,7 @@ object AppHideWatch {
             ) { _, _, _, _ -> Unit }.collect { evaluate() }
         }
         handler.post(pollUsage)
+        evaluate()
     }
 
     fun stop(context: Context) {
@@ -166,6 +169,8 @@ object AppHideWatch {
         val ctx = appContext ?: return
         val front = latestForegroundPkg.value
         val inCall = IslandController.callNow.value != null
+        val keyguardLocked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)
+            ?.isKeyguardLocked == true
         _hidden.value = AppHideRules.shouldHide(
             foregroundPkg = front,
             ownPackage = ctx.packageName,
@@ -175,6 +180,7 @@ object AppHideWatch {
             torchOn = QuickSettings.isTorchOn,
             inCall = inCall,
             resolvedCameras = resolvedCameraPackages,
+            keyguardLocked = keyguardLocked,
         )
     }
 
