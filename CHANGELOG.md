@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.74
+
+- Fix: **Hide status bar** did nothing on some phones. The hide request was sent before the Home screen window was ready, so Android dropped it. It is now sent again when the window is ready and when the Home screen gets focus.
+- If the bar still stays, turn the switch off and on again after this update.
+
 ## 1.73
 
 - New switch: **Settings → Launcher → Hide status bar**. The phone's clock, battery and icons go away on the Home screen, so only the island shows at the top. Swipe down from the top to see them for a moment.

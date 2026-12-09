@@ -24,6 +24,9 @@ import kotlinx.coroutines.launch
  */
 class HomeActivity : ComponentActivity() {
 
+    /** What the switch says right now, so the bar can be put back after focus returns. */
+    private var hideBar = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Transparent system bars with white icons over the wallpaper. The real
@@ -32,12 +35,15 @@ class HomeActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         HomePrefs.init(this)
         applyStatusBar(HomePrefs.hideStatusBar.value)
         // The switch changes the bar at once, without leaving the home screen.
         lifecycleScope.launch {
             HomePrefs.hideStatusBar.collect { applyStatusBar(it) }
         }
+        // The window is attached after onCreate; hide again once it is drawn.
+        window.decorView.postDelayed({ applyStatusBarNow(hideBar) }, 300L)
         // A launcher never closes on back, and must not push itself behind the
         // last app either (that brought old apps back to the front). Folders and
         // search handle back themselves; otherwise back does nothing here.
@@ -62,9 +68,20 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
-    /** Hide or show the phone's status bar on this screen only. */
+    /**
+     * Hide or show the phone's status bar on this screen only.
+     *
+     * The window has no insets controller until it is attached, and a hide
+     * request sent before that is dropped without an error. So the request is
+     * posted to the decor view, which runs it after the window is attached.
+     */
     private fun applyStatusBar(hidden: Boolean) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        hideBar = hidden
+        window.decorView.post { applyStatusBarNow(hidden) }
+    }
+
+    private fun applyStatusBarNow(hidden: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView) ?: return
         if (hidden) {
             controller.hide(WindowInsetsCompat.Type.statusBars())
             // Swipe down from the top still shows it for a moment, like iOS.
@@ -73,6 +90,12 @@ class HomeActivity : ComponentActivity() {
         } else {
             controller.show(WindowInsetsCompat.Type.statusBars())
         }
+    }
+
+    /** The window is attached and focused here: the first moment a hide sticks. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyStatusBar(hideBar)
     }
 
     override fun onResume() {
