@@ -29,18 +29,11 @@
          shows the system wallpaper without depth instead. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- The launcher has to list every installed app, and notification icons / labels
-         are loaded from the posting package. The APK is distributed through GitHub
-         releases, not Google Play. -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
     <!-- Lock screen widgets. Weather comes from the free Open-Meteo service using a
          rough (city-level) location; nothing else is sent anywhere. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Face ID square: checks whether this phone uses fingerprint or face (never reads it). -->
+    <!-- Biometric square: checks whether this phone uses fingerprint or face (never reads it). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Software Update: opens Android's installer for the APK downloaded from GitHub releases. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Control Centre: the list of nearby Wi-Fi networks (asked only when that list is opened). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -50,12 +43,6 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Up Next widget: the next calendar event. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <!-- Hide heads-up notifications: only works after the user grants it over adb. -->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
-    <!-- Game Mode: which app is in front, also while the helpers are switched off. -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
-        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".SuiteApplication"
@@ -67,17 +54,6 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.LiquidGlass">
-
-        <!-- Software Update: hands the downloaded APK to Android's installer. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/update_paths" />
-        </provider>
 
         <activity
             android:name=".MainActivity"
@@ -232,19 +208,6 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/depth_capture_service" />
-        </service>
-        <!-- Control Centre switches: presses the matching tile in the phone's quick panel. -->
-        <service
-            android:name=".ui.SwitchService"
-            android:exported="true"
-            android:label="@string/switch_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/switch_service" />
         </service>
     </application>
 
