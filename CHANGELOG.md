@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.75
+
+- Fix: **Control Centre and Notification Centre now follow your finger from the first pixel** when you pull down. Before, the first 8 dp did nothing.
+- Fix: **the panel no longer waits for the blur.** It used to stay invisible for up to 320 ms while the screen screenshot was ready, so the pull looked like a jump. The panel moves at once and the blur fades in when it is ready.
+
 ## 1.74
 
 - Fix: **Hide status bar** did nothing on some phones. The hide request was sent before the Home screen window was ready, so Android dropped it. It is now sent again when the window is ready and when the Home screen gets focus.
