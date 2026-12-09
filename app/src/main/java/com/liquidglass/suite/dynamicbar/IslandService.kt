@@ -114,6 +114,10 @@ class IslandService : Service() {
      * still resized the window on each change and still danced.
      */
     private var fixedWidth = false
+    private var attachedWindowType = 0
+    private var attachHost: Context? = null
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val retrySteadyRunnable = Runnable { retrySteady() }
     private var touchView: TouchProxy? = null
     /** The Compose view inside [composeView]. */
     private var islandView: ComposeView? = null
@@ -150,6 +154,7 @@ class IslandService : Service() {
                 .collect {
                     applyGeometry(it)
                     sidePill.refresh()
+                    com.liquidglass.suite.ui.EdgeStrips.refresh()
                 }
         }
 
@@ -157,29 +162,38 @@ class IslandService : Service() {
         // between an app overlay and an accessibility overlay. Only the latter
         // sits above the status bar, where the island has to be touchable.
         coroutineScope.launch {
-            // Rebuild only when the window type really changes. A helper that
-            // disconnects and reconnects while we already hold an accessibility
-            // window must not tear the island down and draw it again: that is a
-            // visible blink, and Samsung reconnects the helper often.
-            var hosted = DepthCaptureService.overlayContext() != null
-            DepthCaptureService.connected.drop(1).collect {
-                val nowHosted = DepthCaptureService.overlayContext() != null
-                // Bound but not steady: the touch window was refused at start-up,
-                // or the two services connected in the other order. Rebuild once
-                // or twice instead of resizing the island all session.
-                val stuck = nowHosted && !IslandMotionLog.steady && steadyRetries < MAX_STEADY_RETRIES
-                if (nowHosted == hosted && !stuck) return@collect
-                if (stuck) steadyRetries++
-                hosted = nowHosted
-                IslandMotionLog.note(
-                    when {
-                        stuck -> "helper bound but island not steady (${IslandMotionLog.fallback}): rebuild"
-                        nowHosted -> "helper connected: rebuild as steady window"
-                        else -> "helper gone: rebuild as app overlay"
-                    },
+            DepthCaptureService.connected.collect {
+                val host = DepthCaptureService.overlayContext()
+                val decision = IslandOverlayRules.decideRebuild(
+                    attachedType = attachedWindowType,
+                    typeAccessibility = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    typeAppOverlay = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    hasHost = host != null,
+                    hostChanged = host != null && attachHost !== host,
+                    fixedWidth = fixedWidth,
+                    steadyRetries = steadyRetries,
+                    maxSteadyRetries = MAX_STEADY_RETRIES,
                 )
+                if (!decision.rebuild) return@collect
+                if (decision.resetRetries) steadyRetries = 0
+                if (decision.consumeRetry) steadyRetries++
+                IslandMotionLog.note(decision.reason)
                 detachOverlay()
                 attachOverlay()
+            }
+        }
+
+        // If EdgeStrips had to re-add a strip later (strips.size < 2 at boot),
+        // re-attach the accessibility overlay so the island stays above both strips.
+        coroutineScope.launch {
+            com.liquidglass.suite.ui.EdgeStrips.rebuilt.drop(1).collect {
+                if (attachedWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY &&
+                    DepthCaptureService.overlayContext() != null
+                ) {
+                    IslandMotionLog.note("strips re-added: keeping island above strips")
+                    detachOverlay()
+                    attachOverlay()
+                }
             }
         }
 
@@ -321,6 +335,7 @@ class IslandService : Service() {
         anchorOrientation = newConfig.orientation
         applyGeometry(IslandPrefs.geometry.value)
         applyOrientation()
+        com.liquidglass.suite.ui.EdgeStrips.refresh()
     }
 
     /**
@@ -384,6 +399,7 @@ class IslandService : Service() {
         GameMode.stop()
         detachOverlay()
         runningFlag.value = false
+        com.liquidglass.suite.ui.EdgeStrips.refresh()
         super.onDestroy()
     }
 
@@ -401,6 +417,11 @@ class IslandService : Service() {
 
         val manager = (host ?: this).getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = manager
+        attachedWindowType = windowType
+        attachHost = host
+        IslandMotionLog.windowLayer =
+            if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) "accessibility" else "app overlay"
+        IslandMotionLog.touchable = true
 
         // Find the real camera hole instead of assuming a status bar height.
         val cutout = CutoutAnchor.find(this)
@@ -441,7 +462,11 @@ class IslandService : Service() {
         val steady = windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         val steadyWidth = steady
         // A tap anywhere outside the island folds it back to the resting pill.
-        val view = OverlayRoot(this) { IslandController.requestCollapse() }.apply {
+        val view = OverlayRoot(
+            this,
+            onOutsideTouch = { IslandController.requestCollapse() },
+            onTouchDown = { if (!fixedWidth) IslandMotionLog.recordTouch("island") },
+        ).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -487,6 +512,7 @@ class IslandService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            title = "Lidox Dynamic Island"
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             // Measure from the very top of the screen, not from below the status
             // bar: Android 11+ otherwise pushes overlay windows under the status
@@ -522,6 +548,9 @@ class IslandService : Service() {
         }
         val added = runCatching { manager.addView(view, layout) }.isSuccess
         if (!added) {
+            attachedWindowType = 0
+            attachHost = null
+            fixedWidth = false
             callBar.detach()
             owner.detach()
             overlayOwner = null
@@ -540,7 +569,7 @@ class IslandService : Service() {
                 IslandMotionLog.window("size $size")
             }
         }
-        if (fixedWidth) attachTouch(manager, windowType)
+        if (fixedWidth) attachTouch(manager, windowType, host)
         IslandMotionLog.steady = fixedWidth
         if (fixedWidth) IslandMotionLog.fallback = ""
         IslandMotionLog.note(
@@ -549,15 +578,25 @@ class IslandService : Service() {
         attachBanner(manager, windowType, owner)
         sidePill.attach(manager, windowType)
         applyOrientation()
+        com.liquidglass.suite.ui.EdgeStrips.refresh()
     }
 
     /** The invisible window over the island that takes its touches (see [fixedWidth]). */
     @SuppressLint("RtlHardcoded")
-    private fun attachTouch(manager: WindowManager, windowType: Int) {
-        val proxy = TouchProxy(this, { composeView }) { IslandController.requestCollapse() }
+    private fun attachTouch(manager: WindowManager, windowType: Int, hostContext: Context?) {
+        val proxy = TouchProxy(
+            hostContext ?: this,
+            { composeView },
+            onOutsideTouch = { IslandController.requestCollapse() },
+            onTouchDown = { IslandMotionLog.recordTouch("touch-proxy") },
+        )
+        val (screenWidth, _) = CutoutAnchor.screenSize(this)
+        val initialWidth = (if (touchWidth > 0) touchWidth else dp(140)).coerceIn(1, screenWidth)
+        val initialHeight = (if (touchHeight > 0) touchHeight else dp(48)).coerceAtLeast(1)
+        val draw = params
         val layout = WindowManager.LayoutParams(
-            dp(140).coerceAtLeast(1),
-            dp(48).coerceAtLeast(1),
+            initialWidth,
+            initialHeight,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -566,8 +605,13 @@ class IslandService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            title = "Lidox Island touch"
             // Plain screen pixels from the left, whatever the language direction.
             gravity = Gravity.TOP or Gravity.LEFT
+            if (draw != null) {
+                x = screenWidth / 2 + draw.x - initialWidth / 2
+                y = draw.y
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
                 fitInsetsSides = 0
@@ -579,30 +623,37 @@ class IslandService : Service() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        if (runCatching { manager.addView(proxy, layout) }.isSuccess) {
+        val result = runCatching { manager.addView(proxy, layout) }
+        if (result.isSuccess) {
             touchView = proxy
             touchParams = layout
             IslandMotionLog.fallback = ""
             placeTouch()
         } else {
+            val err = result.exceptionOrNull()
+            val why = err?.let { "${it.javaClass.simpleName}: ${it.message ?: "refused"}" } ?: "refused"
             // No touch window: fall back to the island taking its own touches.
             fixedWidth = false
             IslandMotionLog.steady = false
-            IslandMotionLog.fallback = "touch window refused"
-            IslandMotionLog.note("touch window refused: island follows its content again")
+            IslandMotionLog.fallback = "touch window refused ($why)"
+            IslandMotionLog.note("touch window refused ($why): island follows its content again")
+            runCatching { com.liquidglass.suite.ui.HelperLog.note(this, "Touch window refused: $why") }
             // Try once more shortly: the second window is sometimes refused while
             // the first is still settling, and being steady is what stops the dance.
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(::retrySteady, 1_200L)
-            val draw = params ?: return
-            draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
+            mainHandler.removeCallbacks(retrySteadyRunnable)
+            mainHandler.postDelayed(retrySteadyRunnable, 1_200L)
+            val fallbackDraw = params ?: return
+            fallbackDraw.flags = (fallbackDraw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-            draw.width = WindowManager.LayoutParams.WRAP_CONTENT
+            fallbackDraw.width = WindowManager.LayoutParams.WRAP_CONTENT
             islandView?.let { island ->
                 island.layoutParams = (island.layoutParams as FrameLayout.LayoutParams).apply {
                     width = FrameLayout.LayoutParams.WRAP_CONTENT
                 }
+                island.requestLayout()
             }
-            runCatching { manager.updateViewLayout(composeView, draw) }
+            IslandMotionLog.touchable = true
+            runCatching { manager.updateViewLayout(composeView, fallbackDraw) }
         }
     }
 
@@ -622,7 +673,7 @@ class IslandService : Service() {
      * fallback cannot leave the island deaf.
      */
     private fun ensureReachable() {
-        if (islandFocusable) return
+        if (islandFocusable || idleHidden || sidePill.landscape) return
         val draw = params ?: return
         val manager = windowManager ?: return
         if (fixedWidth && touchView != null) return
@@ -631,7 +682,9 @@ class IslandService : Service() {
         // rather than a wrap-content one and still take its own taps.
         if (!touchThrough) return
         fixedWidth = false
-        IslandMotionLog.fallback = "no touch window in place"
+        if (IslandMotionLog.fallback.isEmpty()) {
+            IslandMotionLog.fallback = "no touch window in place"
+        }
         draw.flags = (draw.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()) or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         draw.width = WindowManager.LayoutParams.WRAP_CONTENT
@@ -640,9 +693,11 @@ class IslandService : Service() {
                 island.layoutParams = (island.layoutParams as FrameLayout.LayoutParams).apply {
                     width = FrameLayout.LayoutParams.WRAP_CONTENT
                 }
+                island.requestLayout()
             }
         }
         IslandMotionLog.steady = false
+        IslandMotionLog.touchable = true
         IslandMotionLog.note("island made touchable again: no touch window was in place")
         runCatching { manager.updateViewLayout(composeView, draw) }
     }
@@ -837,7 +892,8 @@ class IslandService : Service() {
 
     /** While the idle island is hidden, taps go straight to the app underneath. */
     private fun setIslandTouchable(touchable: Boolean) {
-        ensureReachable()
+        if (islandFocusable) return
+        if (touchable) ensureReachable()
         val view: android.view.View = (if (fixedWidth) touchView else composeView) ?: return
         val layout = (if (fixedWidth) touchParams else params) ?: return
         val flags = if (touchable) {
@@ -845,6 +901,7 @@ class IslandService : Service() {
         } else {
             layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
+        IslandMotionLog.touchable = touchable
         if (flags == layout.flags) return
         layout.flags = flags
         runCatching { windowManager?.updateViewLayout(view, layout) }
@@ -1008,6 +1065,7 @@ class IslandService : Service() {
 
     private fun detachOverlay() {
         IslandMotionLog.note("island window removed")
+        mainHandler.removeCallbacks(retrySteadyRunnable)
         sidePill.detach()
         callBar.detach()
         bannerView?.let { view -> runCatching { windowManager?.removeView(view) } }
@@ -1028,6 +1086,12 @@ class IslandService : Service() {
         recomposerJob = null
         params = null
         windowManager = null
+        attachedWindowType = 0
+        attachHost = null
+        islandFocusable = false
+        fixedWidth = false
+        idleHidden = false
+        IslandMotionLog.windowLayer = ""
     }
 
     private fun applyGeometry(geometry: IslandGeometry) {
@@ -1058,13 +1122,16 @@ class IslandService : Service() {
         geometry: IslandGeometry = IslandPrefs.geometry.value,
     ): Int {
         val (screenWidth, _) = CutoutAnchor.screenSize(this)
-        val half = screenWidth / 2f
         val scale = IslandPrefs.widthScaleFor(geometry, IslandPrefs.autoSize.value, resources.configuration.screenWidthDp)
         val restingWidth = IslandSizing.RESTING_WIDTH_DP * scale * resources.displayMetrics.density
-        val limit = (half - restingWidth / 2f - dp(6)).coerceAtLeast(0f)
-        val cutout = anchor.cutout
-        val camera = if (IslandPrefs.autoAnchor.value && cutout != null) cutout.centerX() - half else 0f
-        return (camera + dp(geometry.offsetX)).coerceIn(-limit, limit).toInt()
+        return CutoutMath.anchorOffsetX(
+            screenWidth = screenWidth,
+            cutoutCenterX = anchor.cutout?.centerX()?.toFloat(),
+            autoAnchor = IslandPrefs.autoAnchor.value,
+            offsetXPx = dp(geometry.offsetX).toFloat(),
+            restingWidthPx = restingWidth,
+            marginPx = dp(6).toFloat(),
+        )
     }
 
     /**
@@ -1217,12 +1284,14 @@ private fun IslandOverlay(
 private class OverlayRoot(
     context: Context,
     private val onOutsideTouch: () -> Unit,
+    private val onTouchDown: () -> Unit = {},
 ) : FrameLayout(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onOutsideTouch()
             return false
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown()
         return super.dispatchTouchEvent(event)
     }
 }
@@ -1236,6 +1305,7 @@ private class TouchProxy(
     context: Context,
     private val target: () -> android.view.View?,
     private val onOutsideTouch: () -> Unit,
+    private val onTouchDown: () -> Unit = {},
 ) : android.view.View(context) {
     private val mine = IntArray(2)
     private val theirs = IntArray(2)
@@ -1246,6 +1316,7 @@ private class TouchProxy(
             onOutsideTouch()
             return false
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown()
         val view = target() ?: return false
         getLocationOnScreen(mine)
         view.getLocationOnScreen(theirs)

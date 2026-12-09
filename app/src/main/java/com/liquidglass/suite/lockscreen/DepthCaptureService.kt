@@ -67,6 +67,12 @@ class DepthCaptureService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         // The green call bar hides while the call screen is in front.
         com.liquidglass.suite.dynamicbar.ForegroundApp.set(pkg)
+        if (pkg != SYSTEM_UI && pkg != "android" &&
+            IslandController.lockBadge.value == com.liquidglass.suite.dynamicbar.LockBadge.Locked
+        ) {
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            if (km?.isKeyguardLocked == false) IslandController.clearLock()
+        }
         // Game Mode: a game coming to the front (when there is no Usage access).
         com.liquidglass.suite.dynamicbar.GameMode.onWindow(this, pkg)
         // Paused for a game: the helper does nothing until the game is left.

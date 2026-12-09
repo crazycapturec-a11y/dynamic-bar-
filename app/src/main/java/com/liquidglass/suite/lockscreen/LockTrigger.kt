@@ -28,6 +28,7 @@ object LockTrigger {
         val app = context.applicationContext
         val power = app.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         ScreenState.set(power?.isInteractive != false)
+        if (isLocked(app)) IslandController.showLocked() else IslandController.clearLock()
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 when (intent?.action) {

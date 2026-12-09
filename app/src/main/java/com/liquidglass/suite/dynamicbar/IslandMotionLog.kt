@@ -26,6 +26,26 @@ object IslandMotionLog {
     @Volatile
     var fallback: String = ""
 
+    /** Window layer attached right now ("accessibility" vs "app overlay"). */
+    @Volatile
+    var windowLayer: String = ""
+
+    /** Whether the active touch window currently accepts touches. */
+    @Volatile
+    var touchable: Boolean = true
+
+    @Volatile
+    private var touchesSeen: Int = 0
+
+    @Volatile
+    private var lastTouchSource: String = ""
+
+    @Synchronized
+    fun recordTouch(source: String) {
+        touchesSeen++
+        lastTouchSource = source
+    }
+
     @Synchronized
     fun note(text: String) {
         lines.addLast(format.format(Date()) + "  " + text)
@@ -55,6 +75,12 @@ object IslandMotionLog {
             else "follows the island (fallback" +
                 (if (fallback.isEmpty()) "" else ": $fallback") + ")",
         ).append('\n')
+        append("Island touch: layer=")
+            .append(windowLayer.ifEmpty { "none" })
+            .append(", touchable=").append(touchable)
+            .append(", touches=").append(touchesSeen)
+            .apply { if (lastTouchSource.isNotEmpty()) append(" (last: ").append(lastTouchSource).append(')') }
+            .append('\n')
         append("Window changes in the last minute: ").append(windowChangesLastMinute()).append('\n')
         append("Island motion (newest last):\n")
         if (lines.isEmpty()) append("  (empty)\n")

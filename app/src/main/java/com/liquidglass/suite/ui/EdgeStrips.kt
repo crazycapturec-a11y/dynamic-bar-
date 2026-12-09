@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.PowerManager
@@ -17,11 +18,20 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.liquidglass.suite.dynamicbar.CutoutAnchor
+import com.liquidglass.suite.dynamicbar.CutoutMath
+import com.liquidglass.suite.dynamicbar.EdgeStripLayout
+import com.liquidglass.suite.dynamicbar.IslandPrefs
+import com.liquidglass.suite.dynamicbar.IslandService
+import com.liquidglass.suite.dynamicbar.IslandSizing
 import com.liquidglass.suite.lockscreen.DepthCaptureService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -60,14 +70,20 @@ object EdgeStrips {
     /** How many of the two top-edge strips are really on screen (for the helper report). */
     val stripsCount: Int get() = strips.size
 
+    private val _rebuilt = MutableStateFlow(0)
+
+    /** Increments whenever [refresh] has to re-add a missing strip, so overlays stay above them. */
+    val rebuilt: StateFlow<Int> = _rebuilt.asStateFlow()
+
     fun attach(service: Context) {
         if (strips.isNotEmpty()) return
         host = service
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         manager = wm
+        val (startWidth, endWidth) = stripWidths(service)
         strips = listOfNotNull(
-            add(service, wm, Gravity.TOP or Gravity.END, PanelKind.Control),
-            add(service, wm, Gravity.TOP or Gravity.START, PanelKind.Notifications),
+            add(service, wm, Gravity.TOP or Gravity.END, PanelKind.Control, endWidth),
+            add(service, wm, Gravity.TOP or Gravity.START, PanelKind.Notifications, startWidth),
         )
 
         val filter = IntentFilter().apply {
@@ -107,6 +123,7 @@ object EdgeStrips {
     fun refresh() {
         val context = host ?: return
         val wm = manager ?: return
+        val (startWidth, endWidth) = stripWidths(context)
         // Android sometimes refuses a window for a moment while the helper is
         // still connecting: the strip that failed is put back on the next refresh,
         // so half of the top edge never stays dead.
@@ -121,11 +138,13 @@ object EdgeStrips {
                             context, wm,
                             if (kind == PanelKind.Control) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START,
                             kind,
+                            if (kind == PanelKind.Control) endWidth else startWidth,
                         )
                     }
                 if (added.isNotEmpty()) {
                     strips = strips + added
                     HelperLog.note(context, "Strips: put back ${added.size} (now ${strips.size})")
+                    _rebuilt.value += 1
                 }
             }
         }
@@ -133,11 +152,10 @@ object EdgeStrips {
         val wanted = ControlCenterPrefs.handle.value && !locked(context) &&
             !com.liquidglass.suite.dynamicbar.GameMode.paused
         val paint = ControlCenterPrefs.showStrips.value
-        val width = context.resources.displayMetrics.widthPixels
         val height = statusBarHeight(context) + dp(context, EXTRA_DP)
         for (strip in strips) {
             val layout = strip.layout
-            layout.width = width / 2
+            layout.width = if (strip.kind == PanelKind.Control) endWidth else startWidth
             layout.height = height
             layout.flags = if (wanted) {
                 layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -156,6 +174,41 @@ object EdgeStrips {
         }
     }
 
+    private fun stripWidths(context: Context): Pair<Int, Int> {
+        IslandPrefs.init(context)
+        val screenWidth = CutoutAnchor.screenSize(context).first
+            .takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val geometry = IslandPrefs.geometry.value
+        val density = context.resources.displayMetrics.density
+        val scale = IslandPrefs.widthScaleFor(
+            geometry,
+            IslandPrefs.autoSize.value,
+            context.resources.configuration.screenWidthDp,
+        )
+        val restingWidthPx = IslandSizing.RESTING_WIDTH_DP * scale * density
+        val cutout = CutoutAnchor.find(context).cutout
+        val offsetX = CutoutMath.anchorOffsetX(
+            screenWidth = screenWidth,
+            cutoutCenterX = cutout?.centerX()?.toFloat(),
+            autoAnchor = IslandPrefs.autoAnchor.value,
+            offsetXPx = geometry.offsetX * density,
+            restingWidthPx = restingWidthPx,
+            marginPx = dp(context, 6).toFloat(),
+        )
+        val widths = EdgeStripLayout.widths(
+            screenWidth = screenWidth,
+            islandRunning = IslandService.running.value,
+            landscape = landscape,
+            anchorCenterX = screenWidth / 2 + offsetX,
+            islandRestingWidthPx = restingWidthPx.toInt(),
+            gapSlackPx = dp(context, ISLAND_GAP_SLACK_DP),
+            minStripPx = dp(context, MIN_STRIP_DP),
+        )
+        val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        return if (rtl) widths.rightWidth to widths.leftWidth else widths.leftWidth to widths.rightWidth
+    }
+
     private fun locked(context: Context): Boolean {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -163,7 +216,13 @@ object EdgeStrips {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun add(service: Context, wm: WindowManager, gravity: Int, kind: PanelKind): Strip? {
+    private fun add(
+        service: Context,
+        wm: WindowManager,
+        gravity: Int,
+        kind: PanelKind,
+        initialWidth: Int,
+    ): Strip? {
         // A short pull is enough: the sooner ours takes over, the less chance Samsung's has.
         val threshold = dp(service, 8).toFloat()
         val openFully = { PanelOverlay.show(service, kind) }
@@ -230,7 +289,7 @@ object EdgeStrips {
             true
         }
         val layout = WindowManager.LayoutParams(
-            service.resources.displayMetrics.widthPixels / 2,
+            initialWidth.coerceAtLeast(1),
             statusBarHeight(service) + dp(service, EXTRA_DP),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -261,4 +320,10 @@ object EdgeStrips {
 
     /** A little below the status bar too, so a swipe that starts just under the clock still lands. */
     private const val EXTRA_DP = 10
+
+    /** Clear margin around the resting island so the top-edge strips never eat island taps. */
+    private const val ISLAND_GAP_SLACK_DP = 14
+
+    /** Narrowest each corner strip may shrink to on small screens. */
+    private const val MIN_STRIP_DP = 56
 }
