@@ -112,6 +112,12 @@ sealed interface IslandContent {
         val packageName: String? = null,
         /** StatusBarNotification key, so removing one notification only clears its own preview. */
         val key: String? = null,
+        /** How many notifications from this app are queued (1 = just this one). */
+        val count: Int = 1,
+        /** Up to three messages when the card groups one app (empty = a single message). */
+        val lines: List<String> = emptyList(),
+        /** Notices from other apps waiting behind this card. */
+        val behind: Int = 0,
     ) : IslandContent
 
     /**
@@ -407,6 +413,7 @@ object IslandController {
     private val timer = MutableStateFlow<IslandContent.Timer?>(null)
     private val stopwatch = MutableStateFlow<IslandContent.Stopwatch?>(null)
     private val notice = MutableStateFlow<IslandContent.Notice?>(null)
+    private val notices = NoticeStack()
     private val statuses = MutableStateFlow<Map<StatusKind, IslandContent.Status>>(emptyMap())
     private val lives = MutableStateFlow<Map<String, IslandContent.Live>>(emptyMap())
 
@@ -672,11 +679,14 @@ object IslandController {
     /** Alert length of the charging card on screen, null when there is none. */
     fun chargingAlertMs(): Long? = charging.value?.alertMs
 
+    /** A notification popped up: it takes the card, and the ones before it wait behind. */
     fun showNotice(value: IslandContent.Notice) {
-        notice.value = value
+        notice.value = notices.push(value)
     }
 
+    /** The card is done (its time ran out, or the user is finished with all of them). */
     fun clearNotice() {
+        notices.clear()
         notice.value = null
         _noticeHold.value = false
         _wantsFocus.value = false
@@ -688,6 +698,16 @@ object IslandController {
 
     fun setNoticeHold(hold: Boolean) {
         _noticeHold.value = hold
+    }
+
+    /** Swipe up on the card: it goes, and the next notice (if any) takes its place. */
+    fun dismissNotice() {
+        notice.value = notices.dismissTop()
+    }
+
+    /** That notification was dismissed elsewhere: drop just that one, keep the rest. */
+    fun removeNotice(key: String) {
+        notice.value = notices.dismiss(key)
     }
 
     fun showStatus(status: IslandContent.Status) {

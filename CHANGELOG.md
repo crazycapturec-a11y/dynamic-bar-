@@ -3,6 +3,13 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.70
+
+- Notification cards now stack: the newest notice shows, the ones before it wait behind, and swiping the card up brings the next one instead of losing it.
+- Swipe the notice card up to close it and clear that notification from the phone too. Swipe it down to open the app it came from (other cards keep Control Centre / Search on a pull down).
+- One app that posts several notifications gets one card: app name with a count ("WhatsApp · 3 messages") and up to three message lines, newest first. A faint "+N more" says other apps are waiting behind it.
+- A notification dismissed in the shade now drops only its own line from a grouped card; the rest stay.
+
 ## 1.69
 
 - **Volume & brightness HUD pill**: Adjusting media volume or brightness now shows an animated level bar and percentage right inside the island (Settings → Dynamic Island → Live Pills → Volume & brightness).
