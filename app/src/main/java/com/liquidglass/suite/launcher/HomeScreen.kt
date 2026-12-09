@@ -484,7 +484,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 }
                 .navigationBarsPadding(),
         ) {
-            // Android's own status bar is shown (transparent) above the home screen.
+            // Android's own status bar (transparent) sits above the home screen. When
+            // "Hide status bar" is on, this spacer shrinks to nothing with it.
             Spacer(Modifier.statusBarsPadding())
             if (editing) {
                 EditBar(

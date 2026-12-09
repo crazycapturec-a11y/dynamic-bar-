@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.73
+
+- New switch: **Settings → Launcher → Hide status bar**. The phone's clock, battery and icons go away on the Home screen, so only the island shows at the top. Swipe down from the top to see them for a moment.
+- Other apps keep their status bar, and the switch is off until you turn it on. If your phone still shows the bar on the Home screen, turn it back off.
+
 ## 1.72
 
 - Lidox is free, so after each update the app opens with one small card asking you to follow on Instagram, TikTok or Facebook. One tap opens the app. Tap **Skip** and it stays away until the next update.

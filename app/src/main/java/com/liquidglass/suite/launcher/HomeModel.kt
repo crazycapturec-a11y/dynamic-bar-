@@ -648,6 +648,16 @@ object HomePrefs {
     private val _iosIcons = MutableStateFlow(true)
     val iosIcons: StateFlow<Boolean> = _iosIcons.asStateFlow()
 
+    /** Home screen only: hide the phone's status bar, so only the island shows at the top. */
+    private val _hideStatusBar = MutableStateFlow(false)
+    val hideStatusBar: StateFlow<Boolean> = _hideStatusBar.asStateFlow()
+
+    fun setHideStatusBar(value: Boolean) {
+        if (_hideStatusBar.value == value) return
+        _hideStatusBar.value = value
+        prefs?.edit()?.putBoolean("hide_status_bar", value)?.apply()
+    }
+
     fun setIosIcons(value: Boolean) {
         if (_iosIcons.value == value) return
         _iosIcons.value = value
@@ -673,6 +683,7 @@ object HomePrefs {
         _badges.value = store.getBoolean("badges", true)
         _largeIcons.value = store.getBoolean("large_icons", false)
         _iosIcons.value = store.getBoolean("ios_icons", true)
+        _hideStatusBar.value = store.getBoolean("hide_status_bar", false)
         _launches.value = SearchMath.decodeCounts(store.getString("launch_counts", null))
         _recentSearches.value = SearchMath.decodeList(store.getString("recent_searches", null))
         _libraryMoves.value = SearchMath.decodeCounts(store.getString("library_moves", null))

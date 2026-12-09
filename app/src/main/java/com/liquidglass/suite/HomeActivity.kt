@@ -8,9 +8,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import com.liquidglass.suite.ui.setMotionContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.liquidglass.suite.launcher.HomePrefs
 import com.liquidglass.suite.launcher.HomeScreen
 import com.liquidglass.suite.launcher.HomeSignals
 import com.liquidglass.suite.ui.LiquidGlassTheme
+import kotlinx.coroutines.launch
 
 /**
  * The home screen. Registered with the HOME intent filter so the user can make
@@ -21,12 +27,17 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Transparent system bars with white icons over the wallpaper. The real
-        // status bar stays visible: hiding it and drawing a copy left two clocks
-        // on screen on phones (Samsung) that keep showing the system one.
+        // status bar stays visible unless the user turns on "Hide status bar".
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        HomePrefs.init(this)
+        applyStatusBar(HomePrefs.hideStatusBar.value)
+        // The switch changes the bar at once, without leaving the home screen.
+        lifecycleScope.launch {
+            HomePrefs.hideStatusBar.collect { applyStatusBar(it) }
+        }
         // A launcher never closes on back, and must not push itself behind the
         // last app either (that brought old apps back to the front). Folders and
         // search handle back themselves; otherwise back does nothing here.
@@ -51,8 +62,23 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    /** Hide or show the phone's status bar on this screen only. */
+    private fun applyStatusBar(hidden: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (hidden) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+            // Swipe down from the top still shows it for a moment, like iOS.
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // Coming back to the home screen: put the bar back how the switch says.
+        applyStatusBar(HomePrefs.hideStatusBar.value)
         HomeSignals.setVisible(true)
     }
 

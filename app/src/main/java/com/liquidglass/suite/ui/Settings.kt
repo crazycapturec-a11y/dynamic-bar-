@@ -1687,6 +1687,16 @@ private fun LauncherHomeTab() {
     )
     Footnote("Make Lidox your home app so the Home button opens it.")
 
+    SectionHeader("Status bar")
+    val hideStatusBar by HomePrefs.hideStatusBar.collectAsState()
+    ToggleRow(
+        "Hide status bar",
+        hideStatusBar,
+        onCheckedChange = { HomePrefs.setHideStatusBar(it) },
+        subtitle = "Home screen only: the phone's clock, battery and icons go away, so only the island shows at the top. Swipe down from the top to see them for a moment.",
+    )
+    Footnote("Other apps keep their status bar. If your phone still shows it on the Home screen, turn this back off.")
+
     SectionHeader("Icon style")
     val styles = listOf(IconStyle.Original, IconStyle.Glass, IconStyle.Clear, IconStyle.Tinted, IconStyle.Light, IconStyle.Dark)
     val styleNames = listOf("Default", "Glass", "Clear", "Tinted", "Light", "Dark")
