@@ -22,6 +22,8 @@ enum class IslandAction {
     Decline,
     OpenSource,
     DismissNotice,
+    /** Swipe the notice card up: close it and clear that notification from the phone. */
+    DismissNoticeEverywhere,
     CancelTimer,
     ToggleTorch,
     DismissStatus,
@@ -76,7 +78,12 @@ object IslandActions {
             IslandAction.Previous -> MediaActions.previous()
             IslandAction.Answer -> CallActions.answer(context)
             IslandAction.Decline -> CallActions.decline(context)
-            IslandAction.DismissNotice -> IslandController.clearNotice()
+            IslandAction.DismissNotice -> IslandController.dismissNotice()
+            IslandAction.DismissNoticeEverywhere -> {
+                val key = (IslandController.content.value as? IslandContent.Notice)?.key
+                IslandController.dismissNotice()
+                if (key != null) NotificationRelay.dismiss(listOf(key))
+            }
             IslandAction.CancelTimer -> IslandController.cancelTimer()
             IslandAction.ToggleTorch -> QuickSettings.toggleTorch(context)
             IslandAction.DismissStatus -> dismissStatus()

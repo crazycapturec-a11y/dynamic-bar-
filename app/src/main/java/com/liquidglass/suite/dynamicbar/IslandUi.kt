@@ -887,11 +887,25 @@ fun DynamicIsland(
                             if (p > 34.dp.toPx()) {
                                 setExpanded(false)
                                 IslandHaptics.select(hapticView)
-                                onAction(
-                                    if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch else IslandAction.OpenControlCenter
-                                )
+                                // On a notice card, pulling down opens the app it is from.
+                                if (content is IslandContent.Notice) {
+                                    onAction(IslandAction.OpenSource)
+                                } else {
+                                    onAction(
+                                        if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch
+                                        else IslandAction.OpenControlCenter
+                                    )
+                                }
                             }
-                            if (p < -22.dp.toPx()) setExpanded(false)
+                            if (p < -22.dp.toPx()) {
+                                setExpanded(false)
+                                // Swiping a notice up closes the card and clears that
+                                // notification from the phone, like the shade.
+                                if (content is IslandContent.Notice) {
+                                    IslandHaptics.select(hapticView)
+                                    onAction(IslandAction.DismissNoticeEverywhere)
+                                }
+                            }
                             settle()
                         },
                         onDragCancel = { settle() },
@@ -1281,7 +1295,9 @@ private fun expandedHeight(
     is IslandContent.Timer -> 96.dp
     is IslandContent.Stopwatch -> if (content.laps.isNotEmpty()) 118.dp else 96.dp
     is IslandContent.Notice -> when {
-        noticeReplyOpen -> 158.dp
+        // Grouped: the header plus up to three message lines.
+        noticeReplyOpen -> if (content.lines.size >= 2) 176.dp else 158.dp
+        content.lines.size >= 2 -> if (noticeHasActions) 168.dp else 150.dp
         noticeHasActions -> 144.dp
         else -> 116.dp
     }
@@ -1298,7 +1314,7 @@ private fun expandedHeight(
 private val CardSide = 22.dp
 
 private fun alertCardHeight(content: IslandContent): Dp = when (content) {
-    is IslandContent.Notice -> 96.dp
+    is IslandContent.Notice -> if (content.lines.size >= 2) 138.dp else 96.dp
     is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 84.dp else expandedHeight(content)
     else -> expandedHeight(content)
 }
@@ -2447,9 +2463,9 @@ private fun ExpandedNotice(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 StaggerIn(0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = content.app,
+                            text = if (content.count > 1) "${content.app} \u00b7 ${content.count} messages" else content.app,
                             color = MutedWhite,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -2461,26 +2477,53 @@ private fun ExpandedNotice(
                         Text(text = "now", color = MutedWhite, fontSize = 12.sp)
                     }
                 }
-                StaggerIn(1) {
-                    Text(
-                        text = content.title,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (content.body.isNotEmpty()) {
-                    StaggerIn(2) {
+                if (content.lines.size >= 2) {
+                    // One app posted several: one line per message, newest first.
+                    StaggerIn(1) {
+                        Column {
+                            content.lines.forEachIndexed { index, line ->
+                                if (index > 0) Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = line,
+                                    color = Color.White.copy(alpha = if (index == 0) 0.9f else 0.7f),
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (content.behind > 0) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = "+${content.behind} more",
+                                    color = Color.White.copy(alpha = 0.45f),
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    StaggerIn(1) {
                         Text(
-                            text = content.body,
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            maxLines = if (actions.isNotEmpty() || replying != null) 1 else 2,
+                            text = content.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (content.body.isNotEmpty()) {
+                        StaggerIn(2) {
+                            Text(
+                                text = content.body,
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 14.sp,
+                                lineHeight = 17.sp,
+                                maxLines = if (actions.isNotEmpty() || replying != null) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

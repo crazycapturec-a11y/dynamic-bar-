@@ -324,10 +324,9 @@ class NotificationRelay : NotificationListenerService() {
         recentActions.remove(sbn.key)
         // Dismissed elsewhere: its banner over apps goes too.
         com.liquidglass.suite.launcher.BannerQueue.remove(sbn.key)
-        val current = IslandController.content.value
-        if (current is IslandContent.Notice && current.key == sbn.key) {
-            IslandController.clearNotice()
-        }
+        // Gone in the shade too: drop just that card, so a grouped card keeps
+        // the messages that are still there and the next notice can rise.
+        IslandController.removeNotice(sbn.key)
     }
 
     /**
