@@ -228,7 +228,8 @@ class NotificationRelay : NotificationListenerService() {
         // A call: the caller's name, photo and the phone app's own Answer / Decline.
         if (CallNotices.onPosted(this, posted, appName)) return
         // Navigation, rides, deliveries, Clock timers: a live activity, not a popup.
-        if (LiveActivities.onPosted(this, posted, appName, appIcon(posted.packageName, 96))) return
+        val liveIcon = appIcon(posted.packageName, 96) ?: smallIconBitmap(notification, 96)
+        if (LiveActivities.onPosted(this, posted, appName, liveIcon)) return
         // Notification History: everything that carries words, kept on this phone only.
         val groupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (!facts.ongoing && !facts.foregroundService && !groupSummary &&
@@ -602,11 +603,19 @@ class NotificationRelay : NotificationListenerService() {
         return bitmap
     }
 
+    private fun smallIconBitmap(notification: Notification, size: Int): ImageBitmap? = runCatching {
+        notification.smallIcon?.loadDrawable(this)
+            ?.toBitmap(width = size, height = size)
+            ?.asImageBitmap()
+    }.getOrNull()
+
     private fun appLabel(target: String): String = labels.getOrPut(target) {
         runCatching {
             val info = packageManager.getApplicationInfo(target, 0)
             packageManager.getApplicationLabel(info).toString()
-        }.getOrDefault(target)
+        }.getOrElse {
+            target.substringAfterLast('.').replaceFirstChar { ch -> ch.uppercase() }.ifBlank { target }
+        }
     }
 
     companion object {

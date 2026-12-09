@@ -54,6 +54,7 @@ class SwitchService : AccessibilityService() {
         val connected: StateFlow<Boolean> = _connected
 
         fun isEnabled(context: Context): Boolean {
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return false
             val ours = ComponentName(context, SwitchService::class.java)
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
@@ -63,6 +64,7 @@ class SwitchService : AccessibilityService() {
         }
 
         fun status(context: Context): HelperStatus = when {
+            com.liquidglass.suite.BuildConfig.PLAY_STORE -> HelperStatus.Off
             instance != null -> HelperStatus.Running
             isEnabled(context) -> HelperStatus.Stopped
             else -> HelperStatus.Off
@@ -75,6 +77,7 @@ object SwitchSetup {
 
     /** The helper's own switch in Accessibility (Android 12+), else the Accessibility list. */
     fun open(context: Context) {
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return
         val component = ComponentName(context, SwitchService::class.java).flattenToString()
         val direct = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
             .putExtra(Intent.EXTRA_COMPONENT_NAME, component)

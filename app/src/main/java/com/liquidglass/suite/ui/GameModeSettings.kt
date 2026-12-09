@@ -62,7 +62,11 @@ internal fun GameModePage() {
         "Game Mode",
         enabled,
         { GameMode.setEnabled(context, it) },
-        subtitle = "Lidox helpers turn off while a game is in front, and back on 5 seconds after you leave it. The island keeps working.",
+        subtitle = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            "Top-edge gestures pause automatically while a game is open, and resume 5 seconds after you leave it."
+        } else {
+            "Lidox helpers turn off while a game is in front, and back on 5 seconds after you leave it. The island keeps working."
+        },
         icon = R.drawable.ic_cc_bolt,
         tint = SetUi.Red,
     )
@@ -71,55 +75,59 @@ internal fun GameModePage() {
         "Right now",
         value = when (state) {
             GameMode.State.Off -> "Helpers off"
-            GameMode.State.Paused -> "Helpers paused"
+            GameMode.State.Paused -> if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Paused in game" else "Helpers paused"
             GameMode.State.Idle -> if (!enabled) "Off" else "Waiting for a game"
         },
     )
 
-    SectionHeader("How it turns off")
-    SetRow(
-        if (usage && secure) "Real OFF / ON" else "Pause only",
-        subtitle = if (usage && secure) {
-            "The helpers are really switched off in Android's list, so games can't see them, and switched back on after."
-        } else {
-            "Without the two permissions below, the helpers stay on in Android's settings but do nothing in games. A game that checks for Accessibility apps may still see them."
-        },
-        icon = R.drawable.ic_set_shield,
-        tint = if (usage && secure) SetUi.Green else SetUi.Orange,
-    )
-    RowGap()
-    SetRow(
-        "Usage access",
-        subtitle = "Lets Lidox see which app is in front, also while the helpers are off.",
-        value = if (usage) "Allowed" else null,
-        action = if (usage) null else "Allow",
-        onClick = { GameMode.openUsageAccess(context) },
-    )
-    RowGap()
-    SetRow(
-        "PC permission (one time)",
-        subtitle = if (secure) {
-            "Given. Lidox can switch its helpers back on by itself."
-        } else {
-            "Android only lets an app switch its helper back on with a permission given once from a computer. Tap to copy the command, then see Guide \u2192 Game Mode."
-        },
-        value = if (secure) "Given" else null,
-        action = if (secure) null else "Copy",
-        onClick = if (secure) {
-            null
-        } else {
-            {
-                clipboard.setText(AnnotatedString(Clutter.adbCommand(context)))
-                Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
-            }
-        },
-    )
-    if (!secure) {
-        Footnote(
-            "Steps: Developer options \u2192 USB debugging on \u2192 connect to a PC \u2192 run: " + Clutter.adbCommand(context)
+    if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        SectionHeader("How it turns off")
+        SetRow(
+            if (usage && secure) "Real OFF / ON" else "Pause only",
+            subtitle = if (usage && secure) {
+                "The helpers are really switched off in Android's list, so games can't see them, and switched back on after."
+            } else {
+                "Without the two permissions below, the helpers stay on in Android's settings but do nothing in games. A game that checks for Accessibility apps may still see them."
+            },
+            icon = R.drawable.ic_set_shield,
+            tint = if (usage && secure) SetUi.Green else SetUi.Orange,
         )
+        RowGap()
+        SetRow(
+            "Usage access",
+            subtitle = "Lets Lidox see which app is in front, also while the helpers are off.",
+            value = if (usage) "Allowed" else null,
+            action = if (usage) null else "Allow",
+            onClick = { GameMode.openUsageAccess(context) },
+        )
+        RowGap()
+        SetRow(
+            "PC permission (one time)",
+            subtitle = if (secure) {
+                "Given. Lidox can switch its helpers back on by itself."
+            } else {
+                "Android only lets an app switch its helper back on with a permission given once from a computer. Tap to copy the command, then see Guide \u2192 Game Mode."
+            },
+            value = if (secure) "Given" else null,
+            action = if (secure) null else "Copy",
+            onClick = if (secure) {
+                null
+            } else {
+                {
+                    clipboard.setText(AnnotatedString(Clutter.adbCommand(context)))
+                    Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        if (!secure) {
+            Footnote(
+                "Steps: Developer options \u2192 USB debugging on \u2192 connect to a PC \u2192 run: " + Clutter.adbCommand(context)
+            )
+        }
+        RowGap()
+    } else {
+        Spacer(Modifier.height(12.dp))
     }
-    RowGap()
     ToggleRow("Show a message", toasts, { GameMode.setToasts(context, it) }, subtitle = "\u201cHelper off\u201d and \u201cback on\u201d")
 
     SectionHeader("Games")

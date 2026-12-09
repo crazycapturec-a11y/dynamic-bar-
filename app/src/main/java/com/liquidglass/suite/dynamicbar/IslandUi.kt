@@ -855,10 +855,14 @@ fun DynamicIsland(
                             else -> setExpanded(true)
                         }
                     },
-                    // Double-tap: the island steps aside, the screenshot is taken, it comes back.
-                    onDoubleClick = {
-                        setExpanded(false)
-                        onAction(IslandAction.Screenshot)
+                    // Double-tap: the island steps aside, the screenshot is taken, it comes back (disabled in Play builds).
+                    onDoubleClick = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                        null
+                    } else {
+                        {
+                            setExpanded(false)
+                            onAction(IslandAction.Screenshot)
+                        }
                     },
                     // Timer, charging and status pills are the phone itself, not
                     // an app: a long press does nothing on them.
@@ -1912,9 +1916,11 @@ private fun ExpandedIdleDrawer(onAction: (IslandAction) -> Unit, onClose: () -> 
             onClose()
             onAction(IslandAction.ToggleTorch)
         }
-        DrawerTextTile("Shot", Color.White.copy(alpha = 0.16f), Color.White, "\u25A3") {
-            onClose()
-            onAction(IslandAction.Screenshot)
+        if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            DrawerTextTile("Shot", Color.White.copy(alpha = 0.16f), Color.White, "\u25A3") {
+                onClose()
+                onAction(IslandAction.Screenshot)
+            }
         }
     }
 }

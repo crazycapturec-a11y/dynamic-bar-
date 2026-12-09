@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07080b">
+<title>Lidox Hub — Privacy Policy</title>
+<meta name="description" content="Privacy Policy for Lidox Hub (com.liquidglass.suite): on-device processing, zero analytics, zero ads, and transparent permission disclosures.">
+<style>
+  :root{
+    --bg:#07080b; --card:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
+    --txt:#f2f5f9; --dim:#9aa4b2; --dim2:#6f7887;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:
+      radial-gradient(ellipse 70% 50% at 50% -10%, #1b2231 0%, transparent 60%),
+      var(--bg);
+    color:var(--txt); min-height:100vh;
+    font:15px/1.65 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:820px;margin:0 auto;padding:34px 22px 72px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:32px}
+  .brand{font-size:17px;font-weight:800;letter-spacing:5px;color:#fff;text-decoration:none}
+  .brand span{color:#98a1b0}
+  header a.back{margin-left:auto;color:#a9b3c1;text-decoration:none;font-size:13px;font-weight:600;
+    border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:rgba(255,255,255,.03)}
+  header a.back:hover{background:rgba(255,255,255,.08);color:#fff}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:24px;
+    padding:28px 26px;backdrop-filter:blur(20px)
+  }
+  h1{margin:0 0 6px;font-size:clamp(26px,4vw,36px);letter-spacing:-.8px}
+  .updated{margin:0 0 22px;color:var(--dim2);font-size:13px}
+  h2{margin:26px 0 10px;font-size:18px;letter-spacing:-.2px;color:#fff}
+  p,li{color:var(--dim)}
+  ul{padding-left:20px;margin:8px 0 14px}
+  li{margin-bottom:8px}
+  b,strong{color:#e6ecf5}
+  code{background:rgba(255,255,255,.07);padding:2px 6px;border-radius:6px;font-size:13px;color:#d6e2f2}
+  a{color:#99c8ff}
+  footer{margin-top:34px;font-size:12.5px;color:var(--dim2);text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/">LIDOX <span>HUB</span></a>
+    <a class="back" href="/">Back to Home</a>
+  </header>
+
+  <main class="card">
+    <h1>Privacy Policy</h1>
+    <p class="updated">Effective date: December 8, 2026 &middot; Package: <code>com.liquidglass.suite</code></p>
+    <p>
+      Lidox Hub runs locally on your phone. We do not collect, sell, rent, or share personal data, and the app
+      includes <strong>no advertisements, no user accounts, and no analytics or tracking SDKs</strong>.
+    </p>
+
+    <h2>1. Information Processed &amp; Network Requests</h2>
+    <ul>
+      <li><strong>No personal data collection:</strong> We do not operate tracking servers or collect personal identifiers, contacts, messages, or crash reports.</li>
+      <li><strong>Weather widget (optional):</strong> When you enable a Weather widget and grant foreground location access, Lidox Hub rounds your coordinates to <strong>2 decimal places</strong> (~1 km city-level area) and requests forecast data over HTTPS from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (<code>https://api.open-meteo.com</code>). No account ID, precise coordinates, or device identifier is transmitted.</li>
+      <li><strong>On-device wallpaper depth (optional):</strong> Custom Lock Screen gallery depth runs locally using Google Play Services ML Kit Subject Segmentation. Photos you select remain inside private app storage on your device.</li>
+    </ul>
+
+    <h2>2. Permissions &amp; Accessibility Service Disclosure</h2>
+    <p>Every sensitive permission is optional and activates only the feature you enable:</p>
+    <ul>
+      <li>
+        <strong>Accessibility Service (<code>DepthCaptureService</code> / Lidox Dynamic Bar helper):</strong>
+        Used solely to keep the Dynamic Bar and top-edge gesture handles interactive above the status bar, detect the active foreground app package name (for Hide in apps, Game Mode, and assistant/biometric visuals), and open Quick Settings or Power Menu when tapped. In the Google Play release, <code>canRetrieveWindowContent</code> and <code>canTakeScreenshot</code> are both disabled (<code>false</code>): it <strong>never reads screen text/content, never captures screenshots, never records keystrokes or audio, and never transmits data off your device</strong>.
+      </li>
+      <li><strong>Notification Access:</strong> Reads notifications and media playback state locally to display interactive Dynamic Bar cards, media controls, and lock-screen previews. Notification history stays solely on your phone and is excluded from cloud backups.</li>
+      <li><strong>Display Over Other Apps:</strong> Draws the Dynamic Bar, notification banners, Control Centre, and lock-screen overlays.</li>
+      <li><strong>Phone / Call State:</strong> Optional; displays incoming/ongoing calls and Answer/Decline buttons in the Dynamic Bar.</li>
+      <li><strong>Location (foreground only):</strong> Optional; used solely when you open the Wi-Fi scanner in Control Centre or enable the Weather widget (rounded to 2 decimal places). Never accessed in the background.</li>
+      <li><strong>Bluetooth &amp; Calendar:</strong> Optional; reads connected device battery status and upcoming calendar events locally for widgets.</li>
+      <li><strong>Modify System Settings &amp; Do Not Disturb:</strong> Optional; allows Control Centre brightness, rotation lock, and silent mode controls.</li>
+    </ul>
+
+    <h2>3. Local Storage &amp; Deletion</h2>
+    <p>
+      Preferences, local notification history, chosen wallpapers, and diagnostic helper logs are stored exclusively in private app storage and excluded from Android Auto Backup. You can clear history or logs in Settings at any time, or delete all data by uninstalling the app or clearing app storage in Android Settings.
+    </p>
+
+    <h2>4. Non-Affiliation</h2>
+    <p>Lidox Hub is an independent Android application and is not affiliated with or endorsed by Apple Inc. or Google LLC.</p>
+
+    <h2>5. Contact</h2>
+    <p>
+      For privacy questions or support, please visit
+      <a href="https://github.com/crazycapturec-a11y/dynamic-bar-/issues" target="_blank" rel="noopener">github.com/crazycapturec-a11y/dynamic-bar-/issues</a>.
+    </p>
+  </main>
+
+  <footer>
+    Lidox Hub &middot; <a href="/">Home</a> &middot; <a href="https://github.com/crazycapturec-a11y/dynamic-bar-" target="_blank" rel="noopener">Source on GitHub</a>
+  </footer>
+</div>
+</body>
+</html>

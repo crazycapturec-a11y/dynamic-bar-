@@ -12,18 +12,26 @@ on:
       - 'windows/**'
       - '.github/workflows/build-mac.yml'
       - '.github/workflows/build-windows.yml'
+      - '.github/workflows/build-play.yml'
+      - 'app/src/play/**'
       - 'site/**'
       - 'server.js'
       - 'site.deploy.json'
+      - 'PRIVACY.md'
+      - 'PLAY_STORE_CHECKLIST.md'
   pull_request:
     paths-ignore:
       - 'mac/**'
       - 'windows/**'
       - '.github/workflows/build-mac.yml'
       - '.github/workflows/build-windows.yml'
+      - '.github/workflows/build-play.yml'
+      - 'app/src/play/**'
       - 'site/**'
       - 'server.js'
       - 'site.deploy.json'
+      - 'PRIVACY.md'
+      - 'PLAY_STORE_CHECKLIST.md'
   workflow_dispatch:
 
 # One build per branch / PR at a time; a newer push cancels the older run so two
@@ -61,12 +69,12 @@ jobs:
       - name: Unit tests
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee -a gradle-output.log
+          ./gradlew --no-daemon --console=plain testDirectDebugUnitTest 2>&1 | tee -a gradle-output.log
 
       - name: Lint
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --console=plain lintDebug 2>&1 | tee -a gradle-output.log
+          ./gradlew --no-daemon --console=plain lintDirectDebug 2>&1 | tee -a gradle-output.log
 
       # Uses the private key from secrets when they are set; otherwise
       # app/build.gradle.kts falls back to the key committed in signing/.
@@ -88,7 +96,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --console=plain assembleRelease 2>&1 | tee -a gradle-output.log
+          ./gradlew --no-daemon --console=plain assembleDirectRelease 2>&1 | tee -a gradle-output.log
 
       # Turns compiler errors, failed tests and lint errors into one check
       # annotation, so failures are readable from the PR without the raw log.
@@ -97,7 +105,7 @@ jobs:
         run: python3 .github/scripts/summarise_failures.py
 
       - name: Stage APK
-        run: cp app/build/outputs/apk/release/app-release.apk LiquidGlass.apk
+        run: cp app/build/outputs/apk/direct/release/app-direct-release.apk LiquidGlass.apk
 
       - uses: actions/upload-artifact@v4
         with:

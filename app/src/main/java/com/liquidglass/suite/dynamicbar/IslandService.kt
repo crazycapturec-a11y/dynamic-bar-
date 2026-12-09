@@ -1167,7 +1167,12 @@ class IslandService : Service() {
 
     private fun buildNotification(helperStopped: Boolean = false): Notification {
         val intent = if (helperStopped) {
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                Intent(this, com.liquidglass.suite.ui.AccessibilityDisclosureActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         } else {
             Intent(this, MainActivity::class.java)
         }

@@ -71,8 +71,8 @@ object SystemToggles {
     var pressing = false
         private set
 
-    /** True when the switches helper is running. */
-    fun available(): Boolean = SwitchService.instance != null
+    /** True when the switches helper is running (not available in Play Store builds). */
+    fun available(): Boolean = !com.liquidglass.suite.BuildConfig.PLAY_STORE && SwitchService.instance != null
 
     /** When the helper last opened the phone's panel to press a switch. */
     @Volatile

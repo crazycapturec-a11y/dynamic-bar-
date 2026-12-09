@@ -58,6 +58,7 @@ object WallpaperDepth {
         Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 ->
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
                 PackageManager.PERMISSION_GRANTED
+        com.liquidglass.suite.BuildConfig.PLAY_STORE -> false
         else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
     }
 

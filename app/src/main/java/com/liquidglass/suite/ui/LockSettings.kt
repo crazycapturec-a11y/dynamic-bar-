@@ -260,7 +260,7 @@ internal fun ClockWidgetsScreen(onBack: () -> Unit, ask: (List<String>) -> Unit)
     ) {
         val custom by LockStyle.customClock.collectAsState()
         ToggleRow(
-            title = "iOS-style clock",
+            title = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Custom lock clock" else "iOS-style clock",
             subtitle = "Own clock, date and widgets. The Android clock is hidden behind it.",
             checked = custom,
             onCheckedChange = { LockStyle.setCustomClock(it) },
@@ -589,31 +589,33 @@ internal fun ColumnScope.ClutterPage() {
             openNext()
         },
     )
-    RowGap()
-    val canHeadsUp = Clutter.canHideHeadsUp(context)
-    ToggleRow(
-        title = "Hide heads-up notifications",
-        subtitle = if (canHeadsUp) "The island shows them instead." else "Needs a one-time permission from a computer.",
-        checked = headsUpHidden,
-        onCheckedChange = { on ->
-            if (canHeadsUp && Clutter.setHeadsUpHidden(context, on)) {
-                headsUpHidden = on
-            } else {
-                Toast.makeText(context, "Grant the permission first (command below)", Toast.LENGTH_SHORT).show()
-            }
-        },
-    )
-    if (!canHeadsUp) {
-        val clipboard = LocalClipboardManager.current
-        val command = Clutter.adbCommand(context)
-        SetRow(
-            command,
-            action = "Copy",
-            onClick = {
-                clipboard.setText(AnnotatedString(command))
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        RowGap()
+        val canHeadsUp = Clutter.canHideHeadsUp(context)
+        ToggleRow(
+            title = "Hide heads-up notifications",
+            subtitle = if (canHeadsUp) "The island shows them instead." else "Needs a one-time permission from a computer.",
+            checked = headsUpHidden,
+            onCheckedChange = { on ->
+                if (canHeadsUp && Clutter.setHeadsUpHidden(context, on)) {
+                    headsUpHidden = on
+                } else {
+                    Toast.makeText(context, "Grant the permission first (command below)", Toast.LENGTH_SHORT).show()
+                }
             },
         )
+        if (!canHeadsUp) {
+            val clipboard = LocalClipboardManager.current
+            val command = Clutter.adbCommand(context)
+            SetRow(
+                command,
+                action = "Copy",
+                onClick = {
+                    clipboard.setText(AnnotatedString(command))
+                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
     Footnote(
         "Android doesn\u2019t let apps switch these off themselves, so Lidox takes you to each " +
@@ -654,8 +656,9 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val live by NotifyPrefs.liveActivities.collectAsState()
     val summary by NotifyPrefs.summary.collectAsState()
 
+    val play = com.liquidglass.suite.BuildConfig.PLAY_STORE
     ToggleRow(
-        title = "iOS-style notifications",
+        title = if (play) "Grouped lock notifications" else "iOS-style notifications",
         subtitle = "Grouped by app, messengers first, tap a stack to expand it.",
         checked = ios,
         onCheckedChange = { NotifyPrefs.setIosNotifications(it) },
@@ -667,8 +670,12 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         Footnote(
             when (displayAs) {
                 com.liquidglass.suite.notify.DisplayAs.COUNT -> "Count: only \u201c8 Notifications\u201d at the bottom. Tap it to see them."
-                com.liquidglass.suite.notify.DisplayAs.LIST -> "List: each app\u2019s notifications in its own group, like older iPhones."
-                else -> "Stack: one pile at the bottom, the newest on top and \u201c6 more from \u2026\u201d under it, like iOS 16 and later. Tap to see them all."
+                com.liquidglass.suite.notify.DisplayAs.LIST ->
+                    if (play) "List: each app\u2019s notifications in its own group."
+                    else "List: each app\u2019s notifications in its own group, like older iPhones."
+                else ->
+                    if (play) "Stack: one pile at the bottom, newest on top and \u201c6 more from \u2026\u201d under it. Tap to see them all."
+                    else "Stack: one pile at the bottom, the newest on top and \u201c6 more from \u2026\u201d under it, like iOS 16 and later. Tap to see them all."
             },
         )
         RowGap()
@@ -698,7 +705,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val homeBanners by NotifyPrefs.homeBanners.collectAsState()
     ToggleRow(
         title = "Banners on the home screen",
-        subtitle = "On the Lidox home screen, new notifications slide down as iOS cards instead of coming out of the island.",
+        subtitle = if (play) {
+            "On the Lidox home screen, new notifications slide down as glass banners instead of coming out of the bar."
+        } else {
+            "On the Lidox home screen, new notifications slide down as iOS cards instead of coming out of the island."
+        },
         checked = homeBanners,
         onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
     )
@@ -706,7 +717,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val everywhere by NotifyPrefs.bannersEverywhere.collectAsState()
     ToggleRow(
         title = "Banners over every app",
-        subtitle = "Off: new notifications come out of the Dynamic Island. On: iOS banners slide down over any app instead. Pull one down to reply.",
+        subtitle = if (play) {
+            "Off: new notifications come out of the Dynamic Bar. On: glass banners slide down over any app instead. Pull one down to reply."
+        } else {
+            "Off: new notifications come out of the Dynamic Island. On: iOS banners slide down over any app instead. Pull one down to reply."
+        },
         checked = everywhere,
         onCheckedChange = { NotifyPrefs.setBannersEverywhere(it) },
     )
@@ -727,7 +742,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val compactClock by NotifyPrefs.centreCompactClock.collectAsState()
     ToggleRow(
         title = "Compact clock",
-        subtitle = "iOS 27: a small time next to the date, so the wallpaper gets the whole screen. Off: the big Liquid Glass clock.",
+        subtitle = if (play) {
+            "Compact time next to the date so more wallpaper shows. Off: the big Liquid Glass clock."
+        } else {
+            "iOS 27: a small time next to the date, so the wallpaper gets the whole screen. Off: the big Liquid Glass clock."
+        },
         checked = compactClock,
         onCheckedChange = { NotifyPrefs.setCentreCompactClock(it) },
     )
@@ -741,7 +760,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val stay by NotifyPrefs.stayAfterUnlock.collectAsState()
     ToggleRow(
         title = "Stay on lock screen after unlock",
-        subtitle = "Like iPhone: Face ID / fingerprint shows the messages; swipe up to go in.",
+        subtitle = if (play) {
+            "Biometric unlock reveals notifications; swipe up to dismiss the lock screen."
+        } else {
+            "Like iPhone: Face ID / fingerprint shows the messages; swipe up to go in."
+        },
         checked = stay,
         onCheckedChange = { NotifyPrefs.setStayAfterUnlock(it) },
     )
@@ -757,7 +780,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         RowGap()
         ToggleRow(
             title = "Big album art",
-            subtitle = "Large artwork in the middle of the lock screen, like iOS. Tap the art to switch to the compact player.",
+            subtitle = if (play) {
+                "Large artwork in the middle of the lock screen. Tap the art to switch to the compact player."
+            } else {
+                "Large artwork in the middle of the lock screen, like iOS. Tap the art to switch to the compact player."
+            },
             checked = playerArt,
             onCheckedChange = { NotifyPrefs.setLockPlayerArt(it) },
         )
@@ -1087,20 +1114,23 @@ internal fun ColumnScope.BlurGlassPage() {
     val lockGlass by GlassPrefs.lockGlass.collectAsState()
     val appearance by GlassPrefs.appearance.collectAsState()
 
-    // iOS type: the iPhone's tight tracking, in Inter or in the phone's font.
+    // Type: tight geometric tracking, in Inter or in the phone's font.
     val iosFont by GlassPrefs.iosFont.collectAsState()
+    val play = com.liquidglass.suite.BuildConfig.PLAY_STORE
     SectionHeader("Text")
     ToggleRow(
-        "iOS font",
+        if (play) "Glass typography" else "iOS font",
         iosFont,
         { GlassPrefs.setIosFont(it) },
-        subtitle = "Inter, the closest free relative of the iPhone's SF Pro, set with iOS tracking. " +
-            "Off keeps your phone's own font.",
+        subtitle = if (play) {
+            "Inter font with tight geometric tracking. Off keeps your phone's own font."
+        } else {
+            "Inter, the closest free relative of the iPhone's SF Pro, set with iOS tracking. Off keeps your phone's own font."
+        },
         tint = SetUi.Blue,
     )
     Spacer(Modifier.height(12.dp))
 
-    // iOS 27: one slider for every glass surface.
     SectionHeader("Liquid Glass")
     IosSlider(
         "Ultra-Clear \u2194 Fully Tinted",
@@ -1109,9 +1139,15 @@ internal fun ColumnScope.BlurGlassPage() {
         LiquidGlassLook.label(appearance),
     )
     Footnote(
-        "Changes everything at once, like iOS 27: the open island, Control Centre, Notification Centre, " +
-            "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
-            "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        if (play) {
+            "Changes every glass surface at once: the open bar, Control Centre, Notification Centre, " +
+                "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
+                "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        } else {
+            "Changes everything at once, like iOS 27: the open island, Control Centre, Notification Centre, " +
+                "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
+                "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        },
     )
     Spacer(Modifier.height(12.dp))
 
@@ -1137,13 +1173,21 @@ internal fun ColumnScope.BlurGlassPage() {
                 subtitle = "Your phone switches Android\u2019s live blur off, so Lidox blurs a snapshot instead.",
                 value = "On",
             )
-            FrostedBackdrop.Mode.None -> SetRow(
-                "Turn on home screen blur",
-                subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
-                    "Turn on the Lidox helper in Accessibility and the home screen blurs a snapshot instead.",
-                action = "Turn on",
-                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
-            )
+            FrostedBackdrop.Mode.None -> if (play) {
+                SetRow(
+                    "Home screen blur",
+                    subtitle = "Your phone switches Android\u2019s live window blur off for apps; Lidox uses clean translucent glass.",
+                    value = "Glass",
+                )
+            } else {
+                SetRow(
+                    "Turn on home screen blur",
+                    subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
+                        "Turn on the Lidox helper in Accessibility and the home screen blurs a snapshot instead.",
+                    action = "Turn on",
+                    onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+                )
+            }
         }
         Footnote("Blur strength sets how much the home screen blurs behind Control Centre, Notification Centre, Search, folders and the app menu. Lock screen glass uses the picture below.")
         SectionHeader("Blur in each place")

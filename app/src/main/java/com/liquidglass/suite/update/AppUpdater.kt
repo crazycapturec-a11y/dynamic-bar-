@@ -159,6 +159,7 @@ object AppUpdater {
 
     /** Looks for an update and downloads it. [manual] shows "Up to date" / errors. */
     fun check(context: Context, manual: Boolean = false) {
+        if (BuildConfig.PLAY_STORE) return
         val app = context.applicationContext
         if (job?.isActive == true) return
         val current = _state.value
@@ -345,6 +346,7 @@ object AppUpdater {
      * then opens by itself when they come back ([onResume]).
      */
     fun install(context: Context) {
+        if (BuildConfig.PLAY_STORE) return
         val ready = _state.value as? UpdateState.Ready ?: return
         if (!context.packageManager.canRequestPackageInstalls()) {
             installWhenAllowed = true
@@ -365,6 +367,7 @@ object AppUpdater {
 
     /** The app came back to the front: finish an install the user just allowed. */
     fun onResume(context: Context) {
+        if (BuildConfig.PLAY_STORE) return
         if (installWhenAllowed && context.packageManager.canRequestPackageInstalls()) install(context)
     }
 }

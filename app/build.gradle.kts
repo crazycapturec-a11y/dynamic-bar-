@@ -19,6 +19,7 @@ fun signingValue(name: String): String? =
 
 val privateKeystore = signingValue("SIGNING_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
 val releaseKeystore = privateKeystore ?: rootProject.file("signing/release.p12")
+val playPrivateKeystore = signingValue("PLAY_SIGNING_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
     namespace = "com.liquidglass.suite"
@@ -46,6 +47,14 @@ android {
                 keyPassword = "VQlrUj8fsT896TbKoDYLd3Vb"
             }
         }
+        if (playPrivateKeystore != null) {
+            create("playRelease") {
+                storeFile = playPrivateKeystore
+                storePassword = signingValue("PLAY_SIGNING_STORE_PASSWORD")
+                keyAlias = signingValue("PLAY_SIGNING_KEY_ALIAS")
+                keyPassword = signingValue("PLAY_SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -59,6 +68,26 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        // Direct GitHub APK distribution for sideloaded users (keeps AppUpdater,
+        // SwitchService, WRITE_SECURE_SETTINGS, and all sideload-only features).
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "PLAY_STORE", "false")
+        }
+        // Google Play Store distribution (strips self-updater, QUERY_ALL_PACKAGES,
+        // WRITE_SECURE_SETTINGS, PACKAGE_USAGE_STATS, SwitchService, and
+        // Accessibility screenshot capture, adds prominent disclosure + privacy policy).
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "PLAY_STORE", "true")
+            if (playPrivateKeystore != null) {
+                signingConfig = signingConfigs.getByName("playRelease")
+            }
         }
     }
 

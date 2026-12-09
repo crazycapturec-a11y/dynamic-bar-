@@ -335,9 +335,18 @@ fun HomeCustomiseSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("iPhone icons", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Phone, Messages, Camera, Photos, Settings and other built-in apps get iPhone-style icons.",
+                    if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Glass icons" else "iPhone icons",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                        "Phone, Messages, Camera, Photos, Settings and other built-in apps get rounded glass icons."
+                    } else {
+                        "Phone, Messages, Camera, Photos, Settings and other built-in apps get iPhone-style icons."
+                    },
                     color = Color.White.copy(alpha = 0.55f),
                     fontSize = 12.sp,
                 )
@@ -428,7 +437,11 @@ fun HomeCustomiseSheet(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Large icons hide the app names, like iOS.",
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                "Large icons hide the app names."
+            } else {
+                "Large icons hide the app names, like iOS."
+            },
             color = Color.White.copy(alpha = 0.5f),
             fontSize = 12.sp,
             textAlign = TextAlign.Center,

@@ -46,16 +46,25 @@ enum class CcTile(val id: String, val label: String, @DrawableRes val icon: Int)
 
 /** Pure list edits for the Control Centre controls (unit tested). */
 object CcLayout {
-    val DEFAULT = listOf(CcTile.Torch, CcTile.Timer, CcTile.Calculator, CcTile.Camera, CcTile.Screenshot)
+    private val allDefault = listOf(CcTile.Torch, CcTile.Timer, CcTile.Calculator, CcTile.Camera, CcTile.Screenshot)
+
+    val DEFAULT: List<CcTile> =
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) allDefault.filterNot { it == CcTile.Screenshot }
+        else allDefault
 
     fun decode(raw: String): List<CcTile> {
         if (raw.isBlank()) return DEFAULT
-        return raw.split(',').mapNotNull { CcTile.of(it.trim()) }.distinct()
+        return raw.split(',')
+            .mapNotNull { CcTile.of(it.trim()) }
+            .filterNot { com.liquidglass.suite.BuildConfig.PLAY_STORE && it == CcTile.Screenshot }
+            .distinct()
     }
 
     fun encode(tiles: List<CcTile>): String = tiles.distinct().joinToString(",") { it.id }
 
-    fun add(tiles: List<CcTile>, tile: CcTile): List<CcTile> = if (tile in tiles) tiles else tiles + tile
+    fun add(tiles: List<CcTile>, tile: CcTile): List<CcTile> =
+        if (tile in tiles || (com.liquidglass.suite.BuildConfig.PLAY_STORE && tile == CcTile.Screenshot)) tiles
+        else tiles + tile
 
     fun remove(tiles: List<CcTile>, tile: CcTile): List<CcTile> = tiles - tile
 
@@ -68,7 +77,10 @@ object CcLayout {
         return tiles.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    fun missing(tiles: List<CcTile>): List<CcTile> = CcTile.values().filter { it !in tiles }
+    fun missing(tiles: List<CcTile>): List<CcTile> =
+        CcTile.values()
+            .filterNot { com.liquidglass.suite.BuildConfig.PLAY_STORE && it == CcTile.Screenshot }
+            .filter { it !in tiles }
 }
 
 /** Control Centre settings: which controls show and the top-right pull handle. */
@@ -188,8 +200,8 @@ object CcTileActions {
             Intent("com.google.android.gms.vision.barcode.SCAN"),
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
         )
-        // Control Centre closes first, the island steps aside, then the shot.
-        CcTile.Screenshot -> com.liquidglass.suite.dynamicbar.IslandScreenshot.take(context, delayMs = 550L)
+        // Control Centre closes first, the island steps aside, then the shot (disabled on Play).
+        CcTile.Screenshot -> if (com.liquidglass.suite.BuildConfig.PLAY_STORE) false else com.liquidglass.suite.dynamicbar.IslandScreenshot.take(context, delayMs = 550L)
         CcTile.ScreenRecord -> {
             // Android has no public "start recording" call: open the phone's
             // own Quick Settings, where Screen recorder lives.

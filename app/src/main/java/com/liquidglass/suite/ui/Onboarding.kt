@@ -199,108 +199,137 @@ private sealed interface Step {
     data class Done(override val title: String = "You're all set") : Step
 }
 
-private val Steps: List<Step> = listOf(
-    Step.Welcome(),
-    Step.Permission(
-        "Show over other apps",
-        "Lets the island sit on top of every app, right on your camera.",
-        listOf("The island over every app", "Banners under the island"),
-        "\uD83C\uDFDD\uFE0F",
-        { it.overlay },
-        { it.overlay() },
-    ),
-    Step.Permission(
-        "Notification access",
-        "Lets the island show your music, messages, timers, trips and deliveries. Nothing leaves your phone.",
-        listOf("Music with artwork", "Messages in the island", "Rides, food and flights"),
-        "\uD83D\uDD14",
-        { it.listener },
-        { it.listener() },
-    ),
-    Step.Permission(
-        "Phone and calls",
-        "Shows who is calling, and makes Answer and Decline work from the island.",
-        listOf("Caller name and photo", "Answer / Decline in the island", "Call time and mute"),
-        "\uD83D\uDCDE",
-        { it.phone },
-        { it.phone() },
-        button = "Allow",
-    ),
-    Step.Permission(
-        "Lidox notifications",
-        "Lets Lidox keep its small \u201cIsland is on\u201d notification, so Android doesn't stop it.",
-        listOf("The island keeps running", "Update messages"),
-        "\u2709\uFE0F",
-        { it.post },
-        { it.post() },
-        button = "Allow",
-    ),
-    Step.Permission(
-        "The helper",
-        "In Accessibility, turn on \u201cLidox lock screen depth\u201d. It keeps the island steady and touchable, and opens your Control Centre from the top edge.",
-        listOf("The island never jumps", "Touch the island over the status bar", "Control Centre and Notification Centre swipes"),
-        "\u2728",
-        { it.depthHelper },
-        { it.depthHelper() },
-        restricted = true,
-    ),
-    Step.Permission(
-        "Switches helper",
-        "Turn on \u201cLidox Control Centre switches\u201d too. It presses Samsung's own Wi-Fi, Bluetooth and Mobile data switches for you.",
-        listOf("Real Wi-Fi, Bluetooth, data and Flight switches", "They change the moment you tap"),
-        "\uD83C\uDF9B\uFE0F",
-        { it.switchHelper },
-        { it.switchHelper() },
-        restricted = true,
-    ),
-    Step.Permission(
-        "Usage access",
-        "Lets Lidox see when a game starts and ends, for Game Mode.",
-        listOf("Helper off in games", "Back on 5 seconds after you leave"),
-        "\uD83C\uDFAE",
-        { it.usage },
-        { it.usage() },
-        button = "Allow",
-    ),
-    Step.Permission(
-        "Turn on the island",
-        "Everything is ready. Switch the Dynamic Island on.",
-        listOf("Lives on your camera", "Starts again after a restart"),
-        "\uD83D\uDE80",
-        { it.island },
-        { it.island() },
-        button = "Turn on island",
-    ),
-    Step.Tip("Tap the island", "Tap once to open its card: the player, Answer and Decline, the timer, the trip. Tap again to close.", Demo.Tap),
-    Step.Tip("Long press", "Hold the island to jump into the app behind it, like Music or the call screen.", Demo.Hold),
-    Step.Tip(
-        "Two things at once",
-        "Music and a timer? The second one waits in a small bubble. Swipe the island sideways, or tap the bubble, to switch.",
-        Demo.Swipe,
-    ),
-    Step.Tip("Pull it down", "Pull the island down for Control Centre. Push an open card up to close it.", Demo.Pull),
-    Step.Tip(
-        "Swipe from the top",
-        "In any app: the right half of the top edge opens Control Centre, the left half opens Notification Centre.",
-        Demo.Edges,
-    ),
-    Step.Tip(
-        "What the island shows",
-        "Lidox picks the right look for each moment by itself.",
-        Demo.Events,
-        listOf(
-            "\u26A1 Charging, wireless, On Hold, 100%",
-            "\uD83C\uDFB5 Music with artwork and controls",
-            "\uD83D\uDCDE Calls with Mute, Speaker, Hold",
-            "\u23F1\uFE0F Timers and stopwatch with Pause and X",
-            "\uD83E\uDDED Maps, \uD83D\uDE97 rides, \uD83C\uDF54 food, \u2708\uFE0F flights",
-            "\uD83D\uDCE4 File sharing, \uD83D\uDCB3 Wallet, \u231A watch, torch",
+private val Steps: List<Step> = buildList {
+    val play = com.liquidglass.suite.BuildConfig.PLAY_STORE
+    add(Step.Welcome())
+    add(
+        Step.Permission(
+            "Show over other apps",
+            "Lets the island sit on top of every app, right on your camera.",
+            listOf("The island over every app", "Banners under the island"),
+            "\uD83C\uDFDD\uFE0F",
+            { it.overlay },
+            { it.overlay() },
         ),
-    ),
-    Step.Game(),
-    Step.Style(),
-    Step.Done(),
-)
+    )
+    add(
+        Step.Permission(
+            "Notification access",
+            "Lets the island show your music, messages, timers, trips and deliveries. Nothing leaves your phone.",
+            listOf("Music with artwork", "Messages in the island", "Rides, food and flights"),
+            "\uD83D\uDD14",
+            { it.listener },
+            { it.listener() },
+        ),
+    )
+    add(
+        Step.Permission(
+            "Phone and calls",
+            "Shows who is calling, and makes Answer and Decline work from the island.",
+            listOf("Caller name and photo", "Answer / Decline in the island", "Call time and mute"),
+            "\uD83D\uDCDE",
+            { it.phone },
+            { it.phone() },
+            button = "Allow",
+        ),
+    )
+    add(
+        Step.Permission(
+            "Lidox notifications",
+            "Lets Lidox keep its small \u201cIsland is on\u201d notification, so Android doesn't stop it.",
+            if (play) listOf("The island keeps running") else listOf("The island keeps running", "Update messages"),
+            "\u2709\uFE0F",
+            { it.post },
+            { it.post() },
+            button = "Allow",
+        ),
+    )
+    add(
+        Step.Permission(
+            "The helper",
+            if (play) {
+                "Optional Accessibility helper: keeps the bar steady and touchable above the status bar, and opens Control Centre from the top edge. You will review the disclosure before turning it on."
+            } else {
+                "In Accessibility, turn on \u201cLidox lock screen depth\u201d. It keeps the island steady and touchable, and opens your Control Centre from the top edge."
+            },
+            listOf("The island never jumps", "Touch the island over the status bar", "Control Centre and Notification Centre swipes"),
+            "\u2728",
+            { it.depthHelper },
+            { it.depthHelper() },
+            restricted = !play,
+        ),
+    )
+    if (!play) {
+        add(
+            Step.Permission(
+                "Switches helper",
+                "Turn on \u201cLidox Control Centre switches\u201d too. It presses Samsung's own Wi-Fi, Bluetooth and Mobile data switches for you.",
+                listOf("Real Wi-Fi, Bluetooth, data and Flight switches", "They change the moment you tap"),
+                "\uD83C\uDF9B\uFE0F",
+                { it.switchHelper },
+                { it.switchHelper() },
+                restricted = true,
+            ),
+        )
+        add(
+            Step.Permission(
+                "Usage access",
+                "Lets Lidox see when a game starts and ends, for Game Mode.",
+                listOf("Helper off in games", "Back on 5 seconds after you leave"),
+                "\uD83C\uDFAE",
+                { it.usage },
+                { it.usage() },
+                button = "Allow",
+            ),
+        )
+    }
+    add(
+        Step.Permission(
+            if (play) "Turn on the Dynamic Bar" else "Turn on the island",
+            if (play) "Everything is ready. Switch the Dynamic Bar on." else "Everything is ready. Switch the Dynamic Island on.",
+            listOf("Lives on your camera", "Starts again after a restart"),
+            "\uD83D\uDE80",
+            { it.island },
+            { it.island() },
+            button = if (play) "Turn on bar" else "Turn on island",
+        ),
+    )
+    add(Step.Tip("Tap the island", "Tap once to open its card: the player, Answer and Decline, the timer, the trip. Tap again to close.", Demo.Tap))
+    add(Step.Tip("Long press", "Hold the island to jump into the app behind it, like Music or the call screen.", Demo.Hold))
+    add(
+        Step.Tip(
+            "Two things at once",
+            "Music and a timer? The second one waits in a small bubble. Swipe the island sideways, or tap the bubble, to switch.",
+            Demo.Swipe,
+        ),
+    )
+    add(Step.Tip("Pull it down", "Pull the island down for Control Centre. Push an open card up to close it.", Demo.Pull))
+    add(
+        Step.Tip(
+            "Swipe from the top",
+            "In any app: the right half of the top edge opens Control Centre, the left half opens Notification Centre.",
+            Demo.Edges,
+        ),
+    )
+    add(
+        Step.Tip(
+            "What the island shows",
+            "Lidox picks the right look for each moment by itself.",
+            Demo.Events,
+            listOf(
+                "\u26A1 Charging, wireless, On Hold, 100%",
+                "\uD83C\uDFB5 Music with artwork and controls",
+                "\uD83D\uDCDE Calls with Mute, Speaker, Hold",
+                "\u23F1\uFE0F Timers and stopwatch with Pause and X",
+                "\uD83E\uDDED Maps, \uD83D\uDE97 rides, \uD83C\uDF54 food, \u2708\uFE0F flights",
+                "\uD83D\uDCE4 File sharing, \uD83D\uDCB3 Wallet, \u231A watch, torch",
+            ),
+        ),
+    )
+    add(Step.Game())
+    add(Step.Style())
+    add(Step.Done())
+}
 
 /** The one-time guide. [onFinish] marks it done for good. */
 @Composable
@@ -473,7 +502,11 @@ private fun WelcomeBody() {
     Spacer(Modifier.height(34.dp))
     Headline(
         "Welcome to Lidox",
-        "Your phone gets the iPhone's Dynamic Island, Control Centre, lock screen and home screen. This short guide sets everything up and shows you how it works.",
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            "Your phone gets a liquid-glass Dynamic Bar, Control Centre, custom lock screen, and home launcher. This short guide sets everything up and shows you how it works."
+        } else {
+            "Your phone gets the iPhone's Dynamic Island, Control Centre, lock screen and home screen. This short guide sets everything up and shows you how it works."
+        },
     )
     Spacer(Modifier.height(22.dp))
     DemoStage(Demo.Events)
@@ -573,51 +606,57 @@ private fun GameBody() {
     Spacer(Modifier.height(24.dp))
     Headline(
         "Game Mode",
-        "When a game starts, the Lidox helpers turn off so games don't complain and nothing slows them down. 5 seconds after you leave the game, they come back by themselves.",
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            "When a game starts, Lidox pauses top-edge gestures so nothing gets in the way while you play. 5 seconds after you leave the game, it resumes automatically."
+        } else {
+            "When a game starts, the Lidox helpers turn off so games don't complain and nothing slows them down. 5 seconds after you leave the game, they come back by themselves."
+        },
     )
-    Spacer(Modifier.height(18.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(SetUi.CardShape)
-            .background(Brush.linearGradient(listOf(SetUi.Orange.copy(alpha = 0.18f), SetUi.Red.copy(alpha = 0.08f))))
-            .border(1.dp, SetUi.Orange.copy(alpha = 0.55f), SetUi.CardShape)
-            .padding(16.dp),
-    ) {
-        Text("\u26A0\uFE0F  One-time PC setup", color = SetUi.Orange, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = SetUi.Font)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Android lets an app switch its helper off, but not back on, unless you give it a permission once from a computer. Without it, the helpers only pause in games, and a game that checks for Accessibility apps may still see them.",
-            color = SetUi.Text.copy(alpha = 0.9f),
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
-            fontFamily = SetUi.Font,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "1. Developer options \u2192 USB debugging on\n2. Connect to a PC with adb\n3. Run this command:",
-            color = SetUi.Dim,
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp,
-            fontFamily = SetUi.Font,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            Clutter.adbCommand(context),
-            color = SetUi.Accent3,
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier
+    if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        Spacer(Modifier.height(18.dp))
+        Column(
+            Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable {
-                    clipboard.setText(AnnotatedString(Clutter.adbCommand(context)))
-                    Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
-                }
-                .padding(10.dp),
-        )
-        Text("Tap the command to copy it. You can do this later: Settings \u2192 Game Mode.", color = SetUi.Dim, fontSize = 12.5.sp, fontFamily = SetUi.Font, modifier = Modifier.padding(top = 6.dp))
+                .clip(SetUi.CardShape)
+                .background(Brush.linearGradient(listOf(SetUi.Orange.copy(alpha = 0.18f), SetUi.Red.copy(alpha = 0.08f))))
+                .border(1.dp, SetUi.Orange.copy(alpha = 0.55f), SetUi.CardShape)
+                .padding(16.dp),
+        ) {
+            Text("\u26A0\uFE0F  One-time PC setup", color = SetUi.Orange, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = SetUi.Font)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Android lets an app switch its helper off, but not back on, unless you give it a permission once from a computer. Without it, the helpers only pause in games, and a game that checks for Accessibility apps may still see them.",
+                color = SetUi.Text.copy(alpha = 0.9f),
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontFamily = SetUi.Font,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "1. Developer options \u2192 USB debugging on\n2. Connect to a PC with adb\n3. Run this command:",
+                color = SetUi.Dim,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                fontFamily = SetUi.Font,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                Clutter.adbCommand(context),
+                color = SetUi.Accent3,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable {
+                        clipboard.setText(AnnotatedString(Clutter.adbCommand(context)))
+                        Toast.makeText(context, "Command copied", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(10.dp),
+            )
+            Text("Tap the command to copy it. You can do this later: Settings \u2192 Game Mode.", color = SetUi.Dim, fontSize = 12.5.sp, fontFamily = SetUi.Font, modifier = Modifier.padding(top = 6.dp))
+        }
     }
 }
 

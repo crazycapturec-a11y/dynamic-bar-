@@ -45,6 +45,7 @@ import com.liquidglass.suite.update.UpdateState
  */
 @Composable
 fun UpdateBanner() {
+    if (BuildConfig.PLAY_STORE) return
     val context = LocalContext.current
     val state by AppUpdater.state.collectAsState()
     val show = state is UpdateState.Downloading || state is UpdateState.Ready ||
@@ -152,6 +153,7 @@ private fun BannerButton(label: String, onClick: () -> Unit) {
 /** The "Software Update" row under General: shows the state and checks on tap. */
 @Composable
 fun SoftwareUpdateRow() {
+    if (BuildConfig.PLAY_STORE) return
     val context = LocalContext.current
     val state by AppUpdater.state.collectAsState()
     val current = state

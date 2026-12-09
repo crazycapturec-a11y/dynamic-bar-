@@ -63,11 +63,15 @@ object HelperLog {
         out.append("App ${com.liquidglass.suite.BuildConfig.VERSION_NAME} (${com.liquidglass.suite.BuildConfig.VERSION_CODE})\n")
         out.append("Depth helper: ${DepthCaptureService.status(context)}")
         out.append("  (switched on: ${DepthCaptureService.isEnabled(context)}, bound: ${DepthCaptureService.isRunning})\n")
-        out.append("Switches helper: ${SwitchService.status(context)}")
-        out.append("  (switched on: ${SwitchService.isEnabled(context)}, bound: ${SwitchService.instance != null})\n")
+        if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            out.append("Switches helper: ${SwitchService.status(context)}")
+            out.append("  (switched on: ${SwitchService.isEnabled(context)}, bound: ${SwitchService.instance != null})\n")
+        }
         out.append("Top-edge strips: ${EdgeStrips.stripsCount} of 2\n")
         out.append("Island: ${com.liquidglass.suite.dynamicbar.IslandController.blinksLastMinute()} show/hide changes in the last minute\n")
-        out.append("Auto repair: ${HelperRepair.possible(context)}\n")
+        if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            out.append("Auto repair: ${HelperRepair.possible(context)}\n")
+        }
         out.append("Game Mode: ${com.liquidglass.suite.dynamicbar.GameMode.describe(context)}\n")
         out.append("\n").append(com.liquidglass.suite.dynamicbar.IslandMotionLog.report())
         out.append("\nDiary:\n")

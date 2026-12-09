@@ -315,7 +315,11 @@ object OpenSize {
     const val SMALLER = 0
     const val IPHONE = 1
     const val BIGGER = 2
-    val labels = listOf("Smaller", "iPhone", "Bigger")
+    val labels = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        listOf("Smaller", "Standard", "Bigger")
+    } else {
+        listOf("Smaller", "iPhone", "Bigger")
+    }
 
     /** Gap between the open island and each side of the screen, in dp. */
     fun sideGap(choice: Int): Float = when (choice) {
@@ -329,7 +333,11 @@ object OpenSize {
 object UnlockStyle {
     const val SQUARE = 0
     const val RING = 1
-    val labels = listOf("Face ID square", "Small ring")
+    val labels = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        listOf("Auth square", "Small ring")
+    } else {
+        listOf("Face ID square", "Small ring")
+    }
 }
 
 /**
@@ -390,7 +398,11 @@ object MotionStyle {
     const val SMOOTH = 0
     const val IOS = 1
     const val BOUNCY = 2
-    val labels = listOf("Smooth", "iOS", "Bouncy")
+    val labels = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        listOf("Smooth", "Snappy", "Bouncy")
+    } else {
+        listOf("Smooth", "iOS", "Bouncy")
+    }
 
     /** Spring damping for [style]: Smooth never overshoots, Bouncy overshoots more. Pure, for tests. */
     fun damping(style: Int, base: Float): Float = when (style) {

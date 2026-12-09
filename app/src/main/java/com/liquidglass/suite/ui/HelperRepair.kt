@@ -36,14 +36,16 @@ enum class OurHelper(
  */
 object HelperRepair {
 
-    fun possible(context: Context): Boolean = runCatching {
+    fun possible(context: Context): Boolean = !com.liquidglass.suite.BuildConfig.PLAY_STORE && runCatching {
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
     /** Helpers Android shows as ON but which are not running. */
     fun stopped(context: Context): List<OurHelper> =
-        OurHelper.values().filter { enabled(context, it.service) && !bound(it) }
+        OurHelper.values()
+            .filter { !(com.liquidglass.suite.BuildConfig.PLAY_STORE && it == OurHelper.Switches) }
+            .filter { enabled(context, it.service) && !bound(it) }
 
     fun isStopped(context: Context, helper: OurHelper): Boolean =
         enabled(context, helper.service) && !bound(helper)

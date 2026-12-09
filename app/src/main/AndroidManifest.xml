@@ -149,6 +149,13 @@
             android:theme="@style/Theme.LiquidGlass.Panel" />
 
         <activity
+            android:name=".ui.AccessibilityDisclosureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.LiquidGlass" />
+
+        <activity
             android:name=".ui.ControlCenterActivity"
             android:exported="false"
             android:taskAffinity=""
@@ -200,8 +207,8 @@
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
-                android:name="android:PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="dynamic_island_overlay" />
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays the user-configured Dynamic Bar overlay above the status bar for live activities, calls, timers, and media controls." />
         </service>
 
         <service

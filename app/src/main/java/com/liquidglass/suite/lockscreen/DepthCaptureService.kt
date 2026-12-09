@@ -53,8 +53,9 @@ class DepthCaptureService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        // Button taps: only used to see "Cancel" on Android's fingerprint box.
+        // Button taps: only used to see "Cancel" on Android's fingerprint box (disabled on Play).
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return
             val pkg = event.packageName?.toString() ?: return
             if (!AuthRules.isPromptPackage(pkg)) return
             val label = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim()
@@ -213,8 +214,9 @@ class DepthCaptureService : AccessibilityService() {
          */
         fun overlayContext(): Context? = instance
 
-        /** Screenshots need Android 11. */
-        val canCapture: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        /** Screenshots need Android 11 (disabled in Play Store builds). */
+        val canCapture: Boolean
+            get() = !com.liquidglass.suite.BuildConfig.PLAY_STORE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
         /** Whether the service is switched on in Accessibility settings (bound or not). */
         /**
@@ -238,6 +240,14 @@ class DepthCaptureService : AccessibilityService() {
         }
 
         fun openSettings(context: Context) {
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                com.liquidglass.suite.ui.AccessibilityDisclosureActivity.launch(context)
+                return
+            }
+            openSystemSettings(context)
+        }
+
+        internal fun openSystemSettings(context: Context) {
             runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -247,6 +257,7 @@ class DepthCaptureService : AccessibilityService() {
 
         /** Takes a screenshot of the whole display, or returns null if it cannot. */
         suspend fun captureScreen(): Bitmap? {
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return null
             val service = instance ?: return null
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             return capture(service)
@@ -310,6 +321,7 @@ class DepthCaptureService : AccessibilityService() {
 
         /** Takes a normal Android screenshot (saved to Gallery, with the phone's own preview). */
         fun systemScreenshot(): Boolean {
+            if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
             return instance?.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) == true
         }
