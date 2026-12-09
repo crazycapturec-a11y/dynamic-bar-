@@ -366,30 +366,44 @@ private fun PanelLayer() {
             }
         }
 
-        val image = if (kind == PanelKind.Control) FrostedBackdrop.image else null
-        // The panel shows at once and follows the finger; the blurred picture
-        // fades in when the screenshot is ready, so nothing is held back.
-        val imageAlpha by animateFloatAsState(if (image != null) 1f else 0f, tween(180), label = "frost")
+        val light = FrostedBackdrop.lightImage
+        val strong = FrostedBackdrop.image
+        // The panel shows at once and follows the finger; the picture appears when
+        // the screenshot is ready, so nothing is held back.
+        val ready by animateFloatAsState(if (light != null || strong != null) 1f else 0f, tween(180), label = "frost")
         Box(Modifier.fillMaxSize()) {
-            // Behind: the screen blurs and darkens as the pull grows (the blurred
-            // snapshot fades in, so the blur seems to deepen with the finger).
+            // Behind: the screen blurs and darkens as the pull grows. The light
+            // blur sits under the strong one and the strong one comes in with the
+            // pull, so the blur deepens with the finger instead of fading in at
+            // one strength.
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) },
             ) {
-                if (image != null) {
+                val p = progress.value.coerceIn(0f, 1f)
+                if (light != null) {
                     Image(
-                        bitmap = image,
+                        bitmap = light,
                         contentDescription = null,
                         contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha },
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = ready },
+                    )
+                }
+                if (strong != null) {
+                    // Light at the start of the pull, full strength when open.
+                    val deep = ((p - 0.08f) / 0.92f).coerceIn(0f, 1f)
+                    Image(
+                        bitmap = strong,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = ready * deep },
                     )
                 }
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (image != null) 0.18f else 0.42f)),
+                        .background(Color.Black.copy(alpha = 0.06f + 0.34f * p)),
                 )
             }
 

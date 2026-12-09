@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.76
+
+- The screen behind **Control Centre** and **Notification Centre** now blurs more as you pull further down, not just fade in at one strength. Two copies of the screenshot are kept: a light blur at the start of the pull and the full blur when the panel is open.
+- The dark layer behind the panel also deepens with the pull.
+
 ## 1.75
 
 - Fix: **Control Centre and Notification Centre now follow your finger from the first pixel** when you pull down. Before, the first 8 dp did nothing.
