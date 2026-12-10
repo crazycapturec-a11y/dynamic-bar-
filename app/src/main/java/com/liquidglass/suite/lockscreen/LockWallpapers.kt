@@ -41,6 +41,14 @@ object LockWallpapers {
 
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
+    /** The file of the current gallery wallpaper if it still exists on disk. */
+    fun currentFile(context: Context): File? {
+        val name = _current.value
+            ?: context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CURRENT, null)
+            ?: return null
+        return File(dir(context), name).takeIf { it.isFile }
+    }
+
     /** Copies a picked photo in. Blocking. Returns the new file, or null. */
     fun add(context: Context, uri: Uri): File? {
         val bitmap = runCatching { decode(context, uri) }.getOrNull() ?: return null
@@ -48,6 +56,15 @@ object LockWallpapers {
         val ok = runCatching {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
         }.isSuccess
+        load(context)
+        return file.takeIf { ok }
+    }
+
+    /** Copies an existing local photo (e.g., Wallpaper for glass) into the gallery. Blocking. */
+    fun addFile(context: Context, sourceFile: File): File? {
+        if (!sourceFile.isFile) return null
+        val file = File(dir(context), "wall_${System.currentTimeMillis()}.jpg")
+        val ok = runCatching { sourceFile.copyTo(file, overwrite = true) }.isSuccess
         load(context)
         return file.takeIf { ok }
     }
@@ -65,12 +82,22 @@ object LockWallpapers {
     fun apply(context: Context, file: File, alsoHome: Boolean): Boolean {
         val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() ?: return false
         val manager = WallpaperManager.getInstance(context)
-        val which = if (alsoHome) {
-            WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
-        } else {
-            WallpaperManager.FLAG_LOCK
+        val (screenW, screenH) = WallpaperDepth.realDisplaySize(context)
+        val lockCrop = WallpaperDepth.centerCropAndroidRect(bitmap.width, bitmap.height, screenW, screenH)
+        val ok = runCatching {
+            if (alsoHome) {
+                manager.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+            }
+            manager.setBitmap(bitmap, lockCrop, true, WallpaperManager.FLAG_LOCK)
+            true
+        }.getOrElse {
+            val which = if (alsoHome) {
+                WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
+            } else {
+                WallpaperManager.FLAG_LOCK
+            }
+            runCatching { manager.setBitmap(bitmap, null, true, which) }.isSuccess
         }
-        val ok = runCatching { manager.setBitmap(bitmap, null, true, which) }.isSuccess
         if (ok) setCurrent(context, file.name)
         return ok
     }

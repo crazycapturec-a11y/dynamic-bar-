@@ -217,6 +217,9 @@ fun ControlCenter(onDismiss: () -> Unit) {
             }
         } else if (fallback != null) {
             fallback()
+        } else if (com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+            ConnectivityLists.openSystemSwitchFallback(context, switch)
+            onDismiss()
         } else {
             message = CcMessage(
                 "Turn on the switches helper",

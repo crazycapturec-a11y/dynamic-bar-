@@ -98,7 +98,11 @@ object IslandActions {
             IslandAction.OpenSettings -> {
                 AppLaunch.start(context, Intent(context, com.liquidglass.suite.MainActivity::class.java))
             }
-            IslandAction.Screenshot -> IslandScreenshot.take(context)
+            IslandAction.Screenshot -> {
+                if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+                    IslandScreenshot.take(context)
+                }
+            }
             IslandAction.Cast -> QuickSettings.openCast(context)
             IslandAction.OpenControlCenter ->
                 com.liquidglass.suite.ui.PanelOverlay.show(context, com.liquidglass.suite.ui.PanelKind.Control)

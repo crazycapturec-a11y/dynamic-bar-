@@ -231,7 +231,7 @@ internal fun SpotlightSearch(
                     .padding(vertical = 12.dp),
             ) {
                 if (query.isBlank()) {
-                    SectionLabel("Siri Suggestions")
+                    SectionLabel(if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Suggested Apps" else "Siri Suggestions")
                     AppRows(suggestions, style, ::launch) { keyboard?.hide(); onLongPress(it) }
                     if (recent.isNotEmpty()) {
                         Divider()

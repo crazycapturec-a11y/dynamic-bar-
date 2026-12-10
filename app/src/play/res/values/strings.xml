@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="depth_service_label">Lidox Dynamic Bar helper</string>
+    <string name="depth_service_description">Keeps the Dynamic Bar and top-edge gesture handles interactive above the status bar, checks only the active app package name (never screen text or content) for Hide in apps, Game Mode, and assistant or biometric animations, and opens Quick Settings or the Power Menu when tapped. Never captures screenshots or collects data.</string>
+</resources>

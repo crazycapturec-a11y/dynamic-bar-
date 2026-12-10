@@ -1,0 +1,140 @@
+name: Build Play AAB
+
+# Builds and checks the Google Play Store flavor (`play`), producing an Android
+# App Bundle (.aab) and Play APK as workflow artifacts only. It never publishes
+# a GitHub release, so existing sideloaded users on the direct flavor never
+# receive Play-specific compliance changes via AppUpdater.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'mac/**'
+      - 'windows/**'
+      - '.github/workflows/build-mac.yml'
+      - '.github/workflows/build-windows.yml'
+      - '.github/workflows/build-apk.yml'
+      - 'app/src/direct/**'
+      - 'site/**'
+      - 'server.js'
+      - 'site.deploy.json'
+  pull_request:
+    paths-ignore:
+      - 'mac/**'
+      - 'windows/**'
+      - '.github/workflows/build-mac.yml'
+      - '.github/workflows/build-windows.yml'
+      - '.github/workflows/build-apk.yml'
+      - 'app/src/direct/**'
+      - 'site/**'
+      - 'server.js'
+      - 'site.deploy.json'
+  workflow_dispatch:
+
+concurrency:
+  group: build-play-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK 35
+        run: |
+          set -euo pipefail
+          sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Play unit tests
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain testPlayDebugUnitTest 2>&1 | tee -a gradle-output.log
+
+      - name: Play lint
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain lintPlayDebug 2>&1 | tee -a gradle-output.log
+
+      - name: Decode Play upload keystore
+        id: signing
+        env:
+          PLAY_SIGNING_KEYSTORE_BASE64: ${{ secrets.PLAY_SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${PLAY_SIGNING_KEYSTORE_BASE64}" ]; then
+            echo "${PLAY_SIGNING_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/play-upload.jks"
+            echo "path=${RUNNER_TEMP}/play-upload.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Play upload keystore not set::PLAY_SIGNING_KEYSTORE_BASE64 is not configured; falling back to the demo signing key for verification only. Configure PLAY_SIGNING_* secrets before uploading to Google Play Console."
+          fi
+
+      - name: Build Play release AAB and APK
+        env:
+          PLAY_SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.path }}
+          PLAY_SIGNING_STORE_PASSWORD: ${{ secrets.PLAY_SIGNING_STORE_PASSWORD }}
+          PLAY_SIGNING_KEY_ALIAS: ${{ secrets.PLAY_SIGNING_KEY_ALIAS }}
+          PLAY_SIGNING_KEY_PASSWORD: ${{ secrets.PLAY_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain bundlePlayRelease assemblePlayRelease 2>&1 | tee -a gradle-output.log
+
+      - name: Verify Play manifest strips restricted permissions and services
+        run: |
+          set -euo pipefail
+          manifest=$(find app/build/intermediates -path "*playRelease*AndroidManifest.xml" | head -n 1)
+          test -n "$manifest"
+          for banned in \
+            "android.permission.REQUEST_INSTALL_PACKAGES" \
+            "android.permission.QUERY_ALL_PACKAGES" \
+            "android.permission.WRITE_SECURE_SETTINGS" \
+            "android.permission.PACKAGE_USAGE_STATS" \
+            "com.liquidglass.suite.ui.SwitchService" \
+            ".ui.SwitchService" \
+            ".updates"; do
+            if grep -q "$banned" "$manifest"; then
+              echo "::error::Banned entry still present in Play merged manifest: $banned"
+              exit 1
+            fi
+          done
+          grep -q "<queries>" "$manifest"
+          grep -q 'android:foregroundServiceType="specialUse"' "$manifest"
+          grep -q 'PROPERTY_SPECIAL_USE_FGS_SUBTYPE' "$manifest"
+          echo "Play merged manifest compliance verified ($manifest)."
+
+      - name: Summarise failures
+        if: failure()
+        run: python3 .github/scripts/summarise_failures.py
+
+      - name: Stage Play artifacts
+        run: |
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab LiquidGlass-play-release.aab
+          cp app/build/outputs/apk/play/release/app-play-release.apk LiquidGlass-play-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiquidGlass-play-bundle
+          path: |
+            LiquidGlass-play-release.aab
+            LiquidGlass-play-release.apk
+
+      - name: Upload Play test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore

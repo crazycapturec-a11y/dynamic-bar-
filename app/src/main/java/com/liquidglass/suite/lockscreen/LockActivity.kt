@@ -69,7 +69,10 @@ class LockActivity : ComponentActivity() {
 
         setMotionContent {
             LiquidGlassTheme {
-                LockScreenHost(onClose = { finish() })
+                LockScreenHost(
+                    preview = preview,
+                    onClose = { finish() },
+                )
             }
         }
     }

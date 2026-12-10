@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play Accessibility service config: overlays the Dynamic Bar and top-edge
+     panel handles above the status bar, detects the active foreground package name
+     for Hide in apps / Game Mode / assistant & biometric visuals, and exposes
+     Quick Settings / Power Menu shortcuts. Reads no screen content and takes no screenshots. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="false"
+    android:description="@string/depth_service_description"
+    android:notificationTimeout="150"
+    android:settingsActivity="com.liquidglass.suite.MainActivity"
+    tools:ignore="UnusedAttribute" />

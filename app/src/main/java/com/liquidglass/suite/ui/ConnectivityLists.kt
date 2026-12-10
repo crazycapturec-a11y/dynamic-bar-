@@ -134,6 +134,29 @@ internal object ConnectivityLists {
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && start(context, Intent(Settings.Panel.ACTION_WIFI))) ||
             openWifiSettings(context)
 
+    /** Standard Android panel or Settings fallback for each Control Centre toggle in Play builds. */
+    fun openSystemSwitchFallback(context: Context, switch: SystemSwitch): Boolean = when (switch) {
+        SystemSwitch.Wifi -> openWifiPanel(context)
+        SystemSwitch.MobileData ->
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                start(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) ||
+                start(context, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)) ||
+                start(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        SystemSwitch.Bluetooth -> openBluetoothSettings(context)
+        SystemSwitch.Airplane ->
+            start(context, Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) ||
+                start(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        SystemSwitch.Hotspot -> openHotspotSettings(context)
+        SystemSwitch.Location -> start(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        SystemSwitch.DarkMode -> start(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+        SystemSwitch.PowerSaving -> start(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        SystemSwitch.Rotation -> start(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
+        SystemSwitch.DoNotDisturb ->
+            start(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) ||
+                start(context, Intent("android.settings.ZEN_MODE_SETTINGS"))
+        SystemSwitch.QuickShare -> openQuickShare(context)
+    }
+
     fun askPermission(context: Context, permission: String) {
         start(
             context,

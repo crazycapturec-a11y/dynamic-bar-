@@ -157,19 +157,23 @@ object GameMode {
             .sortedWith(compareBy({ !isGame(context, it.first) }, { it.second.lowercase() }))
     }.getOrDefault(emptyList())
 
-    /** Usage access: which app is in front, even while the helpers are off. */
-    fun hasUsageAccess(context: Context): Boolean = runCatching {
-        val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    }.getOrDefault(false)
+    /** Usage access: which app is in front, even while the helpers are off (not used on Play). */
+    fun hasUsageAccess(context: Context): Boolean {
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return false
+        return runCatching {
+            val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            } else {
+                @Suppress("DEPRECATION")
+                ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+    }
 
     fun openUsageAccess(context: Context) {
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return
         runCatching {
             context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }

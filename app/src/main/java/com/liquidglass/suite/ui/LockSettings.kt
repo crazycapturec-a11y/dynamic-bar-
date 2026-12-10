@@ -57,8 +57,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -84,8 +86,10 @@ import com.liquidglass.suite.lockscreen.LockData
 import com.liquidglass.suite.lockscreen.LockLayout
 import com.liquidglass.suite.lockscreen.LockPrefs
 import com.liquidglass.suite.lockscreen.LockStyle
+import com.liquidglass.suite.lockscreen.LockWallpapers
 import com.liquidglass.suite.lockscreen.LockWidget
 import com.liquidglass.suite.lockscreen.NoticeCard
+import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.lockscreen.WidgetRow
 import com.liquidglass.suite.lockscreen.WorldCities
 import com.liquidglass.suite.lockscreen.cardColor
@@ -215,6 +219,44 @@ internal fun rememberWallpaperPicker(): () -> Unit {
     }
 }
 
+/** Picks a photo, sets it as lock screen wallpaper, and extracts the depth cutout. */
+@Composable
+internal fun rememberDepthPhotoPicker(onDone: (Boolean) -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            WallpaperDepth.ensureModelInstalled(context)
+            val result = withContext(Dispatchers.IO) {
+                val file = LockWallpapers.add(context, uri) ?: return@withContext null
+                val applied = LockWallpapers.apply(context, file, alsoHome = false)
+                if (!applied) return@withContext false
+                WallpaperDepth.clearCapture(context)
+                val layers = WallpaperDepth.fromFile(context, file)
+                WallpaperDepth.bump()
+                layers?.foreground != null
+            }
+            val msg = when (result) {
+                null -> "Couldn\u2019t open that photo"
+                true -> "Lock wallpaper & depth effect ready"
+                false -> if (WallpaperDepth.diagnostics.value.state == WallpaperDepth.DepthState.ModelDownloading) {
+                    "Downloading depth AI model \u2014 lock the phone in a moment"
+                } else {
+                    "Wallpaper applied, but no person or clear subject was detected"
+                }
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            onDone(result == true)
+        }
+    }
+    return {
+        runCatching {
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+}
+
 @Composable
 private fun WallpaperRow() {
     val context = LocalContext.current
@@ -260,7 +302,7 @@ internal fun ClockWidgetsScreen(onBack: () -> Unit, ask: (List<String>) -> Unit)
     ) {
         val custom by LockStyle.customClock.collectAsState()
         ToggleRow(
-            title = "iOS-style clock",
+            title = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Custom lock clock" else "iOS-style clock",
             subtitle = "Own clock, date and widgets. The Android clock is hidden behind it.",
             checked = custom,
             onCheckedChange = { LockStyle.setCustomClock(it) },
@@ -269,23 +311,56 @@ internal fun ClockWidgetsScreen(onBack: () -> Unit, ask: (List<String>) -> Unit)
     }
 }
 
-/** A small lock screen: wallpaper, date, clock and (on the Widgets tab) widgets. */
+/** A small lock screen: wallpaper, date, clock, depth subject, and (on the Widgets tab) widgets. */
 @Composable
 private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (LockWidget) -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val look = rememberClockLook()
     val size by LockStyle.size.collectAsState()
+    val depth by LockPrefs.depth.collectAsState()
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    val glassVersion by GlassPrefs.wallpaperVersion.collectAsState()
     val widgets = rememberLockWidgets()
     val offsets = rememberWidgetOffsets()
     val weatherInDate by LockStyle.weatherInDate.collectAsState()
     val data = rememberWidgetData(widgets, weatherInDate)
     val glassStyle = rememberGlassStyle()
-    val wallpaper = rememberGlassWallpaper()
-    val images = rememberBackdropImages(wallpaper, glassStyle.blur)
+    val glassWallpaper = rememberGlassWallpaper()
+    var fallbackWallpaper by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(glassVersion, depthVersion) {
+        fallbackWallpaper = if (glassWallpaper == null) {
+            withContext(Dispatchers.IO) {
+                WallpaperDepth.lockWallpaper(context) ?: WallpaperDepth.homeWallpaper(context)
+            }
+        } else {
+            null
+        }
+    }
+    val previewWallpaper = glassWallpaper ?: fallbackWallpaper
+    var previewSubject by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(depth, previewWallpaper, glassVersion, depthVersion) {
+        if (!depth || previewWallpaper == null) {
+            previewSubject = null
+            return@LaunchedEffect
+        }
+        WallpaperDepth.ensureModelInstalled(context)
+        val tag = if (glassWallpaper != null) {
+            "glass_$glassVersion"
+        } else {
+            "lock_${WallpaperDepth.lockWallpaperKey(context)}_$depthVersion"
+        }
+        previewSubject = withContext(Dispatchers.Default) {
+            WallpaperDepth.previewLayers(context, previewWallpaper, tag).foreground
+        }
+    }
+    val images = rememberBackdropImages(previewWallpaper, glassStyle.blur)
     val area = remember { BackdropArea() }
     val backdrop = remember(images) { images?.let { Backdrop(it, area) } }
     val date = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()) }
     val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
     val shape = RoundedCornerShape(28.dp)
+    var clockColumnBottom by remember { mutableStateOf(0.dp) }
 
     CompositionLocalProvider(LocalBackdrop provides backdrop, LocalGlassStyle provides glassStyle) {
         BoxWithConstraints(
@@ -297,16 +372,21 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                 .background(Brush.verticalGradient(listOf(Color(0xFF3A4A6B), Color(0xFF6B4A7A), Color(0xFF243048)))),
         ) {
             val boxHeight = maxHeight
-            if (wallpaper != null) {
+            if (previewWallpaper != null) {
                 Image(
-                    bitmap = remember(wallpaper) { wallpaper.asImageBitmap() },
+                    bitmap = remember(previewWallpaper) { previewWallpaper.asImageBitmap() },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().backdropArea(area),
                 )
             }
             Column(
-                Modifier.fillMaxSize().padding(top = 16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .onGloballyPositioned { coordinates ->
+                        clockColumnBottom = with(density) { coordinates.size.height.toDp() }
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(date, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -323,8 +403,23 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                         null
                     },
                 )
-                if (showWidgets && widgets.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+            }
+            val person = previewSubject
+            if (depth && person != null) {
+                Image(
+                    bitmap = person,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (showWidgets && widgets.isNotEmpty() && clockColumnBottom > 0.dp) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = clockColumnBottom + 8.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     // Drawn at phone size and scaled down, so drags are measured in real dp.
                     Box(
                         Modifier.graphicsLayer {
@@ -359,8 +454,13 @@ private fun ColumnScope.ClockTab() {
     val colorIndex by LockStyle.colorIndex.collectAsState()
     val customHue by LockStyle.hue.collectAsState()
     val depth by LockPrefs.depth.collectAsState()
+    val diagnostics by WallpaperDepth.diagnostics.collectAsState()
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    val glassVersion by GlassPrefs.wallpaperVersion.collectAsState()
     val drops = LockStyle.drops.map { it.collectAsState().value }
     val confirmed by Clutter.confirmed.collectAsState()
+    val scope = rememberCoroutineScope()
+    val pickDepthPhoto = rememberDepthPhotoPicker()
 
     SectionHeader("Font")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -415,8 +515,55 @@ private fun ColumnScope.ClockTab() {
         title = "Depth effect",
         subtitle = "The person in your wallpaper stands in front of the clock.",
         checked = depth,
-        onCheckedChange = { LockPrefs.setDepth(it) },
+        onCheckedChange = { on ->
+            LockPrefs.setDepth(on)
+            if (on) WallpaperDepth.ensureModelInstalled(context)
+        },
     )
+    if (depth) {
+        RowGap()
+        SetRow(
+            "Lock photo with depth",
+            subtitle = "Sets your lock wallpaper and cuts out the subject directly.",
+            action = "Choose",
+            onClick = pickDepthPhoto,
+        )
+        val hasGlassWall = remember(glassVersion) { GlassPrefs.hasWallpaper(context) }
+        val hasGalleryWall = remember(glassVersion, depthVersion) {
+            LockWallpapers.currentFile(context) != null
+        }
+        if (hasGlassWall && !hasGalleryWall) {
+            RowGap()
+            SetRow(
+                "Use glass wallpaper for depth",
+                subtitle = "Applies your Wallpaper for glass to the lock screen so depth matches.",
+                action = "Apply",
+                onClick = {
+                    scope.launch {
+                        WallpaperDepth.ensureModelInstalled(context)
+                        val hasSubject = withContext(Dispatchers.IO) {
+                            val copied = LockWallpapers.addFile(context, GlassPrefs.wallpaperFile(context))
+                                ?: return@withContext null
+                            if (!LockWallpapers.apply(context, copied, alsoHome = false)) return@withContext false
+                            WallpaperDepth.clearCapture(context)
+                            val layers = WallpaperDepth.fromFile(context, copied)
+                            WallpaperDepth.bump()
+                            layers?.foreground != null
+                        }
+                        val msg = when (hasSubject) {
+                            null -> "Couldn\u2019t apply wallpaper"
+                            true -> "Lock wallpaper & depth effect ready"
+                            false -> "Lock wallpaper applied, no clear subject detected"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                },
+            )
+        }
+        if (diagnostics.state == WallpaperDepth.DepthState.ModelDownloading) {
+            Footnote("Downloading the on-device depth AI model\u2026 keep internet on briefly.")
+        }
+    }
 
     SectionHeader("Color")
     ColorDots(LockStyle.Colors, if (customHue >= 0f) -1 else colorIndex) { LockStyle.setColor(it) }
@@ -589,31 +736,33 @@ internal fun ColumnScope.ClutterPage() {
             openNext()
         },
     )
-    RowGap()
-    val canHeadsUp = Clutter.canHideHeadsUp(context)
-    ToggleRow(
-        title = "Hide heads-up notifications",
-        subtitle = if (canHeadsUp) "The island shows them instead." else "Needs a one-time permission from a computer.",
-        checked = headsUpHidden,
-        onCheckedChange = { on ->
-            if (canHeadsUp && Clutter.setHeadsUpHidden(context, on)) {
-                headsUpHidden = on
-            } else {
-                Toast.makeText(context, "Grant the permission first (command below)", Toast.LENGTH_SHORT).show()
-            }
-        },
-    )
-    if (!canHeadsUp) {
-        val clipboard = LocalClipboardManager.current
-        val command = Clutter.adbCommand(context)
-        SetRow(
-            command,
-            action = "Copy",
-            onClick = {
-                clipboard.setText(AnnotatedString(command))
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    if (!com.liquidglass.suite.BuildConfig.PLAY_STORE) {
+        RowGap()
+        val canHeadsUp = Clutter.canHideHeadsUp(context)
+        ToggleRow(
+            title = "Hide heads-up notifications",
+            subtitle = if (canHeadsUp) "The island shows them instead." else "Needs a one-time permission from a computer.",
+            checked = headsUpHidden,
+            onCheckedChange = { on ->
+                if (canHeadsUp && Clutter.setHeadsUpHidden(context, on)) {
+                    headsUpHidden = on
+                } else {
+                    Toast.makeText(context, "Grant the permission first (command below)", Toast.LENGTH_SHORT).show()
+                }
             },
         )
+        if (!canHeadsUp) {
+            val clipboard = LocalClipboardManager.current
+            val command = Clutter.adbCommand(context)
+            SetRow(
+                command,
+                action = "Copy",
+                onClick = {
+                    clipboard.setText(AnnotatedString(command))
+                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
     Footnote(
         "Android doesn\u2019t let apps switch these off themselves, so Lidox takes you to each " +
@@ -654,8 +803,9 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val live by NotifyPrefs.liveActivities.collectAsState()
     val summary by NotifyPrefs.summary.collectAsState()
 
+    val play = com.liquidglass.suite.BuildConfig.PLAY_STORE
     ToggleRow(
-        title = "iOS-style notifications",
+        title = if (play) "Grouped lock notifications" else "iOS-style notifications",
         subtitle = "Grouped by app, messengers first, tap a stack to expand it.",
         checked = ios,
         onCheckedChange = { NotifyPrefs.setIosNotifications(it) },
@@ -667,8 +817,12 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         Footnote(
             when (displayAs) {
                 com.liquidglass.suite.notify.DisplayAs.COUNT -> "Count: only \u201c8 Notifications\u201d at the bottom. Tap it to see them."
-                com.liquidglass.suite.notify.DisplayAs.LIST -> "List: each app\u2019s notifications in its own group, like older iPhones."
-                else -> "Stack: one pile at the bottom, the newest on top and \u201c6 more from \u2026\u201d under it, like iOS 16 and later. Tap to see them all."
+                com.liquidglass.suite.notify.DisplayAs.LIST ->
+                    if (play) "List: each app\u2019s notifications in its own group."
+                    else "List: each app\u2019s notifications in its own group, like older iPhones."
+                else ->
+                    if (play) "Stack: one pile at the bottom, newest on top and \u201c6 more from \u2026\u201d under it. Tap to see them all."
+                    else "Stack: one pile at the bottom, the newest on top and \u201c6 more from \u2026\u201d under it, like iOS 16 and later. Tap to see them all."
             },
         )
         RowGap()
@@ -698,7 +852,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val homeBanners by NotifyPrefs.homeBanners.collectAsState()
     ToggleRow(
         title = "Banners on the home screen",
-        subtitle = "On the Lidox home screen, new notifications slide down as iOS cards instead of coming out of the island.",
+        subtitle = if (play) {
+            "On the Lidox home screen, new notifications slide down as glass banners instead of coming out of the bar."
+        } else {
+            "On the Lidox home screen, new notifications slide down as iOS cards instead of coming out of the island."
+        },
         checked = homeBanners,
         onCheckedChange = { NotifyPrefs.setHomeBanners(it) },
     )
@@ -706,7 +864,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val everywhere by NotifyPrefs.bannersEverywhere.collectAsState()
     ToggleRow(
         title = "Banners over every app",
-        subtitle = "Off: new notifications come out of the Dynamic Island. On: iOS banners slide down over any app instead. Pull one down to reply.",
+        subtitle = if (play) {
+            "Off: new notifications come out of the Dynamic Bar. On: glass banners slide down over any app instead. Pull one down to reply."
+        } else {
+            "Off: new notifications come out of the Dynamic Island. On: iOS banners slide down over any app instead. Pull one down to reply."
+        },
         checked = everywhere,
         onCheckedChange = { NotifyPrefs.setBannersEverywhere(it) },
     )
@@ -727,7 +889,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val compactClock by NotifyPrefs.centreCompactClock.collectAsState()
     ToggleRow(
         title = "Compact clock",
-        subtitle = "iOS 27: a small time next to the date, so the wallpaper gets the whole screen. Off: the big Liquid Glass clock.",
+        subtitle = if (play) {
+            "Compact time next to the date so more wallpaper shows. Off: the big Liquid Glass clock."
+        } else {
+            "iOS 27: a small time next to the date, so the wallpaper gets the whole screen. Off: the big Liquid Glass clock."
+        },
         checked = compactClock,
         onCheckedChange = { NotifyPrefs.setCentreCompactClock(it) },
     )
@@ -741,7 +907,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
     val stay by NotifyPrefs.stayAfterUnlock.collectAsState()
     ToggleRow(
         title = "Stay on lock screen after unlock",
-        subtitle = "Like iPhone: Face ID / fingerprint shows the messages; swipe up to go in.",
+        subtitle = if (play) {
+            "Biometric unlock reveals notifications; swipe up to dismiss the lock screen."
+        } else {
+            "Like iPhone: Face ID / fingerprint shows the messages; swipe up to go in."
+        },
         checked = stay,
         onCheckedChange = { NotifyPrefs.setStayAfterUnlock(it) },
     )
@@ -757,7 +927,11 @@ internal fun LockNotificationsTab(openFilter: () -> Unit) {
         RowGap()
         ToggleRow(
             title = "Big album art",
-            subtitle = "Large artwork in the middle of the lock screen, like iOS. Tap the art to switch to the compact player.",
+            subtitle = if (play) {
+                "Large artwork in the middle of the lock screen. Tap the art to switch to the compact player."
+            } else {
+                "Large artwork in the middle of the lock screen, like iOS. Tap the art to switch to the compact player."
+            },
             checked = playerArt,
             onCheckedChange = { NotifyPrefs.setLockPlayerArt(it) },
         )
@@ -1087,20 +1261,23 @@ internal fun ColumnScope.BlurGlassPage() {
     val lockGlass by GlassPrefs.lockGlass.collectAsState()
     val appearance by GlassPrefs.appearance.collectAsState()
 
-    // iOS type: the iPhone's tight tracking, in Inter or in the phone's font.
+    // Type: tight geometric tracking, in Inter or in the phone's font.
     val iosFont by GlassPrefs.iosFont.collectAsState()
+    val play = com.liquidglass.suite.BuildConfig.PLAY_STORE
     SectionHeader("Text")
     ToggleRow(
-        "iOS font",
+        if (play) "Glass typography" else "iOS font",
         iosFont,
         { GlassPrefs.setIosFont(it) },
-        subtitle = "Inter, the closest free relative of the iPhone's SF Pro, set with iOS tracking. " +
-            "Off keeps your phone's own font.",
+        subtitle = if (play) {
+            "Inter font with tight geometric tracking. Off keeps your phone's own font."
+        } else {
+            "Inter, the closest free relative of the iPhone's SF Pro, set with iOS tracking. Off keeps your phone's own font."
+        },
         tint = SetUi.Blue,
     )
     Spacer(Modifier.height(12.dp))
 
-    // iOS 27: one slider for every glass surface.
     SectionHeader("Liquid Glass")
     IosSlider(
         "Ultra-Clear \u2194 Fully Tinted",
@@ -1109,9 +1286,15 @@ internal fun ColumnScope.BlurGlassPage() {
         LiquidGlassLook.label(appearance),
     )
     Footnote(
-        "Changes everything at once, like iOS 27: the open island, Control Centre, Notification Centre, " +
-            "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
-            "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        if (play) {
+            "Changes every glass surface at once: the open bar, Control Centre, Notification Centre, " +
+                "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
+                "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        } else {
+            "Changes everything at once, like iOS 27: the open island, Control Centre, Notification Centre, " +
+                "lock screen, dock, folders and widgets. Ultra-Clear shows almost only the glass edges; " +
+                "Fully Tinted is frosted and easy to read over busy wallpapers. Fine-tune with the sliders below."
+        },
     )
     Spacer(Modifier.height(12.dp))
 
@@ -1137,13 +1320,21 @@ internal fun ColumnScope.BlurGlassPage() {
                 subtitle = "Your phone switches Android\u2019s live blur off, so Lidox blurs a snapshot instead.",
                 value = "On",
             )
-            FrostedBackdrop.Mode.None -> SetRow(
-                "Turn on home screen blur",
-                subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
-                    "Turn on the Lidox helper in Accessibility and the home screen blurs a snapshot instead.",
-                action = "Turn on",
-                onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
-            )
+            FrostedBackdrop.Mode.None -> if (play) {
+                SetRow(
+                    "Home screen blur",
+                    subtitle = "Your phone switches Android\u2019s live window blur off for apps; Lidox uses clean translucent glass.",
+                    value = "Glass",
+                )
+            } else {
+                SetRow(
+                    "Turn on home screen blur",
+                    subtitle = "Your phone (Samsung and some others) switches Android\u2019s live blur off for apps. " +
+                        "Turn on the Lidox helper in Accessibility and the home screen blurs a snapshot instead.",
+                    action = "Turn on",
+                    onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
+                )
+            }
         }
         Footnote("Blur strength sets how much the home screen blurs behind Control Centre, Notification Centre, Search, folders and the app menu. Lock screen glass uses the picture below.")
         SectionHeader("Blur in each place")

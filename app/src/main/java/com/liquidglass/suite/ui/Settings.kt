@@ -114,6 +114,7 @@ private enum class Page(val title: String, val parentName: String? = null) {
     ControlCenter("Control Center"),
     Launcher("Launcher"),
     Permissions("Permissions"),
+    Privacy("Privacy Policy"),
     Tips("Tips"),
     GameMode("Game Mode"),
     ;
@@ -300,6 +301,7 @@ fun LiquidGlassApp() {
                 Page.ControlCenter -> SettingsPage(shown.title, back) { ControlCenterPage(access, actions) }
                 Page.Launcher -> SettingsPage(shown.title, back) { LauncherPage(launcherTab) { launcherTab = it } }
                 Page.Permissions -> SettingsPage(shown.title, back) { PermissionsPage(access, actions) }
+                Page.Privacy -> SettingsPage(shown.title, back) { PrivacyPolicyPage() }
                 Page.Tips -> SettingsPage(shown.title, back) { TipsPage() }
                 Page.GameMode -> SettingsPage(shown.title, back) { GameModePage() }
             }
@@ -579,6 +581,15 @@ private fun MainPage(
                 GlassTile("Tips", R.drawable.ic_set_bulb, SetUi.Orange, m, value = "Gestures & tricks") { open(Page.Tips) }
             }
             RowGap()
+            SetRow(
+                "Privacy Policy",
+                subtitle = "On-device processing, permissions & disclosures",
+                icon = R.drawable.ic_set_shield,
+                tint = SetUi.Blue,
+                chevron = true,
+                onClick = { open(Page.Privacy) },
+            )
+            if (!BuildConfig.PLAY_STORE) RowGap()
             SoftwareUpdateRow()
 
             Spacer(Modifier.height(26.dp))
@@ -657,8 +668,13 @@ private fun BehaviorPage(
         SegmentedCard(com.liquidglass.suite.dynamicbar.PullAction.labels, pull) { IslandPrefs.setPullAction(it) }
         Footnote(
             if (pull == com.liquidglass.suite.dynamicbar.PullAction.SEARCH) {
-                "iOS 27: a Search or Ask bar grows out of the island, with your apps, AI apps and the web. " +
-                    "Control Centre still opens from the right half of the top edge."
+                if (BuildConfig.PLAY_STORE) {
+                    "A Search or Ask bar grows out of the Dynamic Bar, with your apps, AI apps and the web. " +
+                        "Control Centre still opens from the right half of the top edge."
+                } else {
+                    "iOS 27: a Search or Ask bar grows out of the island, with your apps, AI apps and the web. " +
+                        "Control Centre still opens from the right half of the top edge."
+                }
             } else {
                 "Control Centre opens from the island and from the right half of the top edge, in every app."
             }
@@ -702,7 +718,11 @@ private fun BehaviorPage(
         RowGap()
         ToggleRow(
             title = "Quick actions on tap",
-            subtitle = "Tap the resting pill to open Stopwatch, 5m Timer, Torch and Screenshot.",
+            subtitle = if (BuildConfig.PLAY_STORE) {
+                "Tap the resting pill to open Stopwatch, 5m Timer and Torch."
+            } else {
+                "Tap the resting pill to open Stopwatch, 5m Timer, Torch and Screenshot."
+            },
             checked = idleDrawer,
             onCheckedChange = { IslandPrefs.setIdleDrawer(it) },
         )
@@ -730,7 +750,7 @@ private fun BehaviorPage(
         )
         RowGap()
         ToggleRow(
-            title = "Face ID unlock animation",
+            title = if (BuildConfig.PLAY_STORE) "Biometric unlock animation" else "Face ID unlock animation",
             subtitle = "Scan and tick in the island every time you unlock \u2014 fingerprint, face or PIN.",
             checked = unlockAnim,
             onCheckedChange = { IslandPrefs.setUnlockAnimation(it) },
@@ -743,9 +763,14 @@ private fun BehaviorPage(
         RowGap()
         val appAuth by IslandPrefs.appAuth.collectAsState()
         ToggleRow(
-            title = "Face ID in apps",
-            subtitle = "When an app asks for your fingerprint or face (banking, Google Pay, passwords), the island opens " +
-                "into the iPhone Face ID square, then shows a tick. Needs the accessibility helper.",
+            title = if (BuildConfig.PLAY_STORE) "Biometric prompt in apps" else "Face ID in apps",
+            subtitle = if (BuildConfig.PLAY_STORE) {
+                "When an app asks for your fingerprint or face (banking, Wallet, passwords), the bar opens " +
+                    "into an authentication badge, then shows a tick. Needs the accessibility helper."
+            } else {
+                "When an app asks for your fingerprint or face (banking, Google Pay, passwords), the island opens " +
+                    "into the iPhone Face ID square, then shows a tick. Needs the accessibility helper."
+            },
             checked = appAuth,
             onCheckedChange = { IslandPrefs.setAppAuth(it) },
         )
@@ -777,8 +802,13 @@ private fun BehaviorPage(
         )
         SegmentedCard(com.liquidglass.suite.dynamicbar.CallBarStyle.labels, callBar) { IslandPrefs.setCallBar(it) }
         Footnote(
-            "In a call, when you leave the call screen: Green pill = a green pill with the call time at the top-left, like iPhone X to 13. " +
-                "Full bar = green across the top, \u201cTap to return to call\u201d. Tap either one to go back to the call. Best with the helper on.",
+            if (BuildConfig.PLAY_STORE) {
+                "In a call, when you leave the call screen: Green pill = a green pill with the call time at the top-left. " +
+                    "Full bar = green across the top, \u201cTap to return to call\u201d. Tap either one to go back to the call. Best with the helper on."
+            } else {
+                "In a call, when you leave the call screen: Green pill = a green pill with the call time at the top-left, like iPhone X to 13. " +
+                    "Full bar = green across the top, \u201cTap to return to call\u201d. Tap either one to go back to the call. Best with the helper on."
+            },
         )
         RowGap()
         ToggleRow(
@@ -794,6 +824,8 @@ private fun BehaviorPage(
                 "Charging animation stays",
                 subtitle = if (hold == com.liquidglass.suite.dynamicbar.ChargeHold.UNTIL_UNPLUGGED) {
                     "Stays in the island until you unplug."
+                } else if (BuildConfig.PLAY_STORE) {
+                    "Then the bar returns to its resting pill."
                 } else {
                     "Then the island goes back to normal, like iPhone."
                 },
@@ -818,9 +850,14 @@ private fun BehaviorPage(
                 onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
             )
             Footnote(
-                "Android shows a warning when you turn this on. It is normal for a launcher: " +
-                    "the helper keeps the island on top and reads only the phone's quick panel, " +
-                    "and only after you tap a switch. Nothing leaves your phone.",
+                if (BuildConfig.PLAY_STORE) {
+                    "Android shows a warning when you turn this on. The optional Accessibility helper only " +
+                        "keeps the bar steady and opens Control Centre from the top edge. Nothing leaves your phone."
+                } else {
+                    "Android shows a warning when you turn this on. It is normal for a launcher: " +
+                        "the helper keeps the island on top and reads only the phone's quick panel, " +
+                        "and only after you tap a switch. Nothing leaves your phone."
+                },
             )
         }
         if (!access.listener || !access.phone || !access.answer) {
@@ -836,7 +873,11 @@ private fun BehaviorPage(
         SectionHeader("Live Pills")
         ToggleRow(
             title = "Live pills",
-            subtitle = if (pills) "Short pills for system changes, like iOS." else "Off \u2014 no extra pills.",
+            subtitle = when {
+                !pills -> "Off \u2014 no extra pills."
+                BuildConfig.PLAY_STORE -> "Short pills for system changes."
+                else -> "Short pills for system changes, like iOS."
+            },
             checked = pills,
             onCheckedChange = { IslandPrefs.setPills(it) },
         )
@@ -861,14 +902,22 @@ private fun BehaviorPage(
             "Play suggestion",
             suggest,
             { IslandPrefs.setPlaySuggestion(it) },
-            subtitle = "Buds, headphones or a speaker connect: the island offers your last song \u2014 tap Play, like iPhone.",
+            subtitle = if (BuildConfig.PLAY_STORE) {
+                "Buds, headphones or a speaker connect: the bar offers your last song \u2014 tap Play."
+            } else {
+                "Buds, headphones or a speaker connect: the island offers your last song \u2014 tap Play, like iPhone."
+            },
         )
         RowGap()
         ToggleRow(
             "AI glow",
             aiGlow,
             { IslandPrefs.setAiGlow(it) },
-            subtitle = "Siri-style rainbow while Gemini, ChatGPT, Claude, Bixby or another assistant is open.",
+            subtitle = if (BuildConfig.PLAY_STORE) {
+                "Assistant-style rainbow glow while Gemini, ChatGPT, Claude, Bixby or another assistant is open."
+            } else {
+                "Siri-style rainbow while Gemini, ChatGPT, Claude, Bixby or another assistant is open."
+            },
         )
         if (aiGlow && !com.liquidglass.suite.lockscreen.DepthCaptureService.isEnabled(context)) {
             RowGap()
@@ -890,10 +939,12 @@ private fun BehaviorPage(
             subtitle = "Keeps the island out of every screenshot and screen recording. Some phones show a black " +
                 "patch in its place \u2014 turn this off if yours does.",
         )
-        Footnote(
-            "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
-                "taken, and it comes back. These need the accessibility helper.",
-        )
+        if (!BuildConfig.PLAY_STORE) {
+            Footnote(
+                "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
+                    "taken, and it comes back. These need the accessibility helper.",
+            )
+        }
     } else {
         IslandNotificationsTab(access, actions)
     }
@@ -908,7 +959,11 @@ private fun IslandNotificationsTab(access: Access, actions: SettingsActions) {
     val fromLeft by IslandPrefs.slideFromLeft.collectAsState()
     ToggleRow(
         title = "Slide in from the left",
-        subtitle = "iOS 27: banners, the Lock Screen and Notification Centre bring new notifications in from the left side of the screen.",
+        subtitle = if (BuildConfig.PLAY_STORE) {
+            "Banners, the Lock Screen and Notification Centre bring new notifications in from the left side of the screen."
+        } else {
+            "iOS 27: banners, the Lock Screen and Notification Centre bring new notifications in from the left side of the screen."
+        },
         checked = fromLeft,
         onCheckedChange = { IslandPrefs.setSlideFromLeft(it) },
     )
@@ -933,7 +988,11 @@ private fun IslandNotificationsTab(access: Access, actions: SettingsActions) {
     }
     Footnote(
         if (banners) {
-            "New notifications slide down as iOS banners over any app and the home screen. Pull one down to reply."
+            if (BuildConfig.PLAY_STORE) {
+                "New notifications slide down as glass banners over any app and the home screen. Pull one down to reply."
+            } else {
+                "New notifications slide down as iOS banners over any app and the home screen. Pull one down to reply."
+            }
         } else {
             "New notifications come out of the Dynamic Island. Tap for the card, long-press to open the chat."
         }
@@ -1020,7 +1079,11 @@ private fun IslandMotionTab() {
         when (style) {
             com.liquidglass.suite.dynamicbar.MotionStyle.SMOOTH -> "Smooth: glides into place with no bounce."
             com.liquidglass.suite.dynamicbar.MotionStyle.BOUNCY -> "Bouncy: stretches and wobbles more, like jelly."
-            else -> "iOS: the soft, slightly springy feel of the iPhone Dynamic Island."
+            else -> if (BuildConfig.PLAY_STORE) {
+                "Snappy: the soft, slightly springy motion of the Dynamic Bar."
+            } else {
+                "iOS: the soft, slightly springy feel of the iPhone Dynamic Island."
+            }
         }
     )
 
@@ -1033,7 +1096,11 @@ private fun IslandMotionTab() {
     SectionHeader("Blur")
     ToggleRow(
         title = "Motion blur",
-        subtitle = "Things are soft while they move and sharpen as they land, like iOS: the island, notification cards, banners, folders, Control Centre and opening apps.",
+        subtitle = if (BuildConfig.PLAY_STORE) {
+            "Things soften smoothly while they move and sharpen as they land across the bar, cards, banners, folders, Control Centre and opening apps."
+        } else {
+            "Things are soft while they move and sharpen as they land, like iOS: the island, notification cards, banners, folders, Control Centre and opening apps."
+        },
         checked = blur,
         onCheckedChange = {
             IslandPrefs.setMotionBlur(it)
@@ -1205,13 +1272,13 @@ private fun PositionPage() {
         if (autoSize) {
             val auto = com.liquidglass.suite.dynamicbar.IslandSizing.autoScale(screenWidthDp)
             "Sized from your real screen ($screenWidthDp dp wide): ${(auto * 100).roundToInt()}% here. " +
-                "Smaller phones get a narrower island, like on iPhone."
+                if (BuildConfig.PLAY_STORE) "Smaller phones get a narrower pill." else "Smaller phones get a narrower island, like on iPhone."
         } else {
             "The resting island\u2019s width. The open island has its own size below."
         }
     )
 
-    // Open island: the compact iPhone card for music, calls, timers, notifications, everything.
+    // Open island: the compact card for music, calls, timers, notifications, everything.
     val openSize by IslandPrefs.openSize.collectAsState()
     SectionHeader("Open island size")
     GroupCard(padding = 10.dp) { OpenIslandPreview() }
@@ -1219,13 +1286,17 @@ private fun PositionPage() {
     SegmentedCard(com.liquidglass.suite.dynamicbar.OpenSize.labels, openSize) { IslandPrefs.setOpenSize(it) }
     Footnote(
         when (openSize) {
-            com.liquidglass.suite.dynamicbar.OpenSize.SMALLER -> "A bit narrower than iPhone, with more room at the sides."
+            com.liquidglass.suite.dynamicbar.OpenSize.SMALLER ->
+                if (BuildConfig.PLAY_STORE) "A bit narrower with more room at the sides."
+                else "A bit narrower than iPhone, with more room at the sides."
             com.liquidglass.suite.dynamicbar.OpenSize.BIGGER -> "Almost touching the screen edges."
-            else -> "Like iPhone: a card just inside the screen edges, with the camera inside it at the top."
+            else ->
+                if (BuildConfig.PLAY_STORE) "Standard: a card just inside the screen edges, with the camera inside it at the top."
+                else "Like iPhone: a card just inside the screen edges, with the camera inside it at the top."
         } + " Applies when the island opens: music, calls, timers, notifications and everything else."
     )
 
-    // iOS 27 Liquid Glass: the open card see-through, or black like before.
+    // Liquid Glass: the open card see-through, or black.
     val look by IslandPrefs.islandLook.collectAsState()
     val tint by IslandPrefs.glassTint.collectAsState()
     SectionHeader("Open island look")
@@ -1245,13 +1316,24 @@ private fun PositionPage() {
     }
     Footnote(
         if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLASS) {
-            "Glass: the open island is see-through, like the iOS 27 concept. Clear shows more of what is behind; " +
-                "Tinted is easier to read. The small island stays black over the camera."
+            if (BuildConfig.PLAY_STORE) {
+                "Glass: the open bar is translucent frosted glass. Clear shows more of what is behind; " +
+                    "Tinted is easier to read. The small pill stays black over the camera."
+            } else {
+                "Glass: the open island is see-through, like the iOS 27 concept. Clear shows more of what is behind; " +
+                    "Tinted is easier to read. The small island stays black over the camera."
+            }
         } else if (look == com.liquidglass.suite.dynamicbar.IslandLook.GLOW) {
-            "Glow: black like the iPhone, with a soft light round the open island in your App style colours " +
-                "(Neon, Aurora or HUD) that slowly turns."
+            if (BuildConfig.PLAY_STORE) {
+                "Glow: dark background with a soft light round the open bar in your App style colours " +
+                    "(Neon, Aurora or HUD) that slowly turns."
+            } else {
+                "Glow: black like the iPhone, with a soft light round the open island in your App style colours " +
+                    "(Neon, Aurora or HUD) that slowly turns."
+            }
         } else {
-            "Black: the solid black island of the iPhone 14 to 17."
+            if (BuildConfig.PLAY_STORE) "Black: a solid dark pill around the camera cutout."
+            else "Black: the solid black island of the iPhone 14 to 17."
         }
     )
     RowGap()
@@ -1303,7 +1385,7 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     ToggleRow(
-        title = "iOS-style lock screen",
+        title = if (BuildConfig.PLAY_STORE) "Custom lock screen" else "iOS-style lock screen",
         subtitle = "Glass clock, widgets and grouped notifications over your lock screen.",
         checked = lockEnabled,
         onCheckedChange = { LockPrefs.setEnabled(it) },
@@ -1321,7 +1403,7 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
             "Clock & Widgets",
             R.drawable.ic_set_tune,
             SetUi.Indigo,
-            value = if (customClock) "iOS" else "Android",
+            value = if (customClock) (if (BuildConfig.PLAY_STORE) "Custom" else "iOS") else "Android",
         ) { open(Page.ClockWidgets) }
         RowGap()
         val hiddenCount = ClutterItem.entries.count { Clutter.isHidden(context, it, clutter) }
@@ -1385,31 +1467,100 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
                 "up or down for the next one. Pull the cable or tap the screen to leave StandBy."
         )
     } else {
+        val diagnostics by WallpaperDepth.diagnostics.collectAsState()
+        val depthVersion by WallpaperDepth.version.collectAsState()
+        val helperRunning by DepthCaptureService.connected.collectAsState()
+        LaunchedEffect(lockDepth, depthVersion) {
+            if (lockDepth) WallpaperDepth.ensureModelInstalled(context)
+            WallpaperDepth.refreshDiagnostics(context)
+        }
+        val pickDepthPhoto = rememberDepthPhotoPicker { WallpaperDepth.refreshDiagnostics(context) }
+
         ToggleRow(
             title = "Clock behind the person",
             subtitle = "The person in your wallpaper stands in front of the clock.",
             checked = lockDepth,
-            onCheckedChange = { LockPrefs.setDepth(it) },
+            onCheckedChange = { on ->
+                LockPrefs.setDepth(on)
+                if (on) WallpaperDepth.ensureModelInstalled(context)
+            },
         )
+        if (lockDepth) {
+            RowGap()
+            SetRow(
+                "Choose lock photo with depth",
+                subtitle = "Sets your lock wallpaper and cuts out the subject from the clean photo.",
+                action = "Choose",
+                onClick = pickDepthPhoto,
+            )
+            RowGap()
+            when (diagnostics.state) {
+                WallpaperDepth.DepthState.Ready -> SetRow(
+                    "Depth status",
+                    subtitle = "Subject cut-out is ready for your lock screen clock.",
+                    value = "Ready \u2713",
+                )
+                WallpaperDepth.DepthState.ModelDownloading -> SetRow(
+                    "Depth AI model",
+                    subtitle = "Downloading the on-device segmentation model (~15 MB). Keep internet on briefly.",
+                    value = "Downloading\u2026",
+                )
+                WallpaperDepth.DepthState.NoSubject -> SetRow(
+                    "Depth status",
+                    subtitle = "No person or clear foreground object overlapped the clock area, or Android\u2019s clock covered them. Pick a portrait photo above or tap Redo depth.",
+                    value = "No subject",
+                )
+                WallpaperDepth.DepthState.Error -> SetRow(
+                    "Depth status",
+                    subtitle = diagnostics.detail,
+                    action = "Retry",
+                    onClick = {
+                        WallpaperDepth.clearCapture(context)
+                        WallpaperDepth.ensureModelInstalled(context)
+                        WallpaperDepth.bump()
+                    },
+                )
+                WallpaperDepth.DepthState.Idle -> SetRow(
+                    "Depth status",
+                    subtitle = "Waiting for a photo from above or the next lock screen.",
+                    value = "Idle",
+                )
+            }
+        }
         val needsHelper = !access.wallpaper && DepthCaptureService.canCapture
         if (needsHelper) {
             RowGap()
             if (access.depthHelper) {
-                SetRow("Accessibility helper", value = "On")
+                SetRow(
+                    "Accessibility helper",
+                    subtitle = if (helperRunning) null else "Switched on in Settings, but not running. Tap to toggle it off and on again.",
+                    value = if (helperRunning) "Running \u2713" else null,
+                    action = if (helperRunning) null else "Open",
+                    onClick = if (helperRunning) null else ({ DepthCaptureService.openSettings(context) }),
+                )
                 RowGap()
                 SetRow(
                     "Redo depth",
-                    subtitle = "After you change the wallpaper.",
+                    subtitle = "After you change the wallpaper or make the Android clock transparent.",
+                    action = "Reset",
                     onClick = {
                         WallpaperDepth.clearCapture(context)
-                        actions.toast("Lock the phone to see the new depth effect")
+                        WallpaperDepth.ensureModelInstalled(context)
+                        WallpaperDepth.bump()
+                        actions.toast("Lock the phone to capture the new depth effect")
                     },
                 )
-                Footnote("The helper looks at your lock wallpaper once, and again only when it changes.")
+                Footnote(
+                    if (ClutterItem.Clock.name !in clutter) {
+                        "Tip: Make the Android lock clock transparent in Hide System Clutter so it doesn\u2019t block the subject during capture, or use Choose lock photo with depth above."
+                    } else {
+                        "The helper looks at your lock wallpaper once, and again only when it changes."
+                    },
+                )
             } else {
                 SetRow(
                     "Accessibility helper",
-                    subtitle = "Android doesn\u2019t let apps read the lock wallpaper directly.",
+                    subtitle = "Needed only to auto-capture your existing system lock wallpaper on Android 13+.",
                     action = "Turn On",
                     onClick = { DepthCaptureService.openSettings(context) },
                 )
@@ -1440,7 +1591,13 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
             RowGap()
             SetRow("Wallpaper access", action = "Allow", onClick = { actions.askWallpaper() })
         } else if (!access.wallpaper) {
-            Footnote("Not available on this Android version.")
+            Footnote(
+                if (BuildConfig.PLAY_STORE) {
+                    "Use Choose lock photo with depth above (or long-press the lock screen to open Lock Screen Gallery) for clean on-device depth on Android 13+."
+                } else {
+                    "Not available on this Android version."
+                },
+            )
         } else {
             Footnote("Your wallpaper can be read directly, so no helper is needed.")
         }
@@ -1465,7 +1622,11 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
     }
     ToggleRow(
         title = "Open from any app",
-        subtitle = "In every app: pull down on the right half of the top edge for our Control Centre, on the left half for our Notification Centre, instead of Samsung\u2019s panels. They follow your finger like iOS.",
+        subtitle = if (BuildConfig.PLAY_STORE) {
+            "In every app: pull down on the right half of the top edge for our Control Centre, on the left half for our Notification Centre, instead of the phone\u2019s default panels."
+        } else {
+            "In every app: pull down on the right half of the top edge for our Control Centre, on the left half for our Notification Centre, instead of Samsung\u2019s panels. They follow your finger like iOS."
+        },
         checked = handle,
         onCheckedChange = { ControlCenterPrefs.setHandle(it) },
     )
@@ -1474,15 +1635,15 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
         com.liquidglass.suite.lockscreen.HelperStatus.Running ->
             SetRow("Accessibility helper", value = "Running \u2713")
         com.liquidglass.suite.lockscreen.HelperStatus.Stopped -> SetRow(
-            "Depth helper has stopped",
+            if (BuildConfig.PLAY_STORE) "Accessibility helper has stopped" else "Depth helper has stopped",
             subtitle = if (canRepair) {
                 "Android shows it ON, but it is not running (Android stops it after an error). " +
                     "Tap Fix and the app switches it off and on again for you."
             } else {
                 "Android shows it ON, but it is not running (Android stops it after an error). " +
-                    "Open it, turn \u201cLidox lock screen depth\u201d OFF, then ON again."
+                    "Open it, turn \u201c${context.getString(R.string.depth_service_label)}\u201d OFF, then ON again."
             },
-            action = "Fix",
+            action = if (canRepair) "Fix" else "Open",
             titleColor = Color(0xFFFF453A),
             onClick = {
                 if (!canRepair) {
@@ -1505,89 +1666,91 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
             onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
         )
     }
-    // The second helper: makes the Control Centre switches really switch.
-    RowGap()
-    val switches by SwitchService.connected.collectAsState()
-    val switchesEnabled = SwitchService.isEnabled(context)
-    when {
-        switches -> SetRow("Control Centre switches", value = "Running \u2713")
-        switchesEnabled -> SetRow(
-            "Switches helper has stopped",
-            subtitle = if (canRepair) {
-                "Android shows it ON, but it is not running (Android stops it after an error). " +
-                    "Tap Fix and the app switches it off and on again for you."
-            } else {
-                "Android shows it ON, but it is not running (Android stops it after an error). " +
-                    "Open it, turn \u201cLidox Control Centre switches\u201d OFF, then ON again."
-            },
-            action = "Fix",
-            titleColor = Color(0xFFFF453A),
-            onClick = {
-                if (!canRepair) {
-                    SwitchSetup.open(context)
-                } else {
-                    repairScope.launch {
-                        val ok = HelperRepair.repair(context, OurHelper.Switches)
-                        actions.toast(
-                            if (ok) "Switches helper is running again"
-                            else "Could not put it back \u2014 turn it off and on in Accessibility",
-                        )
-                    }
-                }
-            },
-        )
-        else -> SetRow(
-            "Control Centre switches",
-            subtitle = "Turn on \u201cLidox Control Centre switches\u201d so Wi-Fi, Bluetooth, Mobile data and the rest switch right in our Control Centre.",
-            action = "Turn on",
-            titleColor = Color(0xFFFF9F0A),
-            onClick = { SwitchSetup.open(context) },
-        )
-    }
-    if (!switches) {
+    if (!BuildConfig.PLAY_STORE) {
+        // The second helper: makes the Control Centre switches really switch.
         RowGap()
-        SetRow(
-            "It turns off by itself?",
-            subtitle = "1. Tap Open \u2192 App info \u2192 \u22ee (top right) \u2192 Allow restricted settings.\n" +
-                "2. Back to Turn on above, switch it ON and tap Allow.\n" +
-                "3. Samsung: App info \u2192 Battery \u2192 Unrestricted.\n" +
-                "Still off? Copy the Helper report below and send it.",
-            action = "Open",
-            onClick = { SwitchSetup.openAppInfo(context) },
-        )
-    }
-    // Either helper stuck: this one row puts whichever is not running back,
-    // so nobody has to go through Accessibility settings twice.
-    val anyHelperStopped = (access.depthHelper && !running) || (switchesEnabled && !switches)
-    if (anyHelperStopped) {
-        RowGap()
-        SetRow(
-            "Put the helpers back",
-            subtitle = if (canRepair) {
-                "A helper is switched on in Android but not running. One tap switches it off and on again \u2014 no trip to Accessibility."
-            } else {
-                "Turn the helpers OFF and ON in Accessibility, or allow the one-time secure settings permission (see the Lock screen page) and this row does it for you."
-            },
-            action = if (canRepair) "Fix" else "Open",
-            titleColor = Color(0xFFFF9F0A),
-            onClick = {
-                if (!canRepair) {
-                    com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
+        val switches by SwitchService.connected.collectAsState()
+        val switchesEnabled = SwitchService.isEnabled(context)
+        when {
+            switches -> SetRow("Control Centre switches", value = "Running \u2713")
+            switchesEnabled -> SetRow(
+                "Switches helper has stopped",
+                subtitle = if (canRepair) {
+                    "Android shows it ON, but it is not running (Android stops it after an error). " +
+                        "Tap Fix and the app switches it off and on again for you."
                 } else {
-                    repairScope.launch {
-                        val results = HelperRepair.repairStopped(context)
-                        val fixed = results.count { it.second }
-                        actions.toast(
-                            when {
-                                results.isEmpty() -> "Nothing was stuck"
-                                fixed == results.size -> "Helpers are running again"
-                                else -> "Fixed $fixed of ${results.size} \u2014 see the Helper report"
-                            },
-                        )
+                    "Android shows it ON, but it is not running (Android stops it after an error). " +
+                        "Open it, turn \u201cLidox Control Centre switches\u201d OFF, then ON again."
+                },
+                action = "Fix",
+                titleColor = Color(0xFFFF453A),
+                onClick = {
+                    if (!canRepair) {
+                        SwitchSetup.open(context)
+                    } else {
+                        repairScope.launch {
+                            val ok = HelperRepair.repair(context, OurHelper.Switches)
+                            actions.toast(
+                                if (ok) "Switches helper is running again"
+                                else "Could not put it back \u2014 turn it off and on in Accessibility",
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+            else -> SetRow(
+                "Control Centre switches",
+                subtitle = "Turn on \u201cLidox Control Centre switches\u201d so Wi-Fi, Bluetooth, Mobile data and the rest switch right in our Control Centre.",
+                action = "Turn on",
+                titleColor = Color(0xFFFF9F0A),
+                onClick = { SwitchSetup.open(context) },
+            )
+        }
+        if (!switches) {
+            RowGap()
+            SetRow(
+                "It turns off by itself?",
+                subtitle = "1. Tap Open \u2192 App info \u2192 \u22ee (top right) \u2192 Allow restricted settings.\n" +
+                    "2. Back to Turn on above, switch it ON and tap Allow.\n" +
+                    "3. Samsung: App info \u2192 Battery \u2192 Unrestricted.\n" +
+                    "Still off? Copy the Helper report below and send it.",
+                action = "Open",
+                onClick = { SwitchSetup.openAppInfo(context) },
+            )
+        }
+        // Either helper stuck: this one row puts whichever is not running back,
+        // so nobody has to go through Accessibility settings twice.
+        val anyHelperStopped = (access.depthHelper && !running) || (switchesEnabled && !switches)
+        if (anyHelperStopped) {
+            RowGap()
+            SetRow(
+                "Put the helpers back",
+                subtitle = if (canRepair) {
+                    "A helper is switched on in Android but not running. One tap switches it off and on again \u2014 no trip to Accessibility."
+                } else {
+                    "Turn the helpers OFF and ON in Accessibility, or allow the one-time secure settings permission (see the Lock screen page) and this row does it for you."
+                },
+                action = if (canRepair) "Fix" else "Open",
+                titleColor = Color(0xFFFF9F0A),
+                onClick = {
+                    if (!canRepair) {
+                        com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context)
+                    } else {
+                        repairScope.launch {
+                            val results = HelperRepair.repairStopped(context)
+                            val fixed = results.count { it.second }
+                            actions.toast(
+                                when {
+                                    results.isEmpty() -> "Nothing was stuck"
+                                    fixed == results.size -> "Helpers are running again"
+                                    else -> "Fixed $fixed of ${results.size} \u2014 see the Helper report"
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
     }
     RowGap()
     val clipboardReport = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -1662,7 +1825,11 @@ private fun ControlCenterPage(access: Access, actions: SettingsActions) {
         )
     }
     Footnote(
-        "Wi-Fi, Bluetooth, mobile data, aeroplane mode and the rest are switched by the Control Centre switches helper, which presses the same switch in the phone\u2019s quick panel \u2014 apps aren\u2019t allowed to switch them directly."
+        if (BuildConfig.PLAY_STORE) {
+            "Tap Wi-Fi, Mobile data, Aeroplane mode or Hotspot to open Android\u2019s quick settings panel directly; Bluetooth, Brightness, Torch, Volume and Rotation lock adjust right inside Control Centre."
+        } else {
+            "Wi-Fi, Bluetooth, mobile data, aeroplane mode and the rest are switched by the Control Centre switches helper, which presses the same switch in the phone\u2019s quick panel \u2014 apps aren\u2019t allowed to switch them directly."
+        },
     )
 }
 
@@ -1726,7 +1893,13 @@ private fun LauncherHomeTab() {
         titleColor = SetUi.Danger,
         onClick = { LayoutStore.requestFresh(context) },
     )
-    Footnote("Goes back to the iPhone layout: Phone, Browser, Messages and Music in the dock, widgets and the usual apps on page one, everything else after.")
+    Footnote(
+        if (BuildConfig.PLAY_STORE) {
+            "Goes back to the default layout: Phone, Browser, Messages and Music in the dock, widgets and starter apps on page one, everything else after."
+        } else {
+            "Goes back to the iPhone layout: Phone, Browser, Messages and Music in the dock, widgets and the usual apps on page one, everything else after."
+        },
+    )
 
     SectionHeader("Widgets")
     Footnote(
@@ -1810,6 +1983,13 @@ private fun PermissionsPage(access: Access, actions: SettingsActions) {
         "Brightness and rotation lock in Control Center.",
         access.writeSettings,
     ) { actions.askWriteSettings() }
+    if (BuildConfig.PLAY_STORE) {
+        PermissionRow(
+            "Accessibility helper",
+            "Optional: keeps the bar interactive above the status bar and adds top-edge shortcuts.",
+            access.depthHelper,
+        ) { DepthCaptureService.openSettings(context) }
+    }
     if (!access.wallpaper && DepthCaptureService.canCapture) {
         PermissionRow(
             "Accessibility helper",

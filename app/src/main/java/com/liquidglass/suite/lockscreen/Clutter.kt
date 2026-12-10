@@ -100,16 +100,20 @@ object Clutter {
 
     /** Granted once over USB: adb shell pm grant <package> android.permission.WRITE_SECURE_SETTINGS */
     fun canHideHeadsUp(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) ==
+        !com.liquidglass.suite.BuildConfig.PLAY_STORE &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
 
     fun headsUpHidden(context: Context): Boolean = runCatching {
         Settings.Global.getInt(context.contentResolver, HEADS_UP, 1) == 0
     }.getOrDefault(false)
 
-    fun setHeadsUpHidden(context: Context, hidden: Boolean): Boolean = runCatching {
-        Settings.Global.putInt(context.contentResolver, HEADS_UP, if (hidden) 0 else 1)
-    }.getOrDefault(false)
+    fun setHeadsUpHidden(context: Context, hidden: Boolean): Boolean {
+        if (com.liquidglass.suite.BuildConfig.PLAY_STORE) return false
+        return runCatching {
+            Settings.Global.putInt(context.contentResolver, HEADS_UP, if (hidden) 0 else 1)
+        }.getOrDefault(false)
+    }
 
     fun adbCommand(context: Context): String =
         "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
