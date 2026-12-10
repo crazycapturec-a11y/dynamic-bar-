@@ -3,13 +3,18 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
-## 1.77
+## 1.78
 
 - **Fix: Lock Screen depth effect over the clock and date**:
   - Added **Choose lock photo with depth** directly in **Settings → Lock Screen → Depth** and **Clock & Widgets → Clock**, cutting out the subject from the uncropped photo with matched screen-aspect cropping on all Android versions.
   - Added live **Depth status** (`Ready ✓`, `Downloading…`, `No subject`, `Retry`) and automatic preloading of the on-device AI segmentation model so depth doesn't fail silently on first wake.
   - Fixed **Clock & Widgets** preview and **Preview lock screen** so the depth subject renders in front of the clock and date without poisoning the real lock wallpaper cache, and guarded capture against dark frames, mid-capture unlocks, and one-off empty detections.
 - **Play Store flavor & compliance updates**: Separated `direct` and `play` build flavors, added prominent Accessibility disclosure and in-app Privacy Policy, and updated Android 14+ foreground service compatibility in `IslandService`.
+
+## 1.77
+
+- Fix: on the Home screen, long-press an app and tap **Delete App**. It did nothing, because Android 9 and newer refuse the uninstall request without a permission that was missing. The permission is added. If Android still refuses, the app's own info page opens, where Uninstall works.
+- The accessibility warning that Android shows is explained in the guide and in Settings, so it is clear what the helper does and that nothing leaves the phone.
 
 ## 1.76
 
