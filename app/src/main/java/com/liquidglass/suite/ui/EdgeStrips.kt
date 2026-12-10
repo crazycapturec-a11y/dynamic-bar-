@@ -224,7 +224,8 @@ object EdgeStrips {
         initialWidth: Int,
     ): Strip? {
         // A short pull is enough: the sooner ours takes over, the less chance Samsung's has.
-        val threshold = dp(service, 8).toFloat()
+        // Small, so the panel is under the finger from the first pixel of travel.
+        val threshold = dp(service, 3).toFloat()
         val openFully = { PanelOverlay.show(service, kind) }
         val view = View(service)
         var downY = 0f
@@ -263,12 +264,14 @@ object EdgeStrips {
                         started = PanelOverlay.begin(kind)
                         if (!started) openFully()
                     }
-                    if (started) PanelOverlay.drag(pulled - threshold)
+                    // The full distance, not the distance past the start: the panel is
+                    // already under the finger when it appears.
+                    if (started) PanelOverlay.drag(pulled)
                 }
                 MotionEvent.ACTION_UP -> {
                     tracker?.addMovement(event)
                     if (started) {
-                        PanelOverlay.release(event.rawY - downY - threshold, velocity())
+                        PanelOverlay.release(event.rawY - downY, velocity())
                     } else {
                         DepthCaptureService.disarmCornerCatch()
                     }

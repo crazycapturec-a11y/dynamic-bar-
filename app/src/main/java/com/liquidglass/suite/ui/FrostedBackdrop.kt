@@ -42,6 +42,13 @@ object FrostedBackdrop {
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
 
+    /**
+     * The same shot with a light blur. Panels draw this one first and the strong
+     * one over it as the pull grows, so the blur deepens with the finger.
+     */
+    var lightImage by mutableStateOf<ImageBitmap?>(null)
+        private set
+
     /** True when Android itself cannot blur behind our window on this phone. */
     fun needed(context: Context): Boolean = !WindowBlur.supported(context)
 
@@ -65,13 +72,21 @@ object FrostedBackdrop {
         if (!needed(context) || !canCapture()) return false
         val shot = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) { DepthCaptureService.captureScreen() } ?: return false
         val strength = GlassPrefs.blur.value
-        image = withContext(Dispatchers.Default) { frost(shot, strength) }?.asImageBitmap()
+        // Two strengths from one shot: the light one keeps some detail, the strong
+        // one is the fully open look. A panel blends them as the pull grows.
+        val pair = withContext(Dispatchers.Default) {
+            frost(shot, 0.18f, scale = LIGHT_SCALE, radiusBase = 1f, radiusSpan = 3f) to
+                frost(shot, strength)
+        }
+        lightImage = pair.first?.asImageBitmap()
+        image = pair.second?.asImageBitmap()
         shot.recycle()
-        return image != null
+        return image != null || lightImage != null
     }
 
     fun clear() {
         image = null
+        lightImage = null
         takenAt = 0L
     }
 
@@ -107,13 +122,19 @@ object FrostedBackdrop {
         }
     }
 
-    private fun frost(shot: Bitmap, strength: Float): Bitmap? = runCatching {
-        val width = (shot.width / SCALE).coerceAtLeast(8)
-        val height = (shot.height / SCALE).coerceAtLeast(8)
+    private fun frost(
+        shot: Bitmap,
+        strength: Float,
+        scale: Int = SCALE,
+        radiusBase: Float = 3f,
+        radiusSpan: Float = 11f,
+    ): Bitmap? = runCatching {
+        val width = (shot.width / scale).coerceAtLeast(8)
+        val height = (shot.height / scale).coerceAtLeast(8)
         val small = Bitmap.createScaledBitmap(shot, width, height, true)
         val pixels = IntArray(width * height)
         small.getPixels(pixels, 0, width, 0, 0, width, height)
-        val radius = (3 + strength * 11).toInt()
+        val radius = (radiusBase + strength * radiusSpan).toInt()
         BoxBlur.blur(pixels, width, height, radius, passes = 3)
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, width, 0, 0, width, height)
@@ -122,6 +143,9 @@ object FrostedBackdrop {
     }.getOrNull()
 
     private const val SCALE = 6
+
+    /** The light copy keeps more detail: a third of the size, not a sixth. */
+    private const val LIGHT_SCALE = 3
 
     /** A snapshot this new still matches the screen. */
     private const val FRESH_MS = 1_500L

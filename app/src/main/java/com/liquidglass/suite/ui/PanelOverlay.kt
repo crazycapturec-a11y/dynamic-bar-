@@ -25,7 +25,9 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -68,8 +70,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Which iOS panel the pull-down shows. */
 enum class PanelKind { Control, Notifications }
@@ -352,16 +352,6 @@ private fun PanelLayer() {
         val mode = PanelOverlay.mode
         val kind = PanelOverlay.kind
 
-        // The frosted snapshot is taken as the finger lands; the panel stays
-        // invisible until it is ready (a split second) so it is not in the picture.
-        var revealed by remember { mutableStateOf(!FrostedBackdrop.busy) }
-        LaunchedEffect(Unit) {
-            if (!revealed) {
-                withTimeoutOrNull(320L) { snapshotFlow { FrostedBackdrop.busy }.first { !it } }
-                revealed = true
-            }
-        }
-
         LaunchedEffect(mode) {
             when (mode) {
                 PanelOverlay.Mode.Dragging ->
@@ -376,27 +366,44 @@ private fun PanelLayer() {
             }
         }
 
-        val image = if (kind == PanelKind.Control) FrostedBackdrop.image else null
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (revealed) 1f else 0f }) {
-            // Behind: the screen blurs and darkens as the pull grows (the blurred
-            // snapshot fades in, so the blur seems to deepen with the finger).
+        val light = FrostedBackdrop.lightImage
+        val strong = FrostedBackdrop.image
+        // The panel shows at once and follows the finger; the picture appears when
+        // the screenshot is ready, so nothing is held back.
+        val ready by animateFloatAsState(if (light != null || strong != null) 1f else 0f, tween(180), label = "frost")
+        Box(Modifier.fillMaxSize()) {
+            // Behind: the screen blurs and darkens as the pull grows. The light
+            // blur sits under the strong one and the strong one comes in with the
+            // pull, so the blur deepens with the finger instead of fading in at
+            // one strength.
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) },
             ) {
-                if (image != null) {
+                val p = progress.value.coerceIn(0f, 1f)
+                if (light != null) {
                     Image(
-                        bitmap = image,
+                        bitmap = light,
                         contentDescription = null,
                         contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = ready },
+                    )
+                }
+                if (strong != null) {
+                    // Light at the start of the pull, full strength when open.
+                    val deep = ((p - 0.08f) / 0.92f).coerceIn(0f, 1f)
+                    Image(
+                        bitmap = strong,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = ready * deep },
                     )
                 }
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (image != null) 0.18f else 0.42f)),
+                        .background(Color.Black.copy(alpha = 0.06f + 0.34f * p)),
                 )
             }
 

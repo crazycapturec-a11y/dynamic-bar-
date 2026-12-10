@@ -3,6 +3,29 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.77
+
+- **Fix: Lock Screen depth effect over the clock and date**:
+  - Added **Choose lock photo with depth** directly in **Settings → Lock Screen → Depth** and **Clock & Widgets → Clock**, cutting out the subject from the uncropped photo with matched screen-aspect cropping on all Android versions.
+  - Added live **Depth status** (`Ready ✓`, `Downloading…`, `No subject`, `Retry`) and automatic preloading of the on-device AI segmentation model so depth doesn't fail silently on first wake.
+  - Fixed **Clock & Widgets** preview and **Preview lock screen** so the depth subject renders in front of the clock and date without poisoning the real lock wallpaper cache, and guarded capture against dark frames, mid-capture unlocks, and one-off empty detections.
+- **Play Store flavor & compliance updates**: Separated `direct` and `play` build flavors, added prominent Accessibility disclosure and in-app Privacy Policy, and updated Android 14+ foreground service compatibility in `IslandService`.
+
+## 1.76
+
+- The screen behind **Control Centre** and **Notification Centre** now blurs more as you pull further down, not just fade in at one strength. Two copies of the screenshot are kept: a light blur at the start of the pull and the full blur when the panel is open.
+- The dark layer behind the panel also deepens with the pull.
+
+## 1.75
+
+- Fix: **Control Centre and Notification Centre now follow your finger from the first pixel** when you pull down. Before, the first 8 dp did nothing.
+- Fix: **the panel no longer waits for the blur.** It used to stay invisible for up to 320 ms while the screen screenshot was ready, so the pull looked like a jump. The panel moves at once and the blur fades in when it is ready.
+
+## 1.74
+
+- Fix: **Hide status bar** did nothing on some phones. The hide request was sent before the Home screen window was ready, so Android dropped it. It is now sent again when the window is ready and when the Home screen gets focus.
+- If the bar still stays, turn the switch off and on again after this update.
+
 ## 1.73
 
 - New switch: **Settings → Launcher → Hide status bar**. The phone's clock, battery and icons go away on the Home screen, so only the island shows at the top. Swipe down from the top to see them for a moment.
