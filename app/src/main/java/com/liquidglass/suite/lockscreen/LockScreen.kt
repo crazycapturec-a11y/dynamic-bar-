@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -118,7 +119,7 @@ private val TextShadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f),
 private val ShadowedText = TextStyle(fontFamily = AppFont, shadow = TextShadow)
 
 @Composable
-fun LockScreenHost(onClose: () -> Unit) {
+fun LockScreenHost(preview: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     val depth by LockPrefs.depth.collectAsState()
     val notices by NoticeStore.items.collectAsState()
@@ -162,7 +163,9 @@ fun LockScreenHost(onClose: () -> Unit) {
     }.coerceAtLeast(0)
 
     val depthVersion by WallpaperDepth.version.collectAsState()
-    LaunchedEffect(depth, depthVersion) {
+    val helperConnected by DepthCaptureService.connected.collectAsState()
+    val glassVersion by GlassPrefs.wallpaperVersion.collectAsState()
+    LaunchedEffect(depth, depthVersion, helperConnected, glassVersion, preview) {
         layers = null
         // 1. Android 8.1–12 with photo access: read the wallpaper directly.
         val direct = withContext(Dispatchers.IO) { WallpaperDepth.load(context, depth) }
@@ -170,16 +173,47 @@ fun LockScreenHost(onClose: () -> Unit) {
             layers = direct
             return@LaunchedEffect
         }
-        // 2. A cut-out saved from an earlier screenshot of this wallpaper.
+        WallpaperDepth.ensureModelInstalled(context)
+
+        // 2. A cut-out saved from an earlier lock screen capture or Lock Gallery / Depth picker.
         val cached = withContext(Dispatchers.IO) { WallpaperDepth.cachedCapture(context) }
         if (cached != null) {
+            if (preview && cached.foreground == null && GlassPrefs.hasWallpaper(context)) {
+                val glass = withContext(Dispatchers.IO) { GlassPrefs.loadWallpaper(context) }
+                if (glass != null) {
+                    layers = withContext(Dispatchers.Default) {
+                        WallpaperDepth.previewLayers(context, glass, "glass_$glassVersion")
+                    }
+                    return@LaunchedEffect
+                }
+            }
             layers = cached
             return@LaunchedEffect
         }
-        // 3. Take that screenshot now (accessibility service, Android 11+). Only
-        // while locked, so the picture behind the window is the lock wallpaper.
-        val lockWallpaperShowing = isKeyguardLocked(context) || WallpaperDepth.lockSharesHomeWallpaper(context)
-        if (!DepthCaptureService.isRunning || !DepthCaptureService.canCapture || !lockWallpaperShowing) {
+
+        // 3. Preview mode: never run screen capture (which captures Settings/Home
+        //    while unlocked and would poison KEY_NO_SUBJECT). Fall back to Lock Gallery
+        //    or Wallpaper for glass so Preview shows depth safely.
+        if (preview) {
+            val galleryFile = withContext(Dispatchers.IO) { LockWallpapers.currentFile(context) }
+            if (galleryFile != null) {
+                val fromGallery = withContext(Dispatchers.Default) { WallpaperDepth.fromFile(context, galleryFile) }
+                if (fromGallery != null) {
+                    layers = fromGallery
+                    return@LaunchedEffect
+                }
+            }
+            val glass = withContext(Dispatchers.IO) { GlassPrefs.loadWallpaper(context) }
+            if (glass != null) {
+                layers = withContext(Dispatchers.Default) {
+                    WallpaperDepth.previewLayers(context, glass, "glass_$glassVersion")
+                }
+            }
+            return@LaunchedEffect
+        }
+
+        // 4. Real lock screen capture (accessibility service, Android 11+ direct build).
+        if (!DepthCaptureService.isRunning || !DepthCaptureService.canCapture || !isKeyguardLocked(context)) {
             return@LaunchedEffect
         }
         val activity = context.findActivity()
@@ -197,7 +231,8 @@ fun LockScreenHost(onClose: () -> Unit) {
         }
         bars?.show(WindowInsetsCompat.Type.statusBars())
         capturing = false
-        if (shot != null) {
+        // Discard if the user unlocked mid-capture so a non-lock frame is never cached.
+        if (shot != null && isKeyguardLocked(context)) {
             layers = withContext(Dispatchers.Default) { WallpaperDepth.fromCapture(context, shot) }
         }
     }
@@ -240,6 +275,7 @@ fun LockScreenHost(onClose: () -> Unit) {
     ) {
     LockScreen(
         layers = layers,
+        preview = preview,
         notices = lockSafe,
         heldBack = heldBack,
         unlocked = unlocked,
@@ -296,6 +332,7 @@ private fun LockScreen(
     onClose: () -> Unit,
     customising: Boolean,
     onCustomise: (Boolean) -> Unit,
+    preview: Boolean = false,
     heldBack: Int = 0,
     unlocked: Boolean = false,
     onPreview: (ActiveNotice) -> Unit = {},
@@ -370,11 +407,20 @@ private fun LockScreen(
     val stacked = notices.filter { it !in live && !(player != null && it.isMedia) }
 
     // Liquid Glass picks up the picture behind it: the chosen "Wallpaper for glass",
-    // else the wallpaper the lock screen already loaded.
+    // else the wallpaper the lock screen already loaded or captured.
     val glassStyle = rememberGlassStyle()
     val wallpaper = rememberGlassWallpaper()
     val loaded = remember(layers) { layers?.background?.asAndroidBitmap() }
-    val images = rememberBackdropImages(wallpaper ?: loaded, glassStyle.blur)
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    var capturedPlain by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(layers, depthVersion) {
+        capturedPlain = if (wallpaper == null && loaded == null) {
+            withContext(Dispatchers.IO) { WallpaperDepth.lockWallpaper(context) }
+        } else {
+            null
+        }
+    }
+    val images = rememberBackdropImages(wallpaper ?: loaded ?: capturedPlain, glassStyle.blur)
     val area = remember { BackdropArea() }
     val backdrop = remember(images) { images?.let { Backdrop(it, area) } }
 
@@ -414,14 +460,23 @@ private fun LockScreen(
         val artSize = minOf(maxWidth * 0.70f, screenHeight * 0.30f)
         val clockWidth = 0.40f + 0.44f * clockSize
 
-        // Wallpaper read from storage (older Android). Otherwise the window is
-        // transparent and the system draws the real wallpaper behind it.
+        // Wallpaper read from storage (older Android), or captured plain lock wallpaper
+        // when previewing a lock-only wallpaper over an unlocked screen. Otherwise the
+        // window is transparent and the system draws the real wallpaper behind it.
         val background = layers?.background
+        val plainPreview = capturedPlain
         if (background != null) {
             Image(
                 bitmap = background,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (preview && layers?.foreground != null && plainPreview != null) {
+            Image(
+                bitmap = remember(plainPreview) { plainPreview.asImageBitmap() },
+                contentDescription = null,
+                contentScale = if (layers.screenAligned) ContentScale.FillBounds else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }

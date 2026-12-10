@@ -57,8 +57,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -84,8 +86,10 @@ import com.liquidglass.suite.lockscreen.LockData
 import com.liquidglass.suite.lockscreen.LockLayout
 import com.liquidglass.suite.lockscreen.LockPrefs
 import com.liquidglass.suite.lockscreen.LockStyle
+import com.liquidglass.suite.lockscreen.LockWallpapers
 import com.liquidglass.suite.lockscreen.LockWidget
 import com.liquidglass.suite.lockscreen.NoticeCard
+import com.liquidglass.suite.lockscreen.WallpaperDepth
 import com.liquidglass.suite.lockscreen.WidgetRow
 import com.liquidglass.suite.lockscreen.WorldCities
 import com.liquidglass.suite.lockscreen.cardColor
@@ -215,6 +219,44 @@ internal fun rememberWallpaperPicker(): () -> Unit {
     }
 }
 
+/** Picks a photo, sets it as lock screen wallpaper, and extracts the depth cutout. */
+@Composable
+internal fun rememberDepthPhotoPicker(onDone: (Boolean) -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            WallpaperDepth.ensureModelInstalled(context)
+            val result = withContext(Dispatchers.IO) {
+                val file = LockWallpapers.add(context, uri) ?: return@withContext null
+                val applied = LockWallpapers.apply(context, file, alsoHome = false)
+                if (!applied) return@withContext false
+                WallpaperDepth.clearCapture(context)
+                val layers = WallpaperDepth.fromFile(context, file)
+                WallpaperDepth.bump()
+                layers?.foreground != null
+            }
+            val msg = when (result) {
+                null -> "Couldn\u2019t open that photo"
+                true -> "Lock wallpaper & depth effect ready"
+                false -> if (WallpaperDepth.diagnostics.value.state == WallpaperDepth.DepthState.ModelDownloading) {
+                    "Downloading depth AI model \u2014 lock the phone in a moment"
+                } else {
+                    "Wallpaper applied, but no person or clear subject was detected"
+                }
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            onDone(result == true)
+        }
+    }
+    return {
+        runCatching {
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+}
+
 @Composable
 private fun WallpaperRow() {
     val context = LocalContext.current
@@ -269,23 +311,56 @@ internal fun ClockWidgetsScreen(onBack: () -> Unit, ask: (List<String>) -> Unit)
     }
 }
 
-/** A small lock screen: wallpaper, date, clock and (on the Widgets tab) widgets. */
+/** A small lock screen: wallpaper, date, clock, depth subject, and (on the Widgets tab) widgets. */
 @Composable
 private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (LockWidget) -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val look = rememberClockLook()
     val size by LockStyle.size.collectAsState()
+    val depth by LockPrefs.depth.collectAsState()
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    val glassVersion by GlassPrefs.wallpaperVersion.collectAsState()
     val widgets = rememberLockWidgets()
     val offsets = rememberWidgetOffsets()
     val weatherInDate by LockStyle.weatherInDate.collectAsState()
     val data = rememberWidgetData(widgets, weatherInDate)
     val glassStyle = rememberGlassStyle()
-    val wallpaper = rememberGlassWallpaper()
-    val images = rememberBackdropImages(wallpaper, glassStyle.blur)
+    val glassWallpaper = rememberGlassWallpaper()
+    var fallbackWallpaper by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(glassVersion, depthVersion) {
+        fallbackWallpaper = if (glassWallpaper == null) {
+            withContext(Dispatchers.IO) {
+                WallpaperDepth.lockWallpaper(context) ?: WallpaperDepth.homeWallpaper(context)
+            }
+        } else {
+            null
+        }
+    }
+    val previewWallpaper = glassWallpaper ?: fallbackWallpaper
+    var previewSubject by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(depth, previewWallpaper, glassVersion, depthVersion) {
+        if (!depth || previewWallpaper == null) {
+            previewSubject = null
+            return@LaunchedEffect
+        }
+        WallpaperDepth.ensureModelInstalled(context)
+        val tag = if (glassWallpaper != null) {
+            "glass_$glassVersion"
+        } else {
+            "lock_${WallpaperDepth.lockWallpaperKey(context)}_$depthVersion"
+        }
+        previewSubject = withContext(Dispatchers.Default) {
+            WallpaperDepth.previewLayers(context, previewWallpaper, tag).foreground
+        }
+    }
+    val images = rememberBackdropImages(previewWallpaper, glassStyle.blur)
     val area = remember { BackdropArea() }
     val backdrop = remember(images) { images?.let { Backdrop(it, area) } }
     val date = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()) }
     val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
     val shape = RoundedCornerShape(28.dp)
+    var clockColumnBottom by remember { mutableStateOf(0.dp) }
 
     CompositionLocalProvider(LocalBackdrop provides backdrop, LocalGlassStyle provides glassStyle) {
         BoxWithConstraints(
@@ -297,16 +372,21 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                 .background(Brush.verticalGradient(listOf(Color(0xFF3A4A6B), Color(0xFF6B4A7A), Color(0xFF243048)))),
         ) {
             val boxHeight = maxHeight
-            if (wallpaper != null) {
+            if (previewWallpaper != null) {
                 Image(
-                    bitmap = remember(wallpaper) { wallpaper.asImageBitmap() },
+                    bitmap = remember(previewWallpaper) { previewWallpaper.asImageBitmap() },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().backdropArea(area),
                 )
             }
             Column(
-                Modifier.fillMaxSize().padding(top = 16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .onGloballyPositioned { coordinates ->
+                        clockColumnBottom = with(density) { coordinates.size.height.toDp() }
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(date, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -323,8 +403,23 @@ private fun LockPreview(showWidgets: Boolean, selected: LockWidget?, onSelect: (
                         null
                     },
                 )
-                if (showWidgets && widgets.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+            }
+            val person = previewSubject
+            if (depth && person != null) {
+                Image(
+                    bitmap = person,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (showWidgets && widgets.isNotEmpty() && clockColumnBottom > 0.dp) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = clockColumnBottom + 8.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     // Drawn at phone size and scaled down, so drags are measured in real dp.
                     Box(
                         Modifier.graphicsLayer {
@@ -359,8 +454,13 @@ private fun ColumnScope.ClockTab() {
     val colorIndex by LockStyle.colorIndex.collectAsState()
     val customHue by LockStyle.hue.collectAsState()
     val depth by LockPrefs.depth.collectAsState()
+    val diagnostics by WallpaperDepth.diagnostics.collectAsState()
+    val depthVersion by WallpaperDepth.version.collectAsState()
+    val glassVersion by GlassPrefs.wallpaperVersion.collectAsState()
     val drops = LockStyle.drops.map { it.collectAsState().value }
     val confirmed by Clutter.confirmed.collectAsState()
+    val scope = rememberCoroutineScope()
+    val pickDepthPhoto = rememberDepthPhotoPicker()
 
     SectionHeader("Font")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -415,8 +515,55 @@ private fun ColumnScope.ClockTab() {
         title = "Depth effect",
         subtitle = "The person in your wallpaper stands in front of the clock.",
         checked = depth,
-        onCheckedChange = { LockPrefs.setDepth(it) },
+        onCheckedChange = { on ->
+            LockPrefs.setDepth(on)
+            if (on) WallpaperDepth.ensureModelInstalled(context)
+        },
     )
+    if (depth) {
+        RowGap()
+        SetRow(
+            "Lock photo with depth",
+            subtitle = "Sets your lock wallpaper and cuts out the subject directly.",
+            action = "Choose",
+            onClick = pickDepthPhoto,
+        )
+        val hasGlassWall = remember(glassVersion) { GlassPrefs.hasWallpaper(context) }
+        val hasGalleryWall = remember(glassVersion, depthVersion) {
+            LockWallpapers.currentFile(context) != null
+        }
+        if (hasGlassWall && !hasGalleryWall) {
+            RowGap()
+            SetRow(
+                "Use glass wallpaper for depth",
+                subtitle = "Applies your Wallpaper for glass to the lock screen so depth matches.",
+                action = "Apply",
+                onClick = {
+                    scope.launch {
+                        WallpaperDepth.ensureModelInstalled(context)
+                        val hasSubject = withContext(Dispatchers.IO) {
+                            val copied = LockWallpapers.addFile(context, GlassPrefs.wallpaperFile(context))
+                                ?: return@withContext null
+                            if (!LockWallpapers.apply(context, copied, alsoHome = false)) return@withContext false
+                            WallpaperDepth.clearCapture(context)
+                            val layers = WallpaperDepth.fromFile(context, copied)
+                            WallpaperDepth.bump()
+                            layers?.foreground != null
+                        }
+                        val msg = when (hasSubject) {
+                            null -> "Couldn\u2019t apply wallpaper"
+                            true -> "Lock wallpaper & depth effect ready"
+                            false -> "Lock wallpaper applied, no clear subject detected"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                },
+            )
+        }
+        if (diagnostics.state == WallpaperDepth.DepthState.ModelDownloading) {
+            Footnote("Downloading the on-device depth AI model\u2026 keep internet on briefly.")
+        }
+    }
 
     SectionHeader("Color")
     ColorDots(LockStyle.Colors, if (customHue >= 0f) -1 else colorIndex) { LockStyle.setColor(it) }

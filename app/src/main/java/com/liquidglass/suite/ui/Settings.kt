@@ -1457,31 +1457,100 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
                 "up or down for the next one. Pull the cable or tap the screen to leave StandBy."
         )
     } else {
+        val diagnostics by WallpaperDepth.diagnostics.collectAsState()
+        val depthVersion by WallpaperDepth.version.collectAsState()
+        val helperRunning by DepthCaptureService.connected.collectAsState()
+        LaunchedEffect(lockDepth, depthVersion) {
+            if (lockDepth) WallpaperDepth.ensureModelInstalled(context)
+            WallpaperDepth.refreshDiagnostics(context)
+        }
+        val pickDepthPhoto = rememberDepthPhotoPicker { WallpaperDepth.refreshDiagnostics(context) }
+
         ToggleRow(
             title = "Clock behind the person",
             subtitle = "The person in your wallpaper stands in front of the clock.",
             checked = lockDepth,
-            onCheckedChange = { LockPrefs.setDepth(it) },
+            onCheckedChange = { on ->
+                LockPrefs.setDepth(on)
+                if (on) WallpaperDepth.ensureModelInstalled(context)
+            },
         )
+        if (lockDepth) {
+            RowGap()
+            SetRow(
+                "Choose lock photo with depth",
+                subtitle = "Sets your lock wallpaper and cuts out the subject from the clean photo.",
+                action = "Choose",
+                onClick = pickDepthPhoto,
+            )
+            RowGap()
+            when (diagnostics.state) {
+                WallpaperDepth.DepthState.Ready -> SetRow(
+                    "Depth status",
+                    subtitle = "Subject cut-out is ready for your lock screen clock.",
+                    value = "Ready \u2713",
+                )
+                WallpaperDepth.DepthState.ModelDownloading -> SetRow(
+                    "Depth AI model",
+                    subtitle = "Downloading the on-device segmentation model (~15 MB). Keep internet on briefly.",
+                    value = "Downloading\u2026",
+                )
+                WallpaperDepth.DepthState.NoSubject -> SetRow(
+                    "Depth status",
+                    subtitle = "No person or clear foreground object overlapped the clock area, or Android\u2019s clock covered them. Pick a portrait photo above or tap Redo depth.",
+                    value = "No subject",
+                )
+                WallpaperDepth.DepthState.Error -> SetRow(
+                    "Depth status",
+                    subtitle = diagnostics.detail,
+                    action = "Retry",
+                    onClick = {
+                        WallpaperDepth.clearCapture(context)
+                        WallpaperDepth.ensureModelInstalled(context)
+                        WallpaperDepth.bump()
+                    },
+                )
+                WallpaperDepth.DepthState.Idle -> SetRow(
+                    "Depth status",
+                    subtitle = "Waiting for a photo from above or the next lock screen.",
+                    value = "Idle",
+                )
+            }
+        }
         val needsHelper = !access.wallpaper && DepthCaptureService.canCapture
         if (needsHelper) {
             RowGap()
             if (access.depthHelper) {
-                SetRow("Accessibility helper", value = "On")
+                SetRow(
+                    "Accessibility helper",
+                    subtitle = if (helperRunning) null else "Switched on in Settings, but not running. Tap to toggle it off and on again.",
+                    value = if (helperRunning) "Running \u2713" else null,
+                    action = if (helperRunning) null else "Open",
+                    onClick = if (helperRunning) null else ({ DepthCaptureService.openSettings(context) }),
+                )
                 RowGap()
                 SetRow(
                     "Redo depth",
-                    subtitle = "After you change the wallpaper.",
+                    subtitle = "After you change the wallpaper or make the Android clock transparent.",
+                    action = "Reset",
                     onClick = {
                         WallpaperDepth.clearCapture(context)
-                        actions.toast("Lock the phone to see the new depth effect")
+                        WallpaperDepth.ensureModelInstalled(context)
+                        WallpaperDepth.bump()
+                        actions.toast("Lock the phone to capture the new depth effect")
                     },
                 )
-                Footnote("The helper looks at your lock wallpaper once, and again only when it changes.")
+                Footnote(
+                    if (ClutterItem.Clock.name !in clutter) {
+                        "Tip: Make the Android lock clock transparent in Hide System Clutter so it doesn\u2019t block the subject during capture, or use Choose lock photo with depth above."
+                    } else {
+                        "The helper looks at your lock wallpaper once, and again only when it changes."
+                    },
+                )
             } else {
                 SetRow(
                     "Accessibility helper",
-                    subtitle = "Android doesn\u2019t let apps read the lock wallpaper directly.",
+                    subtitle = "Needed only to auto-capture your existing system lock wallpaper on Android 13+.",
                     action = "Turn On",
                     onClick = { DepthCaptureService.openSettings(context) },
                 )
@@ -1514,7 +1583,7 @@ private fun LockScreenPage(access: Access, actions: SettingsActions, open: (Page
         } else if (!access.wallpaper) {
             Footnote(
                 if (BuildConfig.PLAY_STORE) {
-                    "On Android 13+, long-press the lock screen and pick a photo in Lock Screen Gallery to enable the depth effect cleanly on-device."
+                    "Use Choose lock photo with depth above (or long-press the lock screen to open Lock Screen Gallery) for clean on-device depth on Android 13+."
                 } else {
                     "Not available on this Android version."
                 },
