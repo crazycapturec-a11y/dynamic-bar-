@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.77
+
+- Fix: on the Home screen, long-press an app and tap **Delete App**. It did nothing, because Android 9 and newer refuse the uninstall request without a permission that was missing. The permission is added. If Android still refuses, the app's own info page opens, where Uninstall works.
+- The accessibility warning that Android shows is explained in the guide and in Settings, so it is clear what the helper does and that nothing leaves the phone.
+
 ## 1.76
 
 - The screen behind **Control Centre** and **Notification Centre** now blurs more as you pull further down, not just fade in at one strength. Two copies of the screenshot are kept: a light blur at the start of the pull and the full blur when the panel is open.

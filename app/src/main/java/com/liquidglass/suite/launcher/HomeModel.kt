@@ -241,12 +241,27 @@ object AppRepository {
         HomeReturn.launched = true
     }
 
-    /** Uninstall prompt for an app (\u201cDelete App\u201d). */
+    /**
+     * Uninstall prompt for an app ("Delete App"). Android 9+ needs the
+     * REQUEST_DELETE_PACKAGES permission for this; without it the intent is
+     * refused. If the prompt cannot open, go to the app's info page, where
+     * Uninstall always works.
+     */
     fun uninstall(context: Context, entry: AppEntry) {
+        val delete = Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", entry.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opened = runCatching { context.startActivity(delete) }.isSuccess
+        if (!opened) openAppInfo(context, entry.packageName)
+    }
+
+    /** The phone's own App info page for a package. */
+    fun openAppInfo(context: Context, packageName: String) {
         runCatching {
             context.startActivity(
-                Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", entry.packageName, null))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
     }

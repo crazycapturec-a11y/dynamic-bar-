@@ -237,7 +237,8 @@ private val Steps: List<Step> = listOf(
     ),
     Step.Permission(
         "The helper",
-        "In Accessibility, turn on \u201cLidox lock screen depth\u201d. It keeps the island steady and touchable, and opens your Control Centre from the top edge.",
+        "In Accessibility, turn on \u201cLidox lock screen depth\u201d. It keeps the island steady and touchable, and opens your Control Centre from the top edge. " +
+            "Android will show a warning. That is normal here: the helper reads nothing inside your apps.",
         listOf("The island never jumps", "Touch the island over the status bar", "Control Centre and Notification Centre swipes"),
         "\u2728",
         { it.depthHelper },
@@ -246,7 +247,8 @@ private val Steps: List<Step> = listOf(
     ),
     Step.Permission(
         "Switches helper",
-        "Turn on \u201cLidox Control Centre switches\u201d too. It presses Samsung's own Wi-Fi, Bluetooth and Mobile data switches for you.",
+        "Turn on \u201cLidox Control Centre switches\u201d too. It presses Samsung's own Wi-Fi, Bluetooth and Mobile data switches for you. " +
+            "Android shows the same warning: it reads only the phone's quick panel, and only after you tap a switch.",
         listOf("Real Wi-Fi, Bluetooth, data and Flight switches", "They change the moment you tap"),
         "\uD83C\uDF9B\uFE0F",
         { it.switchHelper },

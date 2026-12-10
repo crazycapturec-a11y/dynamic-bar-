@@ -817,6 +817,11 @@ private fun BehaviorPage(
                 action = "Turn on",
                 onClick = { com.liquidglass.suite.lockscreen.DepthCaptureService.openSettings(context) },
             )
+            Footnote(
+                "Android shows a warning when you turn this on. It is normal for a launcher: " +
+                    "the helper keeps the island on top and reads only the phone's quick panel, " +
+                    "and only after you tap a switch. Nothing leaves your phone.",
+            )
         }
         if (!access.listener || !access.phone || !access.answer) {
             SectionHeader("Needs access")
