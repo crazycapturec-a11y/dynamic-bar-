@@ -138,9 +138,8 @@ fun Modifier.a11yClickAction(
 /** TalkBack progress and adjustment actions for a custom drag slider. */
 fun Modifier.a11ySlider(label: String, value: Float, onValueChange: (Float) -> Unit): Modifier = semantics {
     contentDescription = label
-    role = Role.ValuePicker
     progressBarRangeInfo = ProgressBarRangeInfo(
-        currentValue = value.coerceIn(0f, 1f),
+        current = value.coerceIn(0f, 1f),
         range = 0f..1f,
     )
     this.setProgress(action = { next ->

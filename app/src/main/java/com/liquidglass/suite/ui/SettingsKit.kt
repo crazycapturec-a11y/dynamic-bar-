@@ -975,11 +975,9 @@ fun IosSlider(
                     .height(A11yTouchTarget)
                     .semantics {
                         contentDescription = label
-                        role = Role.ValuePicker
                         progressBarRangeInfo = ProgressBarRangeInfo(
-                            currentValue = value.coerceIn(0f, 1f),
+                            current = value.coerceIn(0f, 1f),
                             range = 0f..1f,
-                            valueText = valueText,
                         )
                         this.setProgress(action = { next ->
                             onValueChange(next.coerceIn(0f, 1f))
