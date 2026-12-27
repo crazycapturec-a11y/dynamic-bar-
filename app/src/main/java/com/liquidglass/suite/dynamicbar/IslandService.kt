@@ -275,16 +275,6 @@ class IslandService : Service() {
             }
         }
 
-        // "Hide in screenshots": FLAG_SECURE keeps the island out of every
-        // screenshot and screen recording, switched live.
-        coroutineScope.launch {
-            IslandPrefs.hideInScreenshots.drop(1).collect { hide ->
-                setSecure(composeView, params, hide)
-                setSecure(bannerView, bannerParams, hide)
-            }
-        }
-
-
         // Inline Reply on a banner needs the keyboard, so its window takes focus
         // only while the reply field is open.
         coroutineScope.launch {
@@ -545,7 +535,6 @@ class IslandService : Service() {
 
             x = anchorOffsetX(cutout)
             y = restingY(IslandPrefs.geometry.value, cutout)
-            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
 
         // The green call bar goes in first, so the island is always above it.
@@ -789,7 +778,6 @@ class IslandService : Service() {
             }
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             y = statusBarHeight() + dp(4).toInt()
-            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
         if (runCatching { manager.addView(compose, layout) }.isSuccess) {
             bannerView = compose
@@ -914,19 +902,6 @@ class IslandService : Service() {
             layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         IslandMotionLog.touchable = touchable
-        if (flags == layout.flags) return
-        layout.flags = flags
-        runCatching { windowManager?.updateViewLayout(view, layout) }
-    }
-
-    private fun setSecure(view: android.view.View?, layout: WindowManager.LayoutParams?, secure: Boolean) {
-        view ?: return
-        layout ?: return
-        val flags = if (secure) {
-            layout.flags or WindowManager.LayoutParams.FLAG_SECURE
-        } else {
-            layout.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
-        }
         if (flags == layout.flags) return
         layout.flags = flags
         runCatching { windowManager?.updateViewLayout(view, layout) }

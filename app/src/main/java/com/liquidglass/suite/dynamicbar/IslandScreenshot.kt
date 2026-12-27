@@ -12,8 +12,7 @@ import com.liquidglass.suite.lockscreen.DepthCaptureService
  * preview), then the island comes back.
  *
  * Android gives apps no warning before a power + volume-down screenshot, so
- * this only covers our own buttons (island double-tap, Control Centre). The
- * "Hide in screenshots" setting covers every other screenshot.
+ * this only covers our own buttons (island double-tap, Control Centre).
  */
 object IslandScreenshot {
 

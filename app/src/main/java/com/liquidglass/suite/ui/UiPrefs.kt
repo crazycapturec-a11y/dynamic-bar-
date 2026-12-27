@@ -20,19 +20,20 @@ object UiPrefs {
 
     private var prefs: SharedPreferences? = null
 
+    private val simpleState = mutableStateOf(true)
+
     /** Read this as Compose state so every surface updates when the switch changes. */
-    var simple by mutableStateOf(true)
-        private set
+    val simple: Boolean by simpleState
 
     fun init(context: Context) {
         if (prefs != null) return
         val store = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = store
-        simple = runCatching { store.getBoolean(KEY_SIMPLE, true) }.getOrDefault(true)
+        simpleState.value = runCatching { store.getBoolean(KEY_SIMPLE, true) }.getOrDefault(true)
     }
 
     fun setSimple(value: Boolean) {
-        simple = value
+        simpleState.value = value
         prefs?.edit()?.putBoolean(KEY_SIMPLE, value)?.apply()
     }
 }

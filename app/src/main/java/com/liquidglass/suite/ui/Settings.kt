@@ -557,7 +557,7 @@ private fun MainPage(
                 "Smart Features",
                 R.drawable.ic_cc_bolt,
                 SetUi.Purple,
-                subtitle = "Codes, edge lighting, history, mute",
+                subtitle = "Codes, history, mute",
             ) { open(Page.Smart) }
             RowGap()
             val gameOn by com.liquidglass.suite.dynamicbar.GameMode.enabled.collectAsState()
@@ -950,14 +950,6 @@ private fun BehaviorPage(
         Footnote("The pills slide out of the island for a moment. The torch pill stays until you switch the light off.")
 
         SectionHeader("Screenshots")
-        val hideShots by IslandPrefs.hideInScreenshots.collectAsState()
-        ToggleRow(
-            "Hide island in screenshots",
-            hideShots,
-            { IslandPrefs.setHideInScreenshots(it) },
-            subtitle = "Keeps the island out of every screenshot and screen recording. Some phones show a black " +
-                "patch in its place \u2014 turn this off if yours does.",
-        )
         if (!BuildConfig.PLAY_STORE) {
             Footnote(
                 "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
