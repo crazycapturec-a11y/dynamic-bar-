@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.glass
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.motionBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -187,8 +189,10 @@ fun SwipeCard(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            onClickLabel = "Close notification actions",
                             onClick = { back() },
-                        ),
+                        )
+                        .a11yLabel("Close notification actions"),
                 )
             }
         }
@@ -197,12 +201,11 @@ fun SwipeCard(
 
 @Composable
 private fun SwipeButton(label: String, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .fillMaxHeight()
-            .glass(corner = 22.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    AccessibleTextButton(
+        label = label,
+        modifier = modifier.fillMaxHeight(),
+        background = Color.White.copy(alpha = 0.14f),
+        onClick = onClick,
     ) {
         Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }

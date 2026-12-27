@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,6 +76,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.checked
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -111,6 +121,9 @@ object SetUi {
     var style by mutableIntStateOf(runCatching { IslandPrefs.appStyle.value }.getOrDefault(AppStyle.NEON))
 
     val hud: Boolean get() = style == AppStyle.HUD
+
+    /** Simple UI removes decorative motion while keeping every feature available. */
+    val simple: Boolean get() = UiPrefs.simple
 
     /** Main glow colour. */
     val Accent: Color get() = when (style) {
@@ -185,7 +198,12 @@ object SetUi {
 @Composable
 fun rememberFrameSeconds(): State<Float> {
     val seconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val simple = SetUi.simple
+    LaunchedEffect(simple) {
+        if (simple) {
+            seconds.floatValue = 0f
+            return@LaunchedEffect
+        }
         val start = withFrameNanos { it }
         while (true) {
             withFrameNanos { now -> seconds.floatValue = (now - start) / 1_000_000_000f }
@@ -225,6 +243,8 @@ fun GraphiteBackground(modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         drawRect(Brush.verticalGradient(0f to top, 0.5f to mid, 1f to bottom))
+        // Simple UI: a calm static gradient instead of drifting lights and stars.
+        if (SetUi.simple) return@Canvas
         if (!hud) {
             fun light(color: Color, x: Float, y: Float, radius: Float, alpha: Float) {
                 val center = Offset(x * w, y * h)
@@ -299,6 +319,7 @@ val LocalStagger = staticCompositionLocalOf<Stagger?> { null }
 
 /** Floats up and fades in, one item after another, when a page opens. */
 fun Modifier.riseIn(): Modifier = composed {
+    if (SetUi.simple) return@composed this
     val stagger = LocalStagger.current
     val index = remember { stagger?.next() ?: -1 }
     if (index < 0) return@composed this
@@ -319,6 +340,7 @@ fun Modifier.riseIn(): Modifier = composed {
 
 /** A light that follows your finger across the card, and fades when you let go. */
 fun Modifier.touchGlow(): Modifier = composed {
+    if (SetUi.simple) return@composed this
     var position by remember { mutableStateOf(Offset.Unspecified) }
     val level = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -380,25 +402,33 @@ fun SettingsPage(
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .size(38.dp)
-                    .drawBehind {
-                        drawCircle(
-                            Brush.radialGradient(listOf(SetUi.Accent.copy(alpha = 0.35f), Color.Transparent)),
-                            radius = size.minDimension,
-                        )
-                    }
+                    .size(A11yTouchTarget)
                     .clip(SetUi.PillShape)
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(1.dp, SetUi.RimBrush, SetUi.PillShape)
-                    .clickable(onClick = onBack),
+                    .clickable(role = Role.Button, onClickLabel = "Back", onClick = onBack)
+                    .semantics { contentDescription = "Back" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_set_back),
-                    contentDescription = "Back",
-                    tint = SetUi.Text,
-                    modifier = Modifier.size(17.dp).offset(x = (-1).dp),
-                )
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .drawBehind {
+                            drawCircle(
+                                Brush.radialGradient(listOf(SetUi.Accent.copy(alpha = 0.35f), Color.Transparent)),
+                                radius = size.minDimension,
+                            )
+                        }
+                        .clip(SetUi.PillShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(1.dp, SetUi.RimBrush, SetUi.PillShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_set_back),
+                        contentDescription = null,
+                        tint = SetUi.Text,
+                        modifier = Modifier.size(17.dp).offset(x = (-1).dp),
+                    )
+                }
             }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -531,7 +561,7 @@ fun RowGap() = Spacer(Modifier.height(8.dp))
 
 /** Glowing rounded-square badge with a white glyph (HUD: an outlined chip). */
 @Composable
-fun IconBadge(@DrawableRes icon: Int, tint: Color, size: Dp = 30.dp) {
+fun IconBadge(@DrawableRes icon: Int, tint: Color, size: Dp = 30.dp, description: String? = null) {
     val shape = if (SetUi.hud) CutCornerShape(size * 0.2f) else RoundedCornerShape(size * 0.3f)
     val hud = SetUi.hud
     Box(
@@ -557,7 +587,7 @@ fun IconBadge(@DrawableRes icon: Int, tint: Color, size: Dp = 30.dp) {
     ) {
         Icon(
             painterResource(icon),
-            contentDescription = null,
+            contentDescription = description,
             tint = if (hud) tint else Color.White,
             modifier = Modifier.size(size * 0.56f),
         )
@@ -592,6 +622,8 @@ fun SetRow(
     titleColor: Color = SetUi.Text,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    role: Role = Role.Button,
+    checked: Boolean? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val scale = if (onClick != null) pressScale(interaction) else 1f
@@ -606,12 +638,30 @@ fun SetRow(
             .touchGlow()
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = role,
+                        onClickLabel = title,
+                        onClick = onClick,
+                    )
                 } else {
                     Modifier
                 }
             )
-            .heightIn(min = 52.dp)
+            .then(
+                if (onClick != null) {
+                    val description = listOfNotNull(title, subtitle, value, action).joinToString(", ")
+                    Modifier.semantics {
+                        contentDescription = description
+                        this.role = role
+                        if (checked != null) this.checked = checked
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .heightIn(min = 56.dp)
             .padding(
                 start = if (icon != null) 12.dp else 18.dp,
                 end = 16.dp,
@@ -711,7 +761,9 @@ fun ToggleRow(
     tint = tint,
     subtitle = subtitle,
     onClick = { onCheckedChange(!checked) },
-    trailing = { IosSwitch(checked, onCheckedChange) },
+    trailing = { IosSwitch(checked, onCheckedChange, label = title) },
+    role = Role.Switch,
+    checked = checked,
 )
 
 /** Bigger glass box for previews, sliders and segmented controls. */
@@ -733,6 +785,7 @@ fun IosSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    label: String? = null,
 ) {
     val position by animateFloatAsState(
         if (checked) 1f else 0f,
@@ -748,41 +801,58 @@ fun IosSwitch(
         label = "trackEnd",
     )
     val shape = SetUi.PillShape
+    // The visible track stays 31dp high, while the clickable area is 48dp.
     Box(
         modifier
             .width(52.dp)
-            .height(31.dp)
-            .drawBehind {
-                if (position > 0.01f) {
-                    drawRoundRect(
-                        Brush.radialGradient(
-                            listOf(SetUi.Accent.copy(alpha = 0.45f * position), Color.Transparent),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = size.width,
-                        ),
-                        topLeft = Offset(-size.width * 0.3f, -size.height * 0.5f),
-                        size = Size(size.width * 1.6f, size.height * 2f),
-                    )
-                }
-            }
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(trackStart, trackEnd)))
-            .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Switch,
+                onClickLabel = label ?: "Toggle",
             ) { onCheckedChange(!checked) }
-            .padding(2.5.dp),
+            .semantics {
+                this.checked = checked
+                this.role = Role.Switch
+                if (label != null) contentDescription = label
+            }
+            .padding(vertical = (A11yTouchTarget - 31.dp) / 2),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .fillMaxHeight()
-                .size(26.dp)
-                .offset(x = 21.dp * position)
-                .shadow(4.dp, shape)
+                .width(52.dp)
+                .height(31.dp)
+                .drawBehind {
+                    if (position > 0.01f) {
+                        drawRoundRect(
+                            Brush.radialGradient(
+                                listOf(SetUi.Accent.copy(alpha = 0.45f * position), Color.Transparent),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = size.width,
+                            ),
+                            topLeft = Offset(-size.width * 0.3f, -size.height * 0.5f),
+                            size = Size(size.width * 1.6f, size.height * 2f),
+                        )
+                    }
+                }
                 .clip(shape)
-                .background(Color.White),
-        )
+                .background(Brush.horizontalGradient(listOf(trackStart, trackEnd)))
+                .border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
+                .padding(2.5.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .size(26.dp)
+                    .offset(x = 21.dp * position)
+                    .shadow(4.dp, shape)
+                    .clip(shape)
+                    .background(Color.White),
+            )
+        }
     }
 }
 
@@ -798,7 +868,7 @@ fun Segmented(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(A11yTouchTarget)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.06f))
             .border(0.8.dp, SetUi.Rim, shape)
@@ -824,6 +894,7 @@ fun Segmented(
         )
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { index, label ->
+                val isSelected = index == selected
                 Box(
                     Modifier
                         .weight(1f)
@@ -831,14 +902,20 @@ fun Segmented(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                        ) { onSelect(index) },
+                            role = Role.Tab,
+                            onClickLabel = label,
+                        ) { onSelect(index) }
+                        .semantics {
+                            this.selected = isSelected
+                            contentDescription = label
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
-                        color = if (index == selected) Color.White else SetUi.Text.copy(alpha = 0.6f),
+                        color = if (isSelected) Color.White else SetUi.Text.copy(alpha = 0.6f),
                         fontSize = 14.sp,
-                        fontWeight = if (index == selected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = SetUi.Font,
                         maxLines = 1,
                         textAlign = TextAlign.Center,
@@ -877,7 +954,20 @@ fun IosSlider(
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(A11yTouchTarget)
+                    .semantics {
+                        contentDescription = label
+                        role = Role.Slider
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            currentValue = value.coerceIn(0f, 1f),
+                            range = 0f..1f,
+                            valueText = valueText,
+                        )
+                        setProgress = { next ->
+                            onValueChange(next.coerceIn(0f, 1f))
+                            true
+                        }
+                    }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val width = size.width.toFloat().coerceAtLeast(1f)
@@ -1015,6 +1105,7 @@ fun GlowButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
         modifier
             .riseIn()
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1039,7 +1130,17 @@ fun GlowButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
             }
             .border(1.dp, if (SetUi.hud) SetUi.Accent else Color.White.copy(alpha = 0.35f), shape)
             .touchGlow()
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = text,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = text
+                role = Role.Button
+            }
             .padding(vertical = 17.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1092,6 +1193,7 @@ fun GlassTile(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction)
+    val description = listOfNotNull(title, value).joinToString(", ")
     Column(
         modifier
             .riseIn()
@@ -1103,7 +1205,17 @@ fun GlassTile(
             .background(Brush.verticalGradient(listOf(SetUi.CardTop, SetUi.Card)))
             .border(0.9.dp, SetUi.RimBrush, SetUi.CardShape)
             .touchGlow()
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = title,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
             .heightIn(min = 112.dp)
             .padding(15.dp),
         verticalArrangement = Arrangement.SpaceBetween,

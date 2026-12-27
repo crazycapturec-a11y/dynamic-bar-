@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -58,6 +59,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.checked
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -105,7 +111,14 @@ fun Modifier.liquidGlass(
     fill: Float = 0.10f,
     border: Float = 0.50f,
     elevation: Dp = 20.dp,
-): Modifier = this
+): Modifier {
+    if (UiPrefs.simple) {
+        return this
+            .clip(shape)
+            .background(Color.White.copy(alpha = fill.coerceIn(0f, 0.35f)))
+            .border(1.dp, Color.White.copy(alpha = border.coerceIn(0f, 1f) * 0.55f), shape)
+    }
+    return this
     .shadow(
         elevation = elevation,
         shape = shape,
@@ -140,9 +153,11 @@ fun Modifier.liquidGlass(
             ),
         )
     }
+}
 
 @Composable
 fun LiquidBackground(modifier: Modifier = Modifier) {
+    val simple = UiPrefs.simple
     val transition = rememberInfiniteTransition(label = "liquid-background")
     val a by transition.animateFloat(
         0f, 6.28318f,
@@ -177,10 +192,13 @@ fun LiquidBackground(modifier: Modifier = Modifier) {
             )
         }
 
-        orb(w * (0.22f + 0.09f * cos(a)), h * (0.20f + 0.05f * sin(a)), w * 0.80f, Color(0xCC1B57FF))
-        orb(w * (0.88f + 0.07f * sin(b)), h * (0.12f + 0.04f * cos(b)), w * 0.66f, Color(0xCC9A44FF))
-        orb(w * (0.52f + 0.10f * cos(c)), h * (0.74f + 0.05f * sin(c)), w * 0.92f, Color(0xB012BFA8))
-        orb(w * (0.12f + 0.06f * cos(b)), h * (0.94f + 0.03f * sin(a)), w * 0.60f, Color(0xAAFF4E9B))
+        val aa = if (simple) 0f else a
+        val bb = if (simple) 0f else b
+        val cc = if (simple) 0f else c
+        orb(w * (0.22f + 0.09f * cos(aa)), h * (0.20f + 0.05f * sin(aa)), w * 0.80f, Color(0xCC1B57FF))
+        orb(w * (0.88f + 0.07f * sin(bb)), h * (0.12f + 0.04f * cos(bb)), w * 0.66f, Color(0xCC9A44FF))
+        orb(w * (0.52f + 0.10f * cos(cc)), h * (0.74f + 0.05f * sin(cc)), w * 0.92f, Color(0xB012BFA8))
+        orb(w * (0.12f + 0.06f * cos(bb)), h * (0.94f + 0.03f * sin(aa)), w * 0.60f, Color(0xAAFF4E9B))
     }
 }
 
@@ -216,25 +234,13 @@ fun GlassChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background by animateColorAsState(
-        if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
-        label = "chipBackground",
-    )
-    val rim by animateColorAsState(
-        if (selected) Color.White.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.16f),
-        label = "chipRim",
-    )
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(background)
-            .border(1.dp, rim, CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 15.dp, vertical = 9.dp),
+    AccessibleTextButton(
+        label = text,
+        modifier = modifier,
+        selected = selected,
+        role = Role.Tab,
+        background = if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
+        onClick = onClick,
     ) {
         Text(
             text = text,
@@ -275,6 +281,7 @@ fun GlassButton(
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -290,7 +297,17 @@ fun GlassButton(
                 }
             )
             .border(1.dp, Color.White.copy(alpha = if (primary) 0.38f else 0.20f), CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = text,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = text
+                role = Role.Button
+            }
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -309,6 +326,7 @@ fun GlassSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    label: String = "Toggle",
 ) {
     val position by animateFloatAsState(
         if (checked) 1f else 0f,
@@ -318,33 +336,48 @@ fun GlassSwitch(
     Box(
         modifier = modifier
             .width(52.dp)
-            .height(31.dp)
-            .clip(CircleShape)
-            .background(
-                if (checked) {
-                    Brush.horizontalGradient(listOf(Glass.Cyan.copy(alpha = 0.9f), Glass.Violet.copy(alpha = 0.95f)))
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f))
-                    )
-                }
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Switch,
+                onClickLabel = label,
             ) { onCheckedChange(!checked) }
-            .padding(3.dp),
+            .semantics {
+                this.checked = checked
+                role = Role.Switch
+                contentDescription = label
+            }
+            .padding(vertical = (A11yTouchTarget - 31.dp) / 2),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .fillMaxHeight()
-                .size(25.dp)
-                .offset(x = 21.dp * position)
+                .width(52.dp)
+                .height(31.dp)
                 .clip(CircleShape)
-                .background(Color.White)
-                .shadow(4.dp, CircleShape),
-        )
+                .background(
+                    if (checked) {
+                        Brush.horizontalGradient(listOf(Glass.Cyan.copy(alpha = 0.9f), Glass.Violet.copy(alpha = 0.95f)))
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f))
+                        )
+                    }
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .padding(3.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .size(25.dp)
+                    .offset(x = 21.dp * position)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .shadow(4.dp, CircleShape),
+            )
+        }
     }
 }
 
@@ -366,7 +399,8 @@ fun LiquidSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(A11yTouchTarget)
+                .a11ySlider(label, value, onValueChange)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val trackWidth = size.width.toFloat().coerceAtLeast(1f)

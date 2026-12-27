@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.checked
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +52,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.R
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11yLabel
 
 private val SheetColor = Color(0xF21C1C1E)
 private val SheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
@@ -138,7 +147,7 @@ private fun SheetHeader(title: String, onBack: (() -> Unit)?, onClose: () -> Uni
         if (onBack != null) {
             RoundIcon(R.drawable.ic_set_back, "Back", onBack)
         } else {
-            Spacer(Modifier.size(34.dp))
+            Spacer(Modifier.size(48.dp))
         }
         Text(
             title,
@@ -154,15 +163,13 @@ private fun SheetHeader(title: String, onBack: (() -> Unit)?, onClose: () -> Uni
 
 @Composable
 private fun RoundIcon(icon: Int, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    AccessibleIconButton(
+        label = label,
+        visualSize = 34.dp,
+        background = Color.White.copy(alpha = 0.14f),
+        onClick = onClick,
     ) {
-        Icon(painterResource(icon), label, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -208,8 +215,13 @@ fun WidgetGallery(
                         Column(
                             Modifier
                                 .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { picked = item }
+                                .clickable(role = Role.Button, onClickLabel = item.title) { picked = item }
+                                .semantics {
+                                    contentDescription = item.title
+                                    selected = picked == item
+                                }
                                 .padding(4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -273,27 +285,31 @@ fun WidgetSizeSheet(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             kind.sizes.forEach { option ->
                 val selected = option == size
-                Text(
-                    option.label,
-                    color = if (selected) Color.Black else Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.White.copy(alpha = 0.14f))
-                        .clickable { size = option }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                AccessibleTextButton(
+                    label = option.label,
+                    role = Role.Tab,
+                    selected = selected,
+                    background = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
+                    onClick = { size = option },
+                ) {
+                    Text(
+                        option.label,
+                        color = if (selected) Color.Black else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
         Row(
             Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .clip(CircleShape)
                 .background(IosBlue)
-                .clickable { onConfirm(size) }
+                .clickable(role = Role.Button, onClickLabel = confirm) { onConfirm(size) }
+                .a11yLabel(confirm)
                 .padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -325,12 +341,19 @@ fun HomeCustomiseSheet(
     Sheet(onDismiss) {
         SheetHeader("Customise", onBack = null, onClose = onDismiss)
         Spacer(Modifier.height(18.dp))
+        val iphoneLabel = if (com.liquidglass.suite.BuildConfig.PLAY_STORE) "Glass icons" else "iPhone icons"
         Row(
             Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.White.copy(alpha = 0.10f))
-                .clickable { onIphone(!iphone) }
+                .clickable(role = Role.Switch, onClickLabel = iphoneLabel) { onIphone(!iphone) }
+                .semantics {
+                    contentDescription = iphoneLabel
+                    this.checked = iphone
+                    role = Role.Switch
+                }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -360,9 +383,15 @@ fun HomeCustomiseSheet(
         Row(
             Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.White.copy(alpha = 0.10f))
-                .clickable { HomePrefs.setBadges(!badges) }
+                .clickable(role = Role.Switch, onClickLabel = "Notification badges") { HomePrefs.setBadges(!badges) }
+                .semantics {
+                    contentDescription = "Notification badges"
+                    this.checked = badges
+                    role = Role.Switch
+                }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -387,19 +416,22 @@ fun HomeCustomiseSheet(
         ) {
             listOf(false to "Small", true to "Large").forEach { (value, label) ->
                 val selected = value == large
-                Text(
-                    label,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
-                        .clickable { onLarge(value) }
-                        .padding(vertical = 9.dp),
-                )
+                AccessibleTextButton(
+                    label = label,
+                    modifier = Modifier.weight(1f),
+                    role = Role.Tab,
+                    selected = selected,
+                    background = if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+                    onClick = { onLarge(value) },
+                ) {
+                    Text(
+                        label,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -417,8 +449,13 @@ fun HomeCustomiseSheet(
                 val selected = option == style
                 Column(
                     Modifier
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onStyle(option) }
+                        .clickable(role = Role.Tab, onClickLabel = label) { onStyle(option) }
+                        .semantics {
+                            contentDescription = label
+                            this.selected = selected
+                        }
                         .padding(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

@@ -248,6 +248,7 @@ fun LiquidGlassApp() {
 
     // Settings → App style: every screen recolours at once.
     val appStyle by IslandPrefs.appStyle.collectAsState()
+    val simpleUi = UiPrefs.simple
     LaunchedEffect(appStyle) { SetUi.style = appStyle }
 
     Box(Modifier.fillMaxSize().background(SetUi.BgBottom)) {
@@ -257,16 +258,20 @@ fun LiquidGlassApp() {
             // Futuristic page change: the new page zooms up out of the glass
             // while the old one swells and fades, with a short slide for direction.
             transitionSpec = {
-                val deeper = targetState.depth > initialState.depth
-                (
-                    slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 320f)) { if (deeper) it / 3 else -it / 3 } +
-                        scaleIn(spring(dampingRatio = 0.72f, stiffness = 280f), initialScale = 0.9f) +
-                        fadeIn(tween(260))
-                    ) togetherWith (
-                    scaleOut(tween(220), targetScale = 1.06f) +
-                        slideOutHorizontally(tween(260)) { if (deeper) -it / 5 else it / 5 } +
-                        fadeOut(tween(180))
-                    )
+                if (simpleUi) {
+                    fadeIn(tween(120)) togetherWith fadeOut(tween(100))
+                } else {
+                    val deeper = targetState.depth > initialState.depth
+                    (
+                        slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 320f)) { if (deeper) it / 3 else -it / 3 } +
+                            scaleIn(spring(dampingRatio = 0.72f, stiffness = 280f), initialScale = 0.9f) +
+                            fadeIn(tween(260))
+                        ) togetherWith (
+                        scaleOut(tween(220), targetScale = 1.06f) +
+                            slideOutHorizontally(tween(260)) { if (deeper) -it / 5 else it / 5 } +
+                            fadeOut(tween(180))
+                        )
+                }
             },
             label = "settingsPage",
         ) { shown ->
@@ -370,6 +375,7 @@ private fun MainPage(
     val notices by IslandPrefs.notices.collectAsState()
     val noticeTime by IslandPrefs.noticeTime.collectAsState()
     val appStyle by IslandPrefs.appStyle.collectAsState()
+    val simpleUi = UiPrefs.simple
 
     // Live numbers for the stats row.
     val music by IslandPrefs.music.collectAsState()
@@ -419,7 +425,8 @@ private fun MainPage(
             UpdateBanner()
 
             // Once after each update: a short follow card with a Skip.
-            FollowBanner()
+            // Simple UI removes this promotional card, not any app feature.
+            if (!simpleUi) FollowBanner()
 
             // Hero: the living orb, the island's state and the master switch.
             Row(
@@ -469,6 +476,7 @@ private fun MainPage(
                 Spacer(Modifier.width(8.dp))
                 IosSwitch(
                     checked = on,
+                    label = "Island",
                     onCheckedChange = { turnOn ->
                         when {
                             !turnOn -> IslandService.stop(actions.context)
@@ -502,11 +510,13 @@ private fun MainPage(
                     actions.toast("Everything is on")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(featuresOn, "Features on", Modifier.weight(1f))
-                StatCard(liveNow, "Live now", Modifier.weight(1f))
-                StatCard(if (missing == 0) 100 else ((3 - missing).coerceAtLeast(0) * 100 / 3), "Permissions", Modifier.weight(1f), suffix = "%")
+            if (!simpleUi) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard(featuresOn, "Features on", Modifier.weight(1f))
+                    StatCard(liveNow, "Live now", Modifier.weight(1f))
+                    StatCard(if (missing == 0) 100 else ((3 - missing).coerceAtLeast(0) * 100 / 3), "Permissions", Modifier.weight(1f), suffix = "%")
+                }
             }
 
             SectionHeader("Island")
@@ -570,6 +580,15 @@ private fun MainPage(
             )
 
             SectionHeader("General")
+            ToggleRow(
+                title = "Simple UI",
+                checked = simpleUi,
+                onCheckedChange = { UiPrefs.setSimple(it) },
+                subtitle = "Fewer animations and decorative effects",
+                icon = R.drawable.ic_set_tune,
+                tint = SetUi.Teal,
+            )
+            RowGap()
             TileRow { m ->
                 GlassTile(
                     "Permissions",

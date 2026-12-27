@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +66,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.R
@@ -78,6 +83,8 @@ import com.liquidglass.suite.dynamicbar.sources.MediaActions
 import com.liquidglass.suite.notify.DisplayAs
 import com.liquidglass.suite.notify.NoticeRules
 import com.liquidglass.suite.ui.glass
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.a11yLabel
 import kotlinx.coroutines.delay
 
 /** How notification cards are painted, from the Cards page. */
@@ -287,12 +294,14 @@ fun NoticeStacks(
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
             Box(
                 Modifier
+                    .defaultMinSize(minHeight = 48.dp)
                     .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
-                    .clickable {
+                    .clickable(role = Role.Button, onClickLabel = "Show less") {
                         expanded = null
                         moreOpen = false
                         view = display
                     }
+                    .a11yLabel("Show less")
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
                 Text("Show less", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -333,8 +342,10 @@ fun NoticeStacks(
                 )
                 Box(
                     Modifier
+                        .defaultMinSize(minHeight = 48.dp)
                         .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.14f), clear = true)
-                        .clickable { expanded = null }
+                        .clickable(role = Role.Button, onClickLabel = "Show less") { expanded = null }
+                        .a11yLabel("Show less")
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text("Show less", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -343,12 +354,13 @@ fun NoticeStacks(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .glass(circle = true, tint = Color.White.copy(alpha = 0.14f), clear = true)
-                            .clickable {
+                            .clickable(role = Role.Button, onClickLabel = "Clear ${open.first().app}") {
                                 expanded = null
                                 NotificationRelay.dismiss(open.map { it.key })
-                            },
+                            }
+                            .a11yLabel("Clear ${open.first().app}"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -399,8 +411,10 @@ fun NoticeStacks(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { moreOpen = true }
+                        .clickable(role = Role.Button, onClickLabel = "Show more notifications") { moreOpen = true }
+                        .a11yLabel("Show $hidden more notifications")
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
@@ -474,7 +488,9 @@ private fun OptionsRow(label: String, glyph: String, style: CardStyle, onClick: 
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .a11yLabel(label)
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -526,10 +542,11 @@ private fun OneStack(
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 26.dp)
                         .fillMaxWidth()
-                        .height(30.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .cardSurface(style, alphaScale = 0.7f)
                         .clip(CardShape)
-                        .clickable(onClick = onExpand),
+                        .clickable(role = Role.Button, onClickLabel = "Expand notifications", onClick = onExpand)
+                        .a11yLabel("Expand notifications"),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     Text(
@@ -550,10 +567,11 @@ private fun OneStack(
                         .padding(bottom = more)
                         .padding(horizontal = 12.dp)
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .cardSurface(style, alphaScale = 0.86f)
                         .clip(CardShape)
-                        .clickable(onClick = onExpand)
+                        .clickable(role = Role.Button, onClickLabel = "Expand notifications", onClick = onExpand)
+                        .a11yLabel("Expand notifications")
                         .padding(start = 14.dp, end = 14.dp, bottom = if (rest.isNotEmpty()) 13.dp else 9.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
@@ -594,9 +612,11 @@ private fun CountPill(count: Int, style: CardStyle, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
             Modifier
+                .defaultMinSize(minHeight = 48.dp)
                 .cardSurface(style)
                 .clip(CardShape)
-                .clickable(onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = "Show notifications", onClick = onClick)
+                .a11yLabel("Show ${NoticeGrouping.countLabel(count)}")
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -672,9 +692,11 @@ fun NoticeCard(
             }
             .cardSurface(style)
             .clip(CardShape)
+            .heightIn(min = 48.dp)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
+                onClickLabel = "Open notification",
                 onClick = onClick,
                 // iOS Haptic Touch: a firm tick as the preview opens.
                 onLongClick = onLongClick?.let { preview ->
@@ -684,6 +706,14 @@ fun NoticeCard(
                     }
                 },
             )
+            .semantics {
+                contentDescription = listOfNotNull(
+                    notice.app,
+                    notice.title.takeIf { it.isNotBlank() },
+                    notice.body.takeIf { it.isNotBlank() },
+                ).joinToString(", ")
+                role = Role.Button
+            }
             .padding(start = 14.dp * k, end = 16.dp * k, top = 12.dp * k, bottom = 12.dp * k),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -695,7 +725,7 @@ fun NoticeCard(
                 .clip(RoundedCornerShape(9.dp * k))
                 .background(style.text.copy(alpha = 0.10f)),
         ) {
-            notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+            notice.icon?.let { Image(bitmap = it, contentDescription = notice.app, modifier = Modifier.fillMaxSize()) }
         }
         Spacer(Modifier.width(12.dp * k))
         Column(Modifier.weight(1f)) {
@@ -749,14 +779,16 @@ fun LiveActivityCard(notice: ActiveNotice, style: CardStyle, onClick: () -> Unit
     Column(
         Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .cardSurface(style)
             .clip(CardShape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "Open live activity", onClick = onClick)
+            .a11yLabel(listOfNotNull(notice.app, notice.title.takeIf { it.isNotBlank() }).joinToString(", "))
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(style.text.copy(alpha = 0.10f))) {
-                notice.icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+                notice.icon?.let { Image(bitmap = it, contentDescription = notice.app, modifier = Modifier.fillMaxSize()) }
             }
             Spacer(Modifier.width(10.dp))
             Text(
@@ -856,8 +888,13 @@ fun LockPlayer(
         // then big white controls with AirPlay on the right.
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showArt) {
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onArt)) {
-                    Artwork(music.artwork, 54.dp * k, 12.dp)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Open music player", onClick = onArt)
+                        .a11yLabel("Open music player"),
+                ) {
+                    Artwork(music.artwork, 54.dp * k, 12.dp, description = music.title)
                 }
                 Spacer(Modifier.width(12.dp))
             }
@@ -904,26 +941,28 @@ fun LockPlayer(
                 horizontalArrangement = Arrangement.spacedBy(34.dp * k),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton(GlyphKind.Prev, 42.dp * k, Color.Transparent, style.text) { MediaActions.previous() }
+                RoundButton(GlyphKind.Prev, 42.dp * k, Color.Transparent, iconColor = style.text) { MediaActions.previous() }
                 RoundButton(
                     if (music.playing) GlyphKind.Pause else GlyphKind.Play,
                     50.dp * k,
                     Color.Transparent,
-                    style.text,
+                    iconColor = style.text,
                 ) { MediaActions.toggle() }
-                RoundButton(GlyphKind.Next, 42.dp * k, Color.Transparent, style.text) { MediaActions.next() }
+                RoundButton(GlyphKind.Next, 42.dp * k, Color.Transparent, iconColor = style.text) { MediaActions.next() }
             }
-            Icon(
-                painter = painterResource(R.drawable.ic_cc_airplay),
-                contentDescription = "Audio output",
-                tint = style.text.copy(alpha = 0.8f),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOutput)
-                    .padding(6.dp),
-            )
+            AccessibleIconButton(
+                label = "Audio output",
+                visualSize = 30.dp,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                onClick = onOutput,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_cc_airplay),
+                    contentDescription = null,
+                    tint = style.text.copy(alpha = 0.8f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -936,9 +975,10 @@ fun LockArtwork(music: IslandContent.Music, size: androidx.compose.ui.unit.Dp, o
             .size(size)
             .shadow(24.dp, RoundedCornerShape(26.dp), clip = false)
             .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = "Open music player", onClick = onClick)
+            .a11yLabel("Open music player"),
     ) {
-        Artwork(music.artwork, size, 26.dp)
+        Artwork(music.artwork, size, 26.dp, description = music.title)
     }
 }
 

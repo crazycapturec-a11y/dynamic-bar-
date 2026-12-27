@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.TabularDigits
+import com.liquidglass.suite.ui.AccessibleTextButton
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.sin
@@ -157,16 +158,10 @@ private fun LiveButtons(live: IslandContent.Live, onAction: (IslandAction) -> Un
 
 @Composable
 private fun ColourPill(text: String, background: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(CircleShape)
-            .background(background)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+    AccessibleTextButton(
+        label = text,
+        background = background,
+        onClick = onClick,
     ) {
         Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }

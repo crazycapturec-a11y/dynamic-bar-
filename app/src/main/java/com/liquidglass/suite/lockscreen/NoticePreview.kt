@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +64,9 @@ import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.dynamicbar.sources.ActiveNotice
 import com.liquidglass.suite.dynamicbar.sources.NoticeAction
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
 
 private val DetailShape = RoundedCornerShape(24.dp)
@@ -135,7 +139,7 @@ fun NoticeDetail(
                     .clip(RoundedCornerShape(6.dp))
                     .background(style.text.copy(alpha = 0.1f)),
             ) {
-                notice.icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+                notice.icon?.let { Image(it, notice.app, Modifier.fillMaxSize()) }
             }
             Spacer(Modifier.width(8.dp))
             Text(
@@ -158,8 +162,10 @@ fun NoticeDetail(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    onClickLabel = "Open notification",
                     onClick = onOpen,
-                ),
+                )
+                .a11yLabel("Open ${notice.app} notification"),
         ) {
             Text(
                 notice.title.ifBlank { notice.app },
@@ -177,7 +183,7 @@ fun NoticeDetail(
                 Spacer(Modifier.height(10.dp))
                 Image(
                     bitmap = picture,
-                    contentDescription = null,
+                    contentDescription = "Notification image from ${notice.app}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -214,35 +220,31 @@ fun NoticeDetail(
                         inner()
                     },
                 )
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (draft.isBlank()) style.text.copy(alpha = 0.15f) else IosBlue)
-                        .clickable(enabled = draft.isNotBlank()) {
-                            if (runAction(reply, draft.trim())) onDone()
-                        },
-                    contentAlignment = Alignment.Center,
+                AccessibleIconButton(
+                    label = "Send reply",
+                    visualSize = 32.dp,
+                    enabled = draft.isNotBlank(),
+                    background = if (draft.isBlank()) style.text.copy(alpha = 0.15f) else IosBlue,
+                    onClick = {
+                        if (runAction(reply, draft.trim())) onDone()
+                    },
                 ) { Text("\u2191", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
             }
         } else if (notice.actions.isNotEmpty() && !notice.previewHidden) {
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 notice.actions.forEach { action ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(style.text.copy(alpha = 0.10f))
-                            .clickable {
-                                if (action.isReply) {
-                                    replying = action
-                                } else if (runAction(action, null)) {
-                                    onDone()
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
+                    AccessibleTextButton(
+                        label = action.title,
+                        modifier = Modifier.weight(1f),
+                        background = style.text.copy(alpha = 0.10f),
+                        onClick = {
+                            if (action.isReply) {
+                                replying = action
+                            } else if (runAction(action, null)) {
+                                onDone()
+                            }
+                        },
                     ) {
                         Text(
                             action.title,
@@ -251,7 +253,7 @@ fun NoticeDetail(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }
@@ -281,13 +283,11 @@ fun NoticeDetail(
 
 @Composable
 private fun MuteButton(label: String, style: CardStyle, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(style.text.copy(alpha = 0.07f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    AccessibleTextButton(
+        label = label,
+        modifier = modifier,
+        background = style.text.copy(alpha = 0.07f),
+        onClick = onClick,
     ) {
         Text(
             "\uD83D\uDD15 $label",
@@ -328,8 +328,10 @@ fun NoticePreviewOverlay(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onClickLabel = "Dismiss notification preview",
                 onClick = onDismiss,
             )
+            .a11yLabel("Dismiss notification preview")
             .statusBarsPadding()
             .imePadding()
             .padding(horizontal = 14.dp),

@@ -47,7 +47,14 @@ import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.R
 import com.liquidglass.suite.ui.BlurArea
 import com.liquidglass.suite.ui.GlassArea
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.UiPrefs
+import com.liquidglass.suite.ui.a11yClickAction
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 
 /**
  * iOS Today View: swipe right from the first page. A search field on top and
@@ -169,6 +176,19 @@ private fun TodayWidget(
             .width(width)
             .height(height)
             .graphicsLayer { rotationZ = wiggle }
+            .a11yClickAction(
+                label = "${widget.kind.title} widget",
+                enabled = !editing,
+                action = onOpen,
+            )
+            .semantics {
+                if (!editing) {
+                    onLongClick = {
+                        onLongPress()
+                        true
+                    }
+                }
+            }
             .pointerInput(widget.id, editing) {
                 detectTapGestures(
                     onTap = { if (!editing) onOpen() },
@@ -180,16 +200,14 @@ private fun TodayWidget(
             HomeWidgetView(widget, data, clear, Modifier.fillMaxSize())
         }
         if (editing) {
-            Box(
-                Modifier
-                    .padding(start = 2.dp, top = 2.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF5A5A60).copy(alpha = 0.94f))
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
+            AccessibleIconButton(
+                label = "Remove ${widget.kind.title} widget",
+                visualSize = 24.dp,
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                background = Color(0xFF5A5A60).copy(alpha = 0.94f),
+                onClick = onRemove,
             ) {
-                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(painterResource(R.drawable.ic_cc_remove), null, tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -197,6 +215,7 @@ private fun TodayWidget(
 
 @Composable
 private fun todayWiggle(seed: Int): Float {
+    if (UiPrefs.simple) return 0f
     val transition = rememberInfiniteTransition(label = "todayJiggle")
     val angle by transition.animateFloat(
         initialValue = if (seed % 2 == 0) -0.8f else 0.8f,
@@ -213,9 +232,10 @@ internal fun TodaySearchField(onClick: () -> Unit, placeholder: String = "Search
     Row(
         Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(48.dp)
             .glass(corner = 20.dp, tint = Color.White.copy(alpha = 0.10f))
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = placeholder, onClick = onClick)
+            .a11yLabel(placeholder)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -247,16 +267,17 @@ internal fun MagnifyingGlass(color: Color, size: Dp) {
 
 @Composable
 private fun TodayPill(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = Color.White,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.18f))
-            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-    )
+    AccessibleTextButton(
+        label = label,
+        onClick = onClick,
+        background = Color.White.copy(alpha = 0.18f),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 7.dp),
+        )
+    }
 }

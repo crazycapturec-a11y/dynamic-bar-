@@ -104,7 +104,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -112,6 +116,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleIconButton
 import androidx.compose.runtime.CompositionLocalProvider
 import com.liquidglass.suite.ui.Backdrop
 import com.liquidglass.suite.ui.BackdropArea
@@ -135,6 +140,7 @@ import com.liquidglass.suite.ui.ControlCenter
 import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.FrostedLayer
 import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.ui.UiPrefs
 import com.liquidglass.suite.ui.WallpaperBlurEffect
 import com.liquidglass.suite.ui.motionBlur
 
@@ -148,6 +154,7 @@ private enum class HomePanel { None, Notification, Control }
 fun HomeScreen(onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val simpleUi = UiPrefs.simple
 
     LaunchedEffect(Unit) {
         AppRepository.load(context)
@@ -285,8 +292,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val launchZoom = remember { Animatable(0f) }
     val homeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val launches by HomeSignals.launches.collectAsState()
-    LaunchedEffect(launches) {
-        if (launches == 0) return@LaunchedEffect
+    LaunchedEffect(launches, simpleUi) {
+        if (launches == 0 || simpleUi) return@LaunchedEffect
         launchZoom.animateTo(1f, tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         // The app did not open (or was very quick to close): settle back.
         kotlinx.coroutines.delay(1_200)
@@ -469,14 +476,14 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 .blur(panelBlur)
                 .graphicsLayer {
                     // Back from an app: settle in from a slight zoom (iOS).
-                    val z = returnZoom.value
+                    val z = if (simpleUi) 1f else returnZoom.value
                     // Opening an app: the icons zoom past you and blur (iOS).
-                    val l = launchZoom.value
+                    val l = if (simpleUi) 0f else launchZoom.value
                     val sc = (1.08f - 0.08f * z) * (1f + 0.14f * l)
                     scaleX = sc
                     scaleY = sc
                     alpha = (0.35f + 0.65f * z) * (1f - 0.45f * l)
-                    motionBlur(maxOf(1f - z, l), 18.dp)
+                    motionBlur(if (simpleUi) 0f else maxOf(1f - z, l), 18.dp)
                     // A pulled panel pushes the icons back a touch.
                     val back = 1f - 0.04f * frostLevel
                     scaleX *= back
@@ -634,7 +641,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(48.dp)
                     .graphicsLayer { alpha = bottomLevel },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1079,19 +1086,18 @@ private fun GridItem(
     ) {
         content()
         if (editing && removable) {
-            Box(
-                Modifier
+            AccessibleIconButton(
+                label = "Remove",
+                visualSize = 22.dp,
+                modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = if (isWidget) 2.dp else 6.dp, top = if (isWidget) 2.dp else 4.dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFF4F4F6))
-                    .shadow(2.dp, CircleShape)
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
+                    .shadow(2.dp, CircleShape),
+                background = Color(0xFFF4F4F6),
+                onClick = onRemove,
             ) {
                 // iOS badge: a light circle with a grey minus.
-                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color(0xFF6C6C70), modifier = Modifier.size(14.dp))
+                Icon(painterResource(R.drawable.ic_cc_remove), contentDescription = null, tint = Color(0xFF6C6C70), modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -1100,6 +1106,7 @@ private fun GridItem(
 /** The iOS jiggle: a quick rotation back and forth, slightly out of step per item. */
 @Composable
 private fun rememberWiggle(seed: Int, degrees: Float): Float {
+    if (UiPrefs.simple) return 0f
     val transition = rememberInfiniteTransition(label = "jiggle")
     val angle by transition.animateFloat(
         initialValue = if (seed % 2 == 0) -degrees else degrees,
@@ -1232,6 +1239,21 @@ internal fun AppCell(
                     onLongPress(app)
                 },
             )
+        }
+        .semantics {
+            contentDescription = app.label
+            role = Role.Button
+            if (!editing) {
+                onClick = {
+                    onLaunch(app)
+                    true
+                }
+                onLongClick = {
+                    PressedIcon.rect = bounds
+                    onLongPress(app)
+                    true
+                }
+            }
         },
     ) {
         Box {
@@ -1331,11 +1353,26 @@ private fun FolderCell(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val openFolder = onClick
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.pointerInput(folder.id, editing) {
             if (editing) return@pointerInput
-            detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+            detectTapGestures(onTap = { openFolder() }, onLongPress = { onLongPress() })
+        }
+        .semantics {
+            contentDescription = folder.name
+            role = Role.Button
+            if (!editing) {
+                onClick = {
+                    openFolder()
+                    true
+                }
+                onLongClick = {
+                    onLongPress()
+                    true
+                }
+            }
         },
     ) {
         Box {
@@ -1412,7 +1449,12 @@ private fun EditPill(label: String, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.24f))
             .border(0.6.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
             .padding(horizontal = 18.dp, vertical = 7.dp),
     )
 }
@@ -1424,7 +1466,12 @@ private fun MenuItem(label: String, icon: Int?, color: Color = Color.White, onCl
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1497,14 +1544,20 @@ private fun PageDots(page: Int, count: Int) {
 private fun SearchPill(onClick: () -> Unit) {
     Box(
         Modifier
-            .height(32.dp)
-            .width(46.dp)
-            .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f))
-            .clickable(onClick = onClick)
+            .size(48.dp)
+            .clickable(role = Role.Button, onClickLabel = "Search", onClick = onClick)
             .semantics { contentDescription = "Search" },
         contentAlignment = Alignment.Center,
     ) {
-        MagnifyingGlass(Color.White.copy(alpha = 0.92f), 15.dp)
+        Box(
+            Modifier
+                .height(32.dp)
+                .width(46.dp)
+                .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MagnifyingGlass(Color.White.copy(alpha = 0.92f), 15.dp)
+        }
     }
 }
 
@@ -1518,9 +1571,11 @@ private fun SetDefaultChip(onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(EditBarHeight).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
         Row(
             Modifier
+                .heightIn(min = 48.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.16f))
-                .clickable(onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = "Set as home app", onClick = onClick)
+                .semantics { contentDescription = "Set as home app" }
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -19,12 +19,15 @@ import kotlinx.coroutines.launch
  * Android's animator duration scale.
  */
 internal object NormalMotion : MotionDurationScale {
-    override val scaleFactor: Float = 1f
+    /** Simple UI uses the platform's immediate-animation behaviour everywhere. */
+    override val scaleFactor: Float
+        get() = if (UiPrefs.simple) 0f else 1f
 }
 
 /**
- * Like `setContent`, but the screen gets its own [Recomposer] whose animation
- * clock always runs at normal speed.
+ * Like `setContent`, but the screen gets its own [Recomposer] with an explicit
+ * animation clock. Full UI runs at normal speed; Simple UI uses immediate
+ * animation instead of relying on the device's accessibility setting.
  *
  * Android lets the animator duration scale be 0, which Samsung does in power
  * saving and which Accessibility → "Remove animations" also does. Compose reads
