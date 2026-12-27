@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -248,6 +250,13 @@ fun Modifier.glass(
     val backdrop = LocalBackdrop.current
     val style = LocalGlassStyle.current
     val density = LocalDensity.current
+    if (UiPrefs.simple) {
+        val simpleShape = if (circle) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(corner)
+        return@composed this
+            .clip(simpleShape)
+            .background(tint)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), simpleShape)
+    }
     var relative by remember { mutableStateOf<Offset?>(null) }
     // Typed Any so older Android versions never see the RuntimeShader class outside the SDK checks.
     val shader: Any? = remember(style.liquid) {

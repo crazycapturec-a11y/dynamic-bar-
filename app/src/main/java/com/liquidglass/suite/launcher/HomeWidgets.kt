@@ -58,6 +58,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.liquidglass.suite.R
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
 import com.liquidglass.suite.dynamicbar.Artwork
 import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.IslandController
@@ -490,22 +492,22 @@ private fun MusicWidget(size: WidgetSize, music: IslandContent.Music?) {
 
 @Composable
 private fun PlayPill(playing: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.22f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val label = if (playing) "Pause" else "Play"
+    AccessibleTextButton(
+        label = label,
+        onClick = onClick,
+        background = Color.White.copy(alpha = 0.22f),
     ) {
-        Icon(
-            painterResource(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play),
-            null,
-            tint = Color.White,
-            modifier = Modifier.size(13.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(if (playing) "Pause" else "Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(if (playing) R.drawable.ic_cc_pause else R.drawable.ic_cc_play),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -520,21 +522,25 @@ private fun MusicControls(playing: Boolean, enabled: Boolean, onPlay: () -> Unit
 
 @Composable
 private fun ControlGlyph(icon: Int, size: Dp, enabled: Boolean, onClick: () -> Unit) {
-    Icon(
-        painterResource(icon),
-        null,
-        tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
-        modifier = Modifier
-            .size(size + 12.dp)
-            .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(6.dp),
-    )
+    val label = when (icon) {
+        R.drawable.ic_cc_previous -> "Previous"
+        R.drawable.ic_cc_next -> "Next"
+        R.drawable.ic_cc_pause -> "Pause"
+        else -> "Play"
+    }
+    AccessibleIconButton(
+        label = label,
+        visualSize = size + 12.dp,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
+            modifier = Modifier.size(size),
+        )
+    }
 }
 
 @Composable

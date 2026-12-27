@@ -12,6 +12,7 @@ import com.liquidglass.suite.notify.SummaryStore
 import com.liquidglass.suite.standby.StandByPrefs
 import com.liquidglass.suite.ui.ControlCenterPrefs
 import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.ui.UiPrefs
 import com.liquidglass.suite.weather.WeatherRepo
 
 /** Loads the saved settings before any activity or service needs them. */
@@ -31,6 +32,7 @@ class SuiteApplication : Application() {
         com.liquidglass.suite.notify.SmartPrefs.init(this)
         com.liquidglass.suite.notify.NoticeHistory.load(this)
         GlassPrefs.init(this)
+        UiPrefs.init(this)
         ControlCenterPrefs.init(this)
         LockStyle.init(this)
         Clutter.init(this)

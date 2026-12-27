@@ -68,6 +68,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.PulsingDot
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.A11yTouchTarget
+import com.liquidglass.suite.ui.a11ySlider
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -108,6 +112,19 @@ internal enum class GlyphKind {
     StarFilled,
     /** ✕ (timer cancel, like iPhone). */
     Close,
+}
+
+internal fun glyphAccessibilityLabel(kind: GlyphKind): String = when (kind) {
+    GlyphKind.Prev -> "Previous"
+    GlyphKind.Next -> "Next"
+    GlyphKind.Play -> "Play"
+    GlyphKind.Pause -> "Pause"
+    GlyphKind.Answer -> "Answer call"
+    GlyphKind.Decline -> "Decline call"
+    GlyphKind.Close -> "Close"
+    GlyphKind.AirPlay -> "Audio output"
+    GlyphKind.Star, GlyphKind.StarFilled -> "Favourite"
+    else -> kind.name
 }
 
 @Composable
@@ -415,19 +432,14 @@ internal fun RoundButton(
     diameter: Dp,
     background: Color,
     iconColor: Color = Color.White,
+    label: String = glyphAccessibilityLabel(kind),
     onClick: () -> Unit,
 ) {
-    Box(
-        Modifier
-            .size(diameter)
-            .clip(CircleShape)
-            .background(background)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    AccessibleIconButton(
+        label = label,
+        visualSize = diameter,
+        background = background,
+        onClick = onClick,
     ) {
         Glyph(kind, iconColor, diameter * 0.46f)
     }
@@ -435,28 +447,22 @@ internal fun RoundButton(
 
 @Composable
 internal fun Pill(text: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 13.dp, vertical = 6.dp),
+    AccessibleTextButton(
+        label = if (text == "Open") "Open notification" else text,
+        onClick = onClick,
+        background = Color.White.copy(alpha = 0.14f),
     ) {
         Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-internal fun Artwork(bitmap: ImageBitmap?, size: Dp, radius: Dp) {
+internal fun Artwork(bitmap: ImageBitmap?, size: Dp, radius: Dp, description: String? = null) {
     val shape = RoundedCornerShape(radius)
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
-            contentDescription = null,
+            contentDescription = description,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(size).clip(shape),
         )
@@ -576,7 +582,10 @@ internal fun ScrubBar(position: Long, duration: Long, color: Color, onSeek: (Lon
     Box(
         Modifier
             .fillMaxWidth()
-            .height(16.dp)
+            .height(A11yTouchTarget)
+            .a11ySlider("Playback position", fraction, { next ->
+                if (duration > 0) onSeek((duration * next).toLong())
+            })
             .pointerInput(duration) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->

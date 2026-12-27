@@ -82,7 +82,15 @@ import com.liquidglass.suite.notify.NotifyPrefs
 import com.liquidglass.suite.notify.Verdict
 import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.LocalBackdrop
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -497,28 +505,26 @@ private fun CentreHeading() {
             label = "clearAll",
         ) { asking ->
             if (asking) {
-                Box(
-                    Modifier
-                        .glass(corner = 17.dp, tint = Color.White.copy(alpha = 0.16f), clear = true)
-                        .clickable {
-                            confirm = false
-                            NotificationRelay.clearAll()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                AccessibleTextButton(
+                    label = "Confirm clear all notifications",
+                    background = Color.White.copy(alpha = 0.16f),
+                    onClick = {
+                        confirm = false
+                        NotificationRelay.clearAll()
+                    },
                 ) {
                     Text("Clear", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .glass(circle = true, tint = Color.White.copy(alpha = 0.12f), clear = true)
-                        .clickable { confirm = true },
-                    contentAlignment = Alignment.Center,
+                AccessibleIconButton(
+                    label = "Clear all notifications",
+                    visualSize = 34.dp,
+                    background = Color.White.copy(alpha = 0.12f),
+                    onClick = { confirm = true },
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_cc_close),
-                        contentDescription = "Clear all notifications",
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(13.dp),
                     )
@@ -538,7 +544,12 @@ private fun BottomBar(context: Context) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassButton(R.drawable.ic_cc_torch, "Torch", active = torchOn) {
+        GlassButton(
+            R.drawable.ic_cc_torch,
+            "Torch",
+            active = torchOn,
+            stateDescription = if (torchOn) "On" else "Off",
+        ) {
             if (!QuickSettings.hasTorch(context)) {
                 Toast.makeText(context, "Flashlight is not available", Toast.LENGTH_SHORT).show()
             } else {
@@ -564,7 +575,13 @@ private fun BottomBar(context: Context) {
 
 /** iOS 26 lock-screen button: a clear glass lens that swells under the finger. */
 @Composable
-private fun GlassButton(@DrawableRes icon: Int, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun GlassButton(
+    @DrawableRes icon: Int,
+    label: String,
+    active: Boolean = false,
+    stateDescription: String? = null,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 1.15f else 1f, spring(0.55f, 500f), label = "glassButton")
@@ -580,12 +597,24 @@ private fun GlassButton(@DrawableRes icon: Int, label: String, active: Boolean =
         base.glass(circle = true, tint = Color.Black.copy(alpha = 0.10f), clear = true)
     }
     Box(
-        styled.clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        styled
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                if (stateDescription != null) this.stateDescription = stateDescription
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(icon),
-            contentDescription = label,
+            contentDescription = null,
             tint = if (active) Color(0xFF1C1C1E) else Color.White,
             modifier = Modifier.size(22.dp),
         )

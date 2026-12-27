@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.R
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11ySlider
 
 private val PanelShape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
 private val Selected = Color.White
@@ -113,7 +121,11 @@ fun ClockCustomiseSheet(onClose: () -> Unit, onMore: () -> Unit, modifier: Modif
                         .clip(RoundedCornerShape(18.dp))
                         .background(if (chosen) Color.White.copy(alpha = 0.22f) else Tile)
                         .border(2.dp, if (chosen) Selected else Color.Transparent, RoundedCornerShape(18.dp))
-                        .clickable { LockStyle.setFont(option) },
+                        .clickable(role = Role.Tab, onClickLabel = option.name) { LockStyle.setFont(option) }
+                        .semantics {
+                            contentDescription = option.name
+                            this.selected = chosen
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("12", color = Color.White, fontSize = 32.sp, fontFamily = family)
@@ -128,6 +140,7 @@ fun ClockCustomiseSheet(onClose: () -> Unit, onMore: () -> Unit, modifier: Modif
             track = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.85f))),
             leading = "A",
             trailing = "A",
+            label = "Font weight",
         )
 
         Spacer(Modifier.height(18.dp))
@@ -154,13 +167,17 @@ fun ClockCustomiseSheet(onClose: () -> Unit, onMore: () -> Unit, modifier: Modif
                 val chosen = hue < 0f && index == colorIndex
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
                         .border(2.5.dp, if (chosen) Selected else Color.Transparent, CircleShape)
                         .padding(5.dp)
                         .clip(CircleShape)
                         .background(color)
-                        .clickable { LockStyle.setColor(index) },
+                        .clickable(role = Role.Button, onClickLabel = "Colour ${index + 1}") { LockStyle.setColor(index) }
+                        .semantics {
+                            contentDescription = "Colour ${index + 1}"
+                            this.selected = chosen
+                        },
                 )
             }
         }
@@ -173,6 +190,7 @@ fun ClockCustomiseSheet(onClose: () -> Unit, onMore: () -> Unit, modifier: Modif
             leading = null,
             trailing = null,
             showThumb = hue >= 0f,
+            label = "Clock colour hue",
         )
         Spacer(Modifier.height(6.dp))
     }
@@ -180,27 +198,25 @@ fun ClockCustomiseSheet(onClose: () -> Unit, onMore: () -> Unit, modifier: Modif
 
 @Composable
 private fun PanelButton(icon: Int, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    AccessibleIconButton(
+        label = label,
+        visualSize = 36.dp,
+        background = Color.White.copy(alpha = 0.14f),
+        onClick = onClick,
     ) {
-        Icon(painterResource(icon), label, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
 private fun Segment(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .clip(CircleShape)
-            .background(if (selected) Color.White.copy(alpha = 0.28f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
-        contentAlignment = Alignment.Center,
+    AccessibleTextButton(
+        label = text,
+        modifier = modifier,
+        role = Role.Tab,
+        selected = selected,
+        background = if (selected) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+        onClick = onClick,
     ) {
         Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -215,6 +231,7 @@ private fun PanelSlider(
     leading: String?,
     trailing: String?,
     showThumb: Boolean = true,
+    label: String = "Clock adjustment",
 ) {
     val onChange by rememberUpdatedState(onValueChange)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -225,7 +242,8 @@ private fun PanelSlider(
         Canvas(
             Modifier
                 .weight(1f)
-                .height(30.dp)
+                .height(48.dp)
+                .a11ySlider(label, value, onValueChange)
                 .pointerInput(Unit) {
                     detectTapGestures { offset -> onChange((offset.x / size.width).coerceIn(0f, 1f)) }
                 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +64,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.UiPrefs
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,6 +92,7 @@ internal fun AppLibraryView(
     onLongPress: (AppEntry) -> Unit,
 ) {
     val context = LocalContext.current
+    val simpleUi = UiPrefs.simple
     val launches by HomePrefs.launches.collectAsState()
     var info by remember { mutableStateOf<Map<String, LibraryInfo>>(emptyMap()) }
     LaunchedEffect(apps) {
@@ -96,9 +105,17 @@ internal fun AppLibraryView(
     var openFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     BackHandler(enabled = openFolder != null) { openFolder = null }
     BackHandler(enabled = searching && openFolder == null) { searching = false }
+    LaunchedEffect(simpleUi) {
+        if (simpleUi) {
+            searching = false
+            openFolder = null
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
-        if (searching) {
+        if (simpleUi) {
+            LibrarySearch(apps, style, onLaunch, onLongPress, onCancel = {}, simple = true)
+        } else if (searching) {
             LibrarySearch(apps, style, onLaunch, onLongPress, onCancel = { searching = false })
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -182,12 +199,18 @@ private fun LibraryTile(
                                 when {
                                     cluster -> MiniCluster(folder.apps.drop(3).take(4), big, style, onOpen)
                                     app != null -> Box(
-                                        Modifier.combinedClickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = { onLaunch(app) },
-                                            onLongClick = { onLongPress(app) },
-                                        )
+                                        Modifier
+                                            .combinedClickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClickLabel = app.label,
+                                                onClick = { onLaunch(app) },
+                                                onLongClick = { onLongPress(app) },
+                                            )
+                                            .semantics {
+                                                contentDescription = app.label
+                                                role = Role.Button
+                                            }
                                     ) { AppIcon(app, big, style) }
                                 }
                             }
@@ -217,8 +240,10 @@ private fun MiniCluster(apps: List<AppEntry>, size: Dp, style: IconStyle, onOpen
         Modifier.size(size).clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
+            role = Role.Button,
+            onClickLabel = "Open folder",
             onClick = onOpen,
-        ),
+        ).a11yLabel("Open folder"),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         for (row in 0 until 2) {
@@ -250,8 +275,10 @@ private fun LibraryFolderSheet(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onClickLabel = "Close folder",
                 onClick = onClose,
-            ),
+            )
+            .a11yLabel("Close folder"),
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
@@ -265,19 +292,22 @@ private fun LibraryFolderSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    if (editing) "Done" else "Move Apps",
-                    color = Color(0xFF0A84FF),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            editing = !editing
-                            moving = null
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                val actionLabel = if (editing) "Done" else "Move Apps"
+                AccessibleTextButton(
+                    label = actionLabel,
+                    background = Color.Transparent,
+                    onClick = {
+                        editing = !editing
+                        moving = null
+                    },
+                ) {
+                    Text(
+                        actionLabel,
+                        color = Color(0xFF0A84FF),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             if (editing) {
                 Text(
@@ -348,8 +378,10 @@ private fun MoveSheet(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onClickLabel = "Dismiss",
                 onClick = onDismiss,
-            ),
+            )
+            .a11yLabel("Dismiss"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -382,7 +414,9 @@ private fun MoveSheet(
                         fontSize = 16.sp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPick(category) }
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button, onClickLabel = category.title) { onPick(category) }
+                            .a11yLabel(category.title + if (here) ", selected" else "")
                             .padding(horizontal = 18.dp, vertical = 11.dp),
                     )
                 }
@@ -391,10 +425,12 @@ private fun MoveSheet(
                         "Sort Automatically",
                         color = Color(0xFFFF9F0A),
                         fontSize = 16.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(null) }
-                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(role = Role.Button, onClickLabel = "Sort automatically") { onPick(null) }
+                                .a11yLabel("Sort automatically")
+                                .padding(horizontal = 18.dp, vertical = 11.dp),
                     )
                 }
             }
@@ -411,13 +447,16 @@ private fun LibrarySearch(
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
     onCancel: () -> Unit,
+    simple: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        runCatching { focus.requestFocus() }
-        keyboard?.show()
+    LaunchedEffect(simple) {
+        if (!simple) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
     val shown = remember(apps, query) {
         val q = query.trim().lowercase()
@@ -433,8 +472,8 @@ private fun LibrarySearch(
             Row(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .glass(corner = 20.dp, tint = Color.White.copy(alpha = 0.12f))
+                    .height(48.dp)
+                    .glass(corner = 24.dp, tint = Color.White.copy(alpha = 0.12f))
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -453,17 +492,21 @@ private fun LibrarySearch(
                     )
                 }
             }
-            Text(
-                "Cancel",
-                color = Color.White,
-                fontSize = 16.sp,
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .clickable {
-                        keyboard?.hide()
-                        onCancel()
-                    },
-            )
+            if (!simple) {
+                Text(
+                    "Cancel",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(start = 12.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Cancel") {
+                            keyboard?.hide()
+                            onCancel()
+                        }
+                        .a11yLabel("Cancel"),
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         LazyColumn(Modifier.fillMaxSize()) {
@@ -482,13 +525,16 @@ private fun LibrarySearch(
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .combinedClickable(
+                                    onClickLabel = app.label,
                                     onClick = {
                                         keyboard?.hide()
                                         onLaunch(app)
                                     },
                                     onLongClick = { onLongPress(app) },
                                 )
+                                .a11yLabel(app.label)
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

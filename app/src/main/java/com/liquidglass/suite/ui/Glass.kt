@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -58,6 +59,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -105,7 +112,14 @@ fun Modifier.liquidGlass(
     fill: Float = 0.10f,
     border: Float = 0.50f,
     elevation: Dp = 20.dp,
-): Modifier = this
+): Modifier {
+    if (UiPrefs.simple) {
+        return this
+            .clip(shape)
+            .background(Color.White.copy(alpha = fill.coerceIn(0f, 0.35f)))
+            .border(1.dp, Color.White.copy(alpha = border.coerceIn(0f, 1f) * 0.55f), shape)
+    }
+    return this
     .shadow(
         elevation = elevation,
         shape = shape,
@@ -140,9 +154,17 @@ fun Modifier.liquidGlass(
             ),
         )
     }
+}
 
 @Composable
 fun LiquidBackground(modifier: Modifier = Modifier) {
+    // Do not even start an infinite transition in Simple UI. Keeping the
+    // transition alive while merely freezing its values still wakes the frame
+    // clock on every screen.
+    if (UiPrefs.simple) {
+        LiquidBackgroundCanvas(modifier, 0f, 0f, 0f)
+        return
+    }
     val transition = rememberInfiniteTransition(label = "liquid-background")
     val a by transition.animateFloat(
         0f, 6.28318f,
@@ -159,7 +181,11 @@ fun LiquidBackground(modifier: Modifier = Modifier) {
         infiniteRepeatable(tween(21000, easing = LinearEasing), RepeatMode.Restart),
         label = "c",
     )
+    LiquidBackgroundCanvas(modifier, a, b, c)
+}
 
+@Composable
+private fun LiquidBackgroundCanvas(modifier: Modifier, a: Float, b: Float, c: Float) {
     Canvas(modifier.blur(72.dp)) {
         drawRect(Color(0xFF05070F))
         val w = size.width
@@ -216,25 +242,13 @@ fun GlassChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background by animateColorAsState(
-        if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
-        label = "chipBackground",
-    )
-    val rim by animateColorAsState(
-        if (selected) Color.White.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.16f),
-        label = "chipRim",
-    )
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(background)
-            .border(1.dp, rim, CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 15.dp, vertical = 9.dp),
+    AccessibleTextButton(
+        label = text,
+        modifier = modifier,
+        selected = selected,
+        role = Role.Tab,
+        background = if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
+        onClick = onClick,
     ) {
         Text(
             text = text,
@@ -275,6 +289,7 @@ fun GlassButton(
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -290,7 +305,17 @@ fun GlassButton(
                 }
             )
             .border(1.dp, Color.White.copy(alpha = if (primary) 0.38f else 0.20f), CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = text,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = text
+                role = Role.Button
+            }
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -309,6 +334,7 @@ fun GlassSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    label: String = "Toggle",
 ) {
     val position by animateFloatAsState(
         if (checked) 1f else 0f,
@@ -318,33 +344,48 @@ fun GlassSwitch(
     Box(
         modifier = modifier
             .width(52.dp)
-            .height(31.dp)
-            .clip(CircleShape)
-            .background(
-                if (checked) {
-                    Brush.horizontalGradient(listOf(Glass.Cyan.copy(alpha = 0.9f), Glass.Violet.copy(alpha = 0.95f)))
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f))
-                    )
-                }
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Switch,
+                onClickLabel = label,
             ) { onCheckedChange(!checked) }
-            .padding(3.dp),
+            .semantics {
+                this.toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                role = Role.Switch
+                contentDescription = label
+            }
+            .padding(vertical = (A11yTouchTarget - 31.dp) / 2),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .fillMaxHeight()
-                .size(25.dp)
-                .offset(x = 21.dp * position)
+                .width(52.dp)
+                .height(31.dp)
                 .clip(CircleShape)
-                .background(Color.White)
-                .shadow(4.dp, CircleShape),
-        )
+                .background(
+                    if (checked) {
+                        Brush.horizontalGradient(listOf(Glass.Cyan.copy(alpha = 0.9f), Glass.Violet.copy(alpha = 0.95f)))
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f))
+                        )
+                    }
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .padding(3.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .size(25.dp)
+                    .offset(x = 21.dp * position)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .shadow(4.dp, CircleShape),
+            )
+        }
     }
 }
 
@@ -366,7 +407,8 @@ fun LiquidSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(A11yTouchTarget)
+                .a11ySlider(label, value, onValueChange)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val trackWidth = size.width.toFloat().coerceAtLeast(1f)
@@ -416,6 +458,13 @@ fun LiquidSlider(
 
 @Composable
 fun PulsingDot(color: Color, diameter: Dp) {
+    if (UiPrefs.simple) {
+        Canvas(Modifier.size(diameter * 2.2f)) {
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color, radius = size.minDimension * 0.21f, center = centre)
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "pulse")
     val t by transition.animateFloat(
         0f, 1f,

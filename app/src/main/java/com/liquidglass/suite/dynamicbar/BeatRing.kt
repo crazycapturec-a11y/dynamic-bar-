@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.liquidglass.suite.ui.UiPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,8 +49,9 @@ object ScreenState {
 @Composable
 internal fun rememberFrameMillis(active: Boolean): State<Long> {
     val screenOn by ScreenState.on.collectAsState()
+    val simple = UiPrefs.simple
     val clock = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
-    val running = active && screenOn
+    val running = active && screenOn && !simple
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         while (true) {

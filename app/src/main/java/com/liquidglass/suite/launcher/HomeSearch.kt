@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.dynamicbar.AiApps
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.WindowBlur
 
@@ -159,6 +163,7 @@ internal fun SpotlightSearch(
                         indication = null,
                         onClick = { runCatching { focus.requestFocus() }; keyboard?.show() },
                     )
+                    .a11yLabel(placeholder)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -182,27 +187,26 @@ internal fun SpotlightSearch(
                     },
                 )
                 if (query.isNotEmpty()) {
-                    Box(
-                        Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.35f))
-                            .clickable { query = "" },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("\u00D7", color = Color.Black.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    AccessibleIconButton(
+                        label = "Clear search",
+                        visualSize = 20.dp,
+                        background = Color.White.copy(alpha = 0.35f),
+                        onClick = { query = "" },
+                    ) {
+                        Text("\u00D7", color = Color.Black.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
                 } else {
-                    MicGlyph(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                keyboard?.hide()
-                                openVoice(context)
-                                onDismiss()
-                            }
-                            .padding(2.dp),
-                        Color.White.copy(alpha = 0.75f),
-                    )
+                    AccessibleIconButton(
+                        label = "Voice search",
+                        visualSize = 22.dp,
+                        onClick = {
+                            keyboard?.hide()
+                            openVoice(context)
+                            onDismiss()
+                        },
+                    ) {
+                        MicGlyph(Modifier.size(22.dp), Color.White.copy(alpha = 0.75f))
+                    }
                 }
             }
 
@@ -241,7 +245,10 @@ internal fun SpotlightSearch(
                                 "Clear",
                                 color = Color(0xFF0A84FF),
                                 fontSize = 14.sp,
-                                modifier = Modifier.clickable { HomePrefs.clearRecentSearches() },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable(role = Role.Button, onClickLabel = "Clear recent searches") { HomePrefs.clearRecentSearches() }
+                                    .a11yLabel("Clear recent searches"),
                             )
                         }
                         recent.forEach { item ->
@@ -334,7 +341,9 @@ private fun ResultRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = title, onClick = onClick)
+            .a11yLabel(if (subtitle == null) title else "$title, $subtitle")
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -134,7 +134,6 @@ internal class CallBar(private val context: Context) {
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
         if (runCatching { manager.addView(v, layout) }.isSuccess) {
             view = v

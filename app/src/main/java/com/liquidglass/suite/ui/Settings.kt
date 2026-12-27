@@ -248,6 +248,7 @@ fun LiquidGlassApp() {
 
     // Settings → App style: every screen recolours at once.
     val appStyle by IslandPrefs.appStyle.collectAsState()
+    val simpleUi = UiPrefs.simple
     LaunchedEffect(appStyle) { SetUi.style = appStyle }
 
     Box(Modifier.fillMaxSize().background(SetUi.BgBottom)) {
@@ -257,16 +258,20 @@ fun LiquidGlassApp() {
             // Futuristic page change: the new page zooms up out of the glass
             // while the old one swells and fades, with a short slide for direction.
             transitionSpec = {
-                val deeper = targetState.depth > initialState.depth
-                (
-                    slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 320f)) { if (deeper) it / 3 else -it / 3 } +
-                        scaleIn(spring(dampingRatio = 0.72f, stiffness = 280f), initialScale = 0.9f) +
-                        fadeIn(tween(260))
-                    ) togetherWith (
-                    scaleOut(tween(220), targetScale = 1.06f) +
-                        slideOutHorizontally(tween(260)) { if (deeper) -it / 5 else it / 5 } +
-                        fadeOut(tween(180))
-                    )
+                if (simpleUi) {
+                    fadeIn(tween(120)) togetherWith fadeOut(tween(100))
+                } else {
+                    val deeper = targetState.depth > initialState.depth
+                    (
+                        slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 320f)) { if (deeper) it / 3 else -it / 3 } +
+                            scaleIn(spring(dampingRatio = 0.72f, stiffness = 280f), initialScale = 0.9f) +
+                            fadeIn(tween(260))
+                        ) togetherWith (
+                        scaleOut(tween(220), targetScale = 1.06f) +
+                            slideOutHorizontally(tween(260)) { if (deeper) -it / 5 else it / 5 } +
+                            fadeOut(tween(180))
+                        )
+                }
             },
             label = "settingsPage",
         ) { shown ->
@@ -370,6 +375,7 @@ private fun MainPage(
     val notices by IslandPrefs.notices.collectAsState()
     val noticeTime by IslandPrefs.noticeTime.collectAsState()
     val appStyle by IslandPrefs.appStyle.collectAsState()
+    val simpleUi = UiPrefs.simple
 
     // Live numbers for the stats row.
     val music by IslandPrefs.music.collectAsState()
@@ -419,7 +425,8 @@ private fun MainPage(
             UpdateBanner()
 
             // Once after each update: a short follow card with a Skip.
-            FollowBanner()
+            // Simple UI removes this promotional card, not any app feature.
+            if (!simpleUi) FollowBanner()
 
             // Hero: the living orb, the island's state and the master switch.
             Row(
@@ -469,6 +476,7 @@ private fun MainPage(
                 Spacer(Modifier.width(8.dp))
                 IosSwitch(
                     checked = on,
+                    label = "Island",
                     onCheckedChange = { turnOn ->
                         when {
                             !turnOn -> IslandService.stop(actions.context)
@@ -502,11 +510,13 @@ private fun MainPage(
                     actions.toast("Everything is on")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(featuresOn, "Features on", Modifier.weight(1f))
-                StatCard(liveNow, "Live now", Modifier.weight(1f))
-                StatCard(if (missing == 0) 100 else ((3 - missing).coerceAtLeast(0) * 100 / 3), "Permissions", Modifier.weight(1f), suffix = "%")
+            if (!simpleUi) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard(featuresOn, "Features on", Modifier.weight(1f))
+                    StatCard(liveNow, "Live now", Modifier.weight(1f))
+                    StatCard(if (missing == 0) 100 else ((3 - missing).coerceAtLeast(0) * 100 / 3), "Permissions", Modifier.weight(1f), suffix = "%")
+                }
             }
 
             SectionHeader("Island")
@@ -547,7 +557,7 @@ private fun MainPage(
                 "Smart Features",
                 R.drawable.ic_cc_bolt,
                 SetUi.Purple,
-                subtitle = "Codes, edge lighting, history, mute",
+                subtitle = "Codes, history, mute",
             ) { open(Page.Smart) }
             RowGap()
             val gameOn by com.liquidglass.suite.dynamicbar.GameMode.enabled.collectAsState()
@@ -570,6 +580,15 @@ private fun MainPage(
             )
 
             SectionHeader("General")
+            ToggleRow(
+                title = "Simple UI",
+                checked = simpleUi,
+                onCheckedChange = { UiPrefs.setSimple(it) },
+                subtitle = "Simple Launcher, fewer animations and decorative effects",
+                icon = R.drawable.ic_set_tune,
+                tint = SetUi.Teal,
+            )
+            RowGap()
             TileRow { m ->
                 GlassTile(
                     "Permissions",
@@ -931,14 +950,6 @@ private fun BehaviorPage(
         Footnote("The pills slide out of the island for a moment. The torch pill stays until you switch the light off.")
 
         SectionHeader("Screenshots")
-        val hideShots by IslandPrefs.hideInScreenshots.collectAsState()
-        ToggleRow(
-            "Hide island in screenshots",
-            hideShots,
-            { IslandPrefs.setHideInScreenshots(it) },
-            subtitle = "Keeps the island out of every screenshot and screen recording. Some phones show a black " +
-                "patch in its place \u2014 turn this off if yours does.",
-        )
         if (!BuildConfig.PLAY_STORE) {
             Footnote(
                 "Double-tap the island, or use Screenshot in Control Centre: the island steps aside, the screenshot is " +
@@ -1858,6 +1869,13 @@ private fun LauncherHomeTab() {
         onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } },
     )
     Footnote("Make Lidox your home app so the Home button opens it.")
+    RowGap()
+    SetRow(
+        "Accessibility & TalkBack",
+        subtitle = "Open Android Accessibility to enable TalkBack. Lidox labels controls and keeps 48dp touch targets.",
+        action = "Open",
+        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+    )
 
     SectionHeader("Status bar")
     val hideStatusBar by HomePrefs.hideStatusBar.collectAsState()

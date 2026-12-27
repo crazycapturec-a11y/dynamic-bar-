@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
 /**
- * Settings for the v1.18 features: security codes, edge lighting, read aloud,
- * history, mute, Focus and privacy indicators, lock-screen numerals.
+ * Settings for security codes, read aloud, history, mute, Focus and privacy
+ * indicators, and lock-screen numerals.
  */
 object SmartPrefs {
     private var prefs: SharedPreferences? = null
@@ -22,8 +22,6 @@ object SmartPrefs {
     // clipboard leaks one-time codes to whatever app is in front (Android 8–12)
     // and to clipboard history, so auto-copy is now opt-in.
     private val codeAutoCopyPref = BooleanPref("code_auto_copy_v3", false)
-    private val edgePref = BooleanPref("edge_lighting", true)
-    private val edgeStylePref = IntPref("edge_style", EdgeStyle.RAINBOW)
     private val readAloudPref = BooleanPref("read_aloud", false)
     private val historyPref = BooleanPref("history", true)
     private val focusPillPref = BooleanPref("focus_pill", true)
@@ -32,8 +30,8 @@ object SmartPrefs {
     private val mutedPref = StringPref("muted_apps", "{}")
 
     private val all = listOf(
-        codePillPref.asPref(), codeAutoCopyPref.asPref(), edgePref.asPref(), edgeStylePref,
-        readAloudPref.asPref(), historyPref.asPref(), focusPillPref.asPref(), privacyPref.asPref(),
+        codePillPref.asPref(), codeAutoCopyPref.asPref(), readAloudPref.asPref(), historyPref.asPref(),
+        focusPillPref.asPref(), privacyPref.asPref(),
         numeralsPref, mutedPref,
     )
 
@@ -41,9 +39,6 @@ object SmartPrefs {
     val codePill: StateFlow<Boolean> = codePillPref.state
     /** ...and goes straight to the clipboard. */
     val codeAutoCopy: StateFlow<Boolean> = codeAutoCopyPref.state
-    /** The screen edges glow when a notification arrives. */
-    val edgeLighting: StateFlow<Boolean> = edgePref.state
-    val edgeStyle: StateFlow<Int> = edgeStylePref.state
     /** Notifications are read out while headphones are connected. */
     val readAloud: StateFlow<Boolean> = readAloudPref.state
     val history: StateFlow<Boolean> = historyPref.state
@@ -63,15 +58,13 @@ object SmartPrefs {
 
     fun setCodePill(value: Boolean) = codePillPref.set(prefs, value)
     fun setCodeAutoCopy(value: Boolean) = codeAutoCopyPref.set(prefs, value)
-    fun setEdgeLighting(value: Boolean) = edgePref.set(prefs, value)
-    fun setEdgeStyle(value: Int) = edgeStylePref.set(prefs, value)
     fun setReadAloud(value: Boolean) = readAloudPref.set(prefs, value)
     fun setHistory(value: Boolean) = historyPref.set(prefs, value)
     fun setFocusPill(value: Boolean) = focusPillPref.set(prefs, value)
     fun setPrivacyDots(value: Boolean) = privacyPref.set(prefs, value)
     fun setNumerals(value: Int) = numeralsPref.set(prefs, value)
 
-    /* Mute an app for a while: no island, banner, edge light or voice. */
+    /* Mute an app for a while: no island, banner or voice. */
 
     fun mutedUntil(): Map<String, Long> = runCatching {
         val json = JSONObject(mutedPref.value)
@@ -91,12 +84,6 @@ object SmartPrefs {
     }
 
     val mutedRaw: StateFlow<String> = mutedPref.state
-}
-
-object EdgeStyle {
-    const val RAINBOW = 0
-    const val APP_COLOUR = 1
-    const val WHITE = 2
 }
 
 /** Native digits for the lock-screen clock (pure, unit tested). */

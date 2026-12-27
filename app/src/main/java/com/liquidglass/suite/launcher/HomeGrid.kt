@@ -89,6 +89,13 @@ internal object HomeGrid {
     }
 
     /**
+     * Simple launcher items: folders and widgets are flattened away, while
+     * every app except the dock apps remains reachable on the home pages.
+     */
+    fun simpleItems(order: List<String>, apps: List<AppEntry>, dockKeys: Set<String>): List<HomeItem> =
+        items(order, apps, emptyList(), emptyList(), dockKeys)
+
+    /**
      * Flows items into pages like iOS: each item takes the first free spot on
      * the current page where it fits; when it does not fit, a new page starts.
      */

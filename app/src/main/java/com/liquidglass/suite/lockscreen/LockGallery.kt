@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.R
+import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.a11yLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -286,7 +288,8 @@ fun LockGallery(onCustomise: () -> Unit, onClose: () -> Unit) {
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(IosBlue)
-                        .clickable { addPhoto() },
+                        .clickable(onClickLabel = "Add Lock Screen") { addPhoto() }
+                        .a11yLabel("Add Lock Screen"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(painterResource(R.drawable.ic_cc_add), "Add Lock Screen", tint = Color.White, modifier = Modifier.size(24.dp))
@@ -299,15 +302,16 @@ fun LockGallery(onCustomise: () -> Unit, onClose: () -> Unit) {
 
 @Composable
 private fun GalleryPill(label: String, color: Color = Color.White, onClick: () -> Unit) {
-    Text(
-        label,
-        color = color,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-    )
+    AccessibleTextButton(
+        label = label,
+        background = Color.White.copy(alpha = 0.16f),
+        onClick = onClick,
+    ) {
+        Text(
+            label,
+            color = color,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 }

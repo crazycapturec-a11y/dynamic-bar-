@@ -29,12 +29,18 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.liquidglass.suite.dynamicbar.sources.AudioRoute
 import com.liquidglass.suite.dynamicbar.sources.BatteryRules
 import com.liquidglass.suite.dynamicbar.sources.NoticeAction
 import com.liquidglass.suite.dynamicbar.sources.NotificationRelay
 import com.liquidglass.suite.lockscreen.NoticeActions
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.AccessibleTextButton
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +56,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -95,6 +102,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -102,6 +111,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -156,6 +166,15 @@ private data class BodyState(
     val auth: AuthState? = null,
 )
 
+/** Identifies one notification layout so an old measurement cannot resize a new card. */
+private data class NoticeMeasureKey(
+    val content: IslandContent.Notice,
+    val presentation: Presentation,
+    val replyOpen: Boolean,
+    val width: Dp,
+    val actions: List<NoticeAction>,
+)
+
 /** Same key = same body, updated in place; a new key = blur / scale transition. */
 private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + when (state.presentation) {
     Presentation.Resting, Presentation.Lock, Presentation.FaceId, Presentation.Auth -> ""
@@ -166,6 +185,23 @@ private fun bodyKey(state: BodyState): String = state.presentation.name + "|" + 
 private fun opensApp(content: IslandContent): Boolean = when (content) {
     is IslandContent.Music, is IslandContent.Call, is IslandContent.Notice, is IslandContent.Live -> true
     else -> false
+}
+
+/** A concise TalkBack description for the whole island, including its current activity. */
+private fun islandDescription(content: IslandContent): String = when (content) {
+    IslandContent.Idle -> "Dynamic Island. Tap to open quick actions."
+    is IslandContent.Music -> "Music. ${content.title}${content.artist.takeIf { it.isNotBlank() }?.let { " by $it" }.orEmpty()}"
+    is IslandContent.Call -> "Call. ${content.name}. Tap to open call controls."
+    is IslandContent.Charging -> "Battery ${content.percent} percent${if (content.fast) ", fast charging" else ""}."
+    is IslandContent.Timer -> "Timer. ${formatTime(content.endsAt - SystemClock.elapsedRealtime())} remaining."
+    is IslandContent.Stopwatch -> "Stopwatch. ${if (content.running) "Running" else "Paused"}."
+    is IslandContent.Notice -> listOfNotNull(
+        content.app + " notification",
+        content.title.takeIf { it.isNotBlank() },
+        content.body.takeIf { it.isNotBlank() },
+    ).joinToString(". ")
+    is IslandContent.Status -> "${content.title}. ${content.detail}"
+    is IslandContent.Live -> "${content.app}. ${content.title}. ${content.detail}"
 }
 
 private fun activityKey(content: IslandContent): String = when (content) {
@@ -477,9 +513,27 @@ fun DynamicIsland(
     val noticeActions = remember(notice?.key) {
         NotificationRelay.actionsFor(notice?.key).take(2)
     }
+    // Text wrapping and font scaling are known only after Compose lays the card
+    // out. Keep the estimate as the first frame, then use the measured height
+    // whenever it is larger so no notification text or action is clipped.
+    val noticeMeasureKey = (content as? IslandContent.Notice)?.let { noticeContent ->
+        if (presentation == Presentation.Expanded || presentation == Presentation.CardAlert) {
+            NoticeMeasureKey(noticeContent, presentation, noticeReplyOpen, openWidth, noticeActions)
+        } else {
+            null
+        }
+    }
+    var measuredNoticeHeight by remember { mutableStateOf<Pair<NoticeMeasureKey, Dp>?>(null) }
+    val currentNoticeHeight = noticeMeasureKey?.let { key ->
+        measuredNoticeHeight?.takeIf { it.first == key }?.second
+    }
+    fun fittedNoticeHeight(estimated: Dp): Dp =
+        if (content is IslandContent.Notice) maxOf(estimated, currentNoticeHeight ?: 0.dp) else estimated
     val wantedHeight = if (idleHidden) HiddenSize else when (presentation) {
-        Presentation.Expanded -> expandedHeight(content, noticeActions.isNotEmpty(), noticeReplyOpen)
-        Presentation.CardAlert -> alertCardHeight(content)
+        Presentation.Expanded -> fittedNoticeHeight(
+            expandedHeight(content, noticeActions.isNotEmpty(), noticeReplyOpen, openWidth),
+        )
+        Presentation.CardAlert -> fittedNoticeHeight(alertCardHeight(content, openWidth))
         Presentation.WideAlert -> WideHeight
         Presentation.FaceId -> RestingHeight
         Presentation.Auth -> AuthSize
@@ -842,9 +896,14 @@ fun DynamicIsland(
                 // Decline, ...) and a second tap folds it; a long press opens
                 // the app behind the activity (Music, the call, the chat, the
                 // trip). Closing a notification's card is done with it, so it goes.
+                .semantics {
+                    contentDescription = islandDescription(content)
+                    role = Role.Button
+                }
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
+                    onClickLabel = if (expanded) "Close island" else "Open island",
                     onClick = {
                         when {
                             !expandable -> Unit
@@ -965,6 +1024,9 @@ fun DynamicIsland(
             IslandBodies(
                 target = BodyState(presentation, content, badge, targetWidth, targetHeight, authView),
                 blurOn = blurOn,
+                onNoticeHeightChange = { height ->
+                    noticeMeasureKey?.let { key -> measuredNoticeHeight = key to height }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) { state, emerge ->
                 Body(
@@ -995,6 +1057,7 @@ fun DynamicIsland(
 private fun IslandBodies(
     target: BodyState,
     blurOn: Boolean,
+    onNoticeHeightChange: (Dp) -> Unit = {},
     modifier: Modifier = Modifier,
     body: @Composable (BodyState, emerge: Float) -> Unit,
 ) {
@@ -1023,6 +1086,7 @@ private fun IslandBodies(
                     grows = grows,
                     blurOn = blurOn,
                     onGone = { leaving = null },
+                    onNoticeHeightChange = onNoticeHeightChange,
                     body = body,
                 )
             }
@@ -1033,6 +1097,7 @@ private fun IslandBodies(
                 entering = true,
                 grows = grows,
                 blurOn = blurOn,
+                onNoticeHeightChange = onNoticeHeightChange,
                 body = body,
             )
         }
@@ -1047,8 +1112,12 @@ private fun IslandBodyLayer(
     grows: Boolean,
     blurOn: Boolean,
     onGone: () -> Unit = {},
+    onNoticeHeightChange: (Dp) -> Unit = {},
     body: @Composable (BodyState, emerge: Float) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val measureNotice = entering && state.content is IslandContent.Notice &&
+        (state.presentation == Presentation.Expanded || state.presentation == Presentation.CardAlert)
     val alpha = remember { FrameAnimatable(if (entering) 0f else 1f) }
     val scale = remember {
         FrameAnimatable(if (!entering) 1f else if (grows) 0.86f else 1.08f)
@@ -1078,10 +1147,33 @@ private fun IslandBodyLayer(
         }
     }
     val radius = if (blurOn && renderEffectSupported) blur.value.coerceAtLeast(0f) else 0f
+    val bodySize = if (measureNotice) {
+        Modifier
+            .layout { measurable, _ ->
+                // Measure at the real card width with unlimited height. The
+                // parent can then grow to this value instead of cutting off
+                // wrapped text or the accessible action row.
+                val widthPx = state.width.toPx().roundToInt()
+                val placeable = measurable.measure(
+                    Constraints(
+                        minWidth = widthPx,
+                        maxWidth = widthPx,
+                        minHeight = 0,
+                        maxHeight = Constraints.Infinity,
+                    ),
+                )
+                val heightPx = placeable.height.coerceAtLeast(1)
+                layout(widthPx, heightPx) { placeable.place(0, 0) }
+            }
+            .onGloballyPositioned { coordinates ->
+                onNoticeHeightChange(with(density) { coordinates.size.height.toDp() })
+            }
+    } else {
+        Modifier.requiredSize(state.width, state.height)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier
-                .requiredSize(state.width, state.height)
+            bodySize
                 .graphicsLayer {
                     this.alpha = alpha.value.coerceIn(0f, 1f)
                     scaleX = scale.value
@@ -1290,6 +1382,7 @@ private fun expandedHeight(
     content: IslandContent,
     noticeHasActions: Boolean = false,
     noticeReplyOpen: Boolean = false,
+    cardWidth: Dp = 360.dp,
 ): Dp = when (content) {
     IslandContent.Idle -> 108.dp
     is IslandContent.Music -> 194.dp
@@ -1298,13 +1391,15 @@ private fun expandedHeight(
     is IslandContent.Charging -> 92.dp
     is IslandContent.Timer -> 96.dp
     is IslandContent.Stopwatch -> if (content.laps.isNotEmpty()) 118.dp else 96.dp
-    is IslandContent.Notice -> when {
-        // Grouped: the header plus up to three message lines.
-        noticeReplyOpen -> if (content.lines.size >= 2) 176.dp else 158.dp
-        content.lines.size >= 2 -> if (noticeHasActions) 168.dp else 150.dp
-        noticeHasActions -> 144.dp
-        else -> 116.dp
-    }
+    is IslandContent.Notice -> NoticeLayout.expandedHeightDp(
+        title = content.title,
+        body = content.body,
+        groupedLines = content.lines,
+        hasActions = noticeHasActions,
+        replyOpen = noticeReplyOpen,
+        behind = content.behind,
+        charsPerLine = NoticeLayout.charsPerLine(cardWidth.value),
+    ).dp
     is IslandContent.Status -> when {
         content.action == StatusAction.PlayMusic -> 92.dp
         // The tall torch card with its brightness bar (phones that can dim the torch).
@@ -1317,8 +1412,14 @@ private fun expandedHeight(
 /** Inside padding of every open card: clear of the round corners, like iOS. */
 private val CardSide = 22.dp
 
-private fun alertCardHeight(content: IslandContent): Dp = when (content) {
-    is IslandContent.Notice -> if (content.lines.size >= 2) 138.dp else 96.dp
+private fun alertCardHeight(content: IslandContent, cardWidth: Dp = 360.dp): Dp = when (content) {
+    is IslandContent.Notice -> NoticeLayout.alertHeightDp(
+        title = content.title,
+        body = content.body,
+        groupedLines = content.lines,
+        behind = content.behind,
+        charsPerLine = NoticeLayout.charsPerLine(cardWidth.value),
+    ).dp
     is IslandContent.Status -> if (content.action == StatusAction.PlayMusic) 84.dp else expandedHeight(content)
     else -> expandedHeight(content)
 }
@@ -1611,7 +1712,7 @@ private fun CompactBody(content: IslandContent, emerge: Float) {
         // notification; the words wait for the expanded card.
         is IslandContent.Notice -> Split(
             emerge,
-            leading = { PopIn { Artwork(content.icon, 22.dp, 11.dp) } },
+            leading = { PopIn { Artwork(content.icon, 22.dp, 11.dp, description = content.app) } },
             trailing = {},
         )
 
@@ -1863,7 +1964,7 @@ private fun BubbleContent(content: IslandContent) {
         } else {
             Bolt(chargeColor(content.percent, content.full), 14.dp, false)
         }
-        is IslandContent.Notice -> Artwork(content.icon, 22.dp, 11.dp)
+        is IslandContent.Notice -> Artwork(content.icon, 22.dp, 11.dp, description = content.app)
         is IslandContent.Live -> LiveBubble(content)
     }
 }
@@ -2091,20 +2192,10 @@ private fun ExpandedMusic(
 /** A bare white glyph with a generous touch area, like the iOS media controls. */
 @Composable
 private fun PlainButton(kind: GlyphKind, size: Dp, tint: Color = Color.White, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by frameAnimate(if (pressed) 0.82f else 1f, FrameSpec.Spring(0.55f, 700f))
-    Box(
-        Modifier
-            .size(size + 14.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (pressed) 0.12f else 0f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-        contentAlignment = Alignment.Center,
+    AccessibleIconButton(
+        label = glyphAccessibilityLabel(kind),
+        visualSize = size + 14.dp,
+        onClick = onClick,
     ) {
         Glyph(kind, tint, size)
     }
@@ -2460,12 +2551,13 @@ private fun ExpandedNotice(
 
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .wrapContentHeight()
             .padding(start = CardSide - 4.dp, end = CardSide - 6.dp, top = 12.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Top,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 44.dp, 11.dp) }
+            PopIn(delayMs = 60L, from = 0.5f) { Artwork(content.icon, 44.dp, 11.dp, description = content.app) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 StaggerIn(0) {
@@ -2487,14 +2579,14 @@ private fun ExpandedNotice(
                     // One app posted several: one line per message, newest first.
                     StaggerIn(1) {
                         Column {
-                            content.lines.forEachIndexed { index, line ->
+                            content.lines.take(NoticeLayout.MAX_GROUP_LINES).forEachIndexed { index, line ->
                                 if (index > 0) Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = line,
                                     color = Color.White.copy(alpha = if (index == 0) 0.9f else 0.7f),
                                     fontSize = 13.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 1,
+                                    lineHeight = 18.sp,
+                                    maxLines = NoticeLayout.MAX_GROUP_LINE_LINES,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -2514,8 +2606,9 @@ private fun ExpandedNotice(
                             text = content.title,
                             color = Color.White,
                             fontSize = 15.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = NoticeLayout.MAX_TITLE_LINES,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -2525,8 +2618,8 @@ private fun ExpandedNotice(
                                 text = content.body,
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 14.sp,
-                                lineHeight = 17.sp,
-                                maxLines = if (actions.isNotEmpty() || replying != null) 1 else 2,
+                                lineHeight = 18.sp,
+                                maxLines = NoticeLayout.MAX_BODY_LINES,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -2570,53 +2663,46 @@ private fun ExpandedNotice(
                         inner()
                     },
                 )
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable {
-                            replying = null
-                            onReplyOpenChange(false)
-                        },
-                    contentAlignment = Alignment.Center,
+                AccessibleIconButton(
+                    label = "Cancel reply",
+                    visualSize = 28.dp,
+                    background = Color.White.copy(alpha = 0.12f),
+                    onClick = {
+                        replying = null
+                        onReplyOpenChange(false)
+                    },
                 ) { Text("\u2715", color = MutedWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(if (draft.isBlank()) Color.White.copy(alpha = 0.15f) else Color(0xFF0A84FF))
-                        .clickable(enabled = draft.isNotBlank()) {
-                            val trimmed = draft.trim()
-                            if (NoticeActions.perform(context, reply, trimmed)) {
-                                replying = null
-                                onReplyOpenChange(false)
-                                Toast.makeText(context, "Sent", Toast.LENGTH_SHORT).show()
-                                onAction(IslandAction.DismissNotice)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+                AccessibleIconButton(
+                    label = "Send reply",
+                    visualSize = 28.dp,
+                    enabled = draft.isNotBlank(),
+                    background = if (draft.isBlank()) Color.White.copy(alpha = 0.15f) else Color(0xFF0A84FF),
+                    onClick = {
+                        val trimmed = draft.trim()
+                        if (NoticeActions.perform(context, reply, trimmed)) {
+                            replying = null
+                            onReplyOpenChange(false)
+                            Toast.makeText(context, "Sent", Toast.LENGTH_SHORT).show()
+                            onAction(IslandAction.DismissNotice)
+                        }
+                    },
                 ) { Text("\u2191", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
         } else if (actions.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 actions.forEach { noticeAction ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.13f))
-                            .clickable {
-                                if (noticeAction.isReply) {
-                                    replying = noticeAction
-                                } else if (NoticeActions.perform(context, noticeAction, null)) {
-                                    onAction(IslandAction.DismissNotice)
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
+                    AccessibleTextButton(
+                        label = noticeAction.title,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (noticeAction.isReply) {
+                                replying = noticeAction
+                            } else if (NoticeActions.perform(context, noticeAction, null)) {
+                                onAction(IslandAction.DismissNotice)
+                            }
+                        },
                     ) {
                         Text(
                             noticeAction.title,
@@ -2625,7 +2711,7 @@ private fun ExpandedNotice(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }

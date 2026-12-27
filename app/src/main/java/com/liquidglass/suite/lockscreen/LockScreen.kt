@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,6 +70,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -91,6 +97,7 @@ import com.liquidglass.suite.ui.AppFont
 import com.liquidglass.suite.ui.Backdrop
 import com.liquidglass.suite.ui.BackdropArea
 import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.LocalBackdrop
 import com.liquidglass.suite.ui.LocalGlassStyle
 import com.liquidglass.suite.ui.StatusSnapshot
@@ -652,9 +659,10 @@ private fun LockScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.28f))
-                        .clickable {
+                        .clickable(role = Role.Button, onClickLabel = "Open hidden notifications") {
                             requestUnlocked(context) {
                                 runCatching {
                                     context.startActivity(
@@ -665,6 +673,7 @@ private fun LockScreen(
                                 onClose()
                             }
                         }
+                        .a11yLabel("Open hidden notifications")
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
@@ -681,7 +690,12 @@ private fun LockScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LockCircleButton(R.drawable.ic_cc_torch, "Torch", active = torchOn) {
+                LockCircleButton(
+                    R.drawable.ic_cc_torch,
+                    "Torch",
+                    active = torchOn,
+                    stateDescription = if (torchOn) "On" else "Off",
+                ) {
                     torchOn = toggleTorch(context)
                 }
                 LockCircleButton(R.drawable.ic_cc_camera, "Camera") { openCamera(context) }
@@ -800,6 +814,7 @@ private fun LockCircleButton(
     label: String,
     active: Boolean = false,
     size: Dp = 52.dp,
+    stateDescription: String? = null,
     onClick: () -> Unit,
 ) {
     val base = Modifier.size(size)
@@ -809,10 +824,19 @@ private fun LockCircleButton(
         base.liquidGlass(CircleShape, fill = 0.10f, border = 0.50f, elevation = 8.dp)
             .background(Color.Black.copy(alpha = 0.25f), CircleShape)
     }
-    Box(styled.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(
+        styled
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                if (stateDescription != null) this.stateDescription = stateDescription
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(
             painter = painterResource(icon),
-            contentDescription = label,
+            contentDescription = null,
             tint = if (active) Color(0xFF1C1C1E) else Color.White,
             modifier = Modifier.size(24.dp),
         )

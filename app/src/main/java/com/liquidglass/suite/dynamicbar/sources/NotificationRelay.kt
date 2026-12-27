@@ -22,7 +22,6 @@ import com.liquidglass.suite.dynamicbar.IslandContent
 import com.liquidglass.suite.dynamicbar.ArtworkColor
 import com.liquidglass.suite.dynamicbar.IslandController
 import com.liquidglass.suite.dynamicbar.IslandPrefs
-import com.liquidglass.suite.dynamicbar.EdgeLighting
 import com.liquidglass.suite.dynamicbar.SecurityCodes
 import com.liquidglass.suite.lockscreen.LockPrivacy
 import com.liquidglass.suite.notify.HeldNotice
@@ -257,7 +256,6 @@ class NotificationRelay : NotificationListenerService() {
         val audible = (alertRanking?.importance ?: NotificationManager.IMPORTANCE_DEFAULT) >=
             NotificationManager.IMPORTANCE_DEFAULT && (alertRanking?.matchesInterruptionFilter() ?: true)
         if (firstTime && audible) {
-            EdgeLighting.flash(this, notification.color.takeIf { it != 0 } ?: DEFAULT_EDGE)
             if (!isLocked()) ReadAloud.announce(this, appName, facts.title, facts.body)
         }
         // A security code takes the island instead of the regular notice.
@@ -621,7 +619,6 @@ class NotificationRelay : NotificationListenerService() {
     companion object {
         /** The small pill after the card, before the notice goes. */
         private const val NOTICE_PILL_MS = 2_000L
-        private const val DEFAULT_EDGE = 0xFF0A84FF.toInt()
         private const val REFRESH_DEBOUNCE_MS = 150L
 
         @Volatile

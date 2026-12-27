@@ -104,7 +104,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -112,6 +116,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.ui.AppFont
+import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.a11yClickAction
 import androidx.compose.runtime.CompositionLocalProvider
 import com.liquidglass.suite.ui.Backdrop
 import com.liquidglass.suite.ui.BackdropArea
@@ -135,6 +141,7 @@ import com.liquidglass.suite.ui.ControlCenter
 import com.liquidglass.suite.ui.FrostedBackdrop
 import com.liquidglass.suite.ui.FrostedLayer
 import com.liquidglass.suite.ui.GlassPrefs
+import com.liquidglass.suite.ui.UiPrefs
 import com.liquidglass.suite.ui.WallpaperBlurEffect
 import com.liquidglass.suite.ui.motionBlur
 
@@ -148,6 +155,7 @@ private enum class HomePanel { None, Notification, Control }
 fun HomeScreen(onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val simpleUi = UiPrefs.simple
 
     LaunchedEffect(Unit) {
         AppRepository.load(context)
@@ -222,16 +230,31 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val dockApps = remember(dockKeys, apps) { dockKeys.mapNotNull { byKey[it] }.take(4) }
 
     // Like iOS, an app in the dock is not on the pages too, and removed apps
-    // live on only in the App Library.
+    // live on only in the App Library. Simple mode keeps every app except the
+    // dock apps, but flattens folders/widgets into a plain app grid.
     val offPages = remember(hidden, dockApps) { hidden + dockApps.map { it.key } }
-    val items = remember(order, apps, folders, widgets, offPages) {
-        HomeGrid.items(order, apps, folders, widgets, offPages)
+    val items = remember(order, apps, folders, widgets, offPages, dockApps, simpleUi) {
+        if (simpleUi) {
+            HomeGrid.simpleItems(order, apps, dockApps.map { it.key }.toSet())
+        } else {
+            HomeGrid.items(order, apps, folders, widgets, offPages)
+        }
     }
     val tokens = remember(items) { items.map { HomeGrid.token(it) } }
     val spots = remember(items) { HomeGrid.pack(items.map { HomeGrid.span(it) }) }
     val pageCount = HomeGrid.pageCount(spots)
-    // Pages: Today View, the Home Screen pages, App Library (like iOS).
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { pageCount + 2 })
+    // Full UI: Today View, Home pages, App Library. Simple UI: Home pages and
+    // a flat App Library only, with no widget or folder browsing to learn.
+    val showToday = !simpleUi
+    val firstHomePage = if (showToday) 1 else 0
+    val pagerPageCount = pageCount + if (showToday) 2 else 1
+    val pagerState = rememberPagerState(initialPage = firstHomePage, pageCount = { pagerPageCount })
+    LaunchedEffect(simpleUi) {
+        val target = firstHomePage.coerceIn(0, pagerPageCount - 1)
+        if (pagerState.currentPage != target || pagerState.currentPage >= pagerPageCount) {
+            pagerState.scrollToPage(target)
+        }
+    }
     val todayWidgets by LayoutStore.today.collectAsState()
     var todayEditing by remember { mutableStateOf(false) }
     var galleryForToday by remember { mutableStateOf(false) }
@@ -285,8 +308,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val launchZoom = remember { Animatable(0f) }
     val homeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val launches by HomeSignals.launches.collectAsState()
-    LaunchedEffect(launches) {
-        if (launches == 0) return@LaunchedEffect
+    LaunchedEffect(launches, simpleUi) {
+        if (launches == 0 || simpleUi) return@LaunchedEffect
         launchZoom.animateTo(1f, tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         // The app did not open (or was very quick to close): settle back.
         kotlinx.coroutines.delay(1_200)
@@ -328,7 +351,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         val nothingOpen = panel == HomePanel.None && !editing && !todayEditing && menuApp == null &&
             !searching && openFolder == null
         // iOS: Home on an empty home screen goes back to the first page.
-        if (nothingOpen && pagerState.currentPage != 1) pagerState.animateScrollToPage(1)
+        val homePage = if (simpleUi) 0 else 1
+        if (nothingOpen && pagerState.currentPage != homePage) pagerState.animateScrollToPage(homePage)
         todayEditing = false
         panel = HomePanel.None
         editing = false
@@ -469,14 +493,14 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 .blur(panelBlur)
                 .graphicsLayer {
                     // Back from an app: settle in from a slight zoom (iOS).
-                    val z = returnZoom.value
+                    val z = if (simpleUi) 1f else returnZoom.value
                     // Opening an app: the icons zoom past you and blur (iOS).
-                    val l = launchZoom.value
+                    val l = if (simpleUi) 0f else launchZoom.value
                     val sc = (1.08f - 0.08f * z) * (1f + 0.14f * l)
                     scaleX = sc
                     scaleY = sc
                     alpha = (0.35f + 0.65f * z) * (1f - 0.45f * l)
-                    motionBlur(maxOf(1f - z, l), 18.dp)
+                    motionBlur(if (simpleUi) 0f else maxOf(1f - z, l), 18.dp)
                     // A pulled panel pushes the icons back a touch.
                     val back = 1f - 0.04f * frostLevel
                     scaleX *= back
@@ -511,8 +535,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
                 ),
             ) { index ->
-                val page = index - 1
-                if (index == 0) {
+                val page = index - if (showToday) 1 else 0
+                if (showToday && index == 0) {
                     TodayView(
                         widgets = todayWidgets,
                         data = widgetData,
@@ -617,36 +641,45 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             // iOS 26: the Search pill above the dock turns into page dots while
             // the pages move (and in jiggle mode). Today View and App Library
             // show neither.
-            val onHomePages = pagerState.currentPage in 1..pageCount
-            val showDots = pagerState.isScrollInProgress || editing
+            val onHomePages = pagerState.currentPage in firstHomePage..(firstHomePage + pageCount - 1)
+            val showDots = !simpleUi && (pagerState.isScrollInProgress || editing)
             val dotsLevel by animateFloatAsState(if (showDots) 1f else 0f, tween(180), label = "dotsLevel")
             // Follows the finger: fully shown on Home Screen pages, gone on Today View and App Library.
-            val bottomLevel by remember(pageCount) {
+            val bottomLevel by remember(pageCount, simpleUi) {
                 derivedStateOf {
-                    val pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                    when {
-                        pageOffset < 1f -> pageOffset.coerceIn(0f, 1f)
-                        pageOffset > pageCount -> (pageCount + 1 - pageOffset).coerceIn(0f, 1f)
-                        else -> 1f
+                    if (simpleUi) {
+                        1f
+                    } else {
+                        val pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        when {
+                            pageOffset < 1f -> pageOffset.coerceIn(0f, 1f)
+                            pageOffset > pageCount -> (pageCount + 1 - pageOffset).coerceIn(0f, 1f)
+                            else -> 1f
+                        }
                     }
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .graphicsLayer { alpha = bottomLevel },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (dotsLevel < 0.99f) {
-                    Box(Modifier.graphicsLayer { alpha = 1f - dotsLevel; scaleX = 1f - 0.2f * dotsLevel }) {
-                        SearchPill { if (onHomePages) openSearch() }
+            if (!simpleUi) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .graphicsLayer { alpha = bottomLevel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (dotsLevel < 0.99f) {
+                        Box(Modifier.graphicsLayer { alpha = 1f - dotsLevel; scaleX = 1f - 0.2f * dotsLevel }) {
+                            SearchPill { if (onHomePages) openSearch() }
+                        }
                     }
-                }
-                // iOS hides the dots when there is only one Home Screen page.
-                if (dotsLevel > 0.01f && pageCount > 1) {
-                    Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
-                        PageDots(page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1), count = pageCount)
+                    // iOS hides the dots when there is only one Home Screen page.
+                    if (dotsLevel > 0.01f && pageCount > 1) {
+                        Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
+                            PageDots(
+                                page = (pagerState.currentPage - firstHomePage).coerceIn(0, pageCount - 1),
+                                count = pageCount,
+                            )
+                        }
                     }
                 }
             }
@@ -764,7 +797,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     if (galleryForToday) {
                         LayoutStore.addTodayWidget(kind, size)
                     } else {
-                        val page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1)
+                        val page = (pagerState.currentPage - firstHomePage).coerceIn(0, pageCount - 1)
                         val index = spots.indexOfFirst { it.page == page }.takeIf { it >= 0 } ?: tokens.size
                         LayoutStore.addWidget(kind, size, tokens, index)
                     }
@@ -1079,19 +1112,18 @@ private fun GridItem(
     ) {
         content()
         if (editing && removable) {
-            Box(
-                Modifier
+            AccessibleIconButton(
+                label = "Remove",
+                visualSize = 22.dp,
+                modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = if (isWidget) 2.dp else 6.dp, top = if (isWidget) 2.dp else 4.dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFF4F4F6))
-                    .shadow(2.dp, CircleShape)
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
+                    .shadow(2.dp, CircleShape),
+                background = Color(0xFFF4F4F6),
+                onClick = onRemove,
             ) {
                 // iOS badge: a light circle with a grey minus.
-                Icon(painterResource(R.drawable.ic_cc_remove), "Remove", tint = Color(0xFF6C6C70), modifier = Modifier.size(14.dp))
+                Icon(painterResource(R.drawable.ic_cc_remove), contentDescription = null, tint = Color(0xFF6C6C70), modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -1100,6 +1132,7 @@ private fun GridItem(
 /** The iOS jiggle: a quick rotation back and forth, slightly out of step per item. */
 @Composable
 private fun rememberWiggle(seed: Int, degrees: Float): Float {
+    if (UiPrefs.simple) return 0f
     val transition = rememberInfiniteTransition(label = "jiggle")
     val angle by transition.animateFloat(
         initialValue = if (seed % 2 == 0) -degrees else degrees,
@@ -1134,6 +1167,19 @@ private fun WidgetCell(
             .fillMaxSize()
             .padding(horizontal = 10.dp)
             .padding(top = 6.dp, bottom = 2.dp)
+            .a11yClickAction(
+                label = "${widget.kind.title} widget",
+                enabled = !editing,
+                action = onClick,
+            )
+            .semantics {
+                if (!editing) {
+                    this.onLongClick(action = {
+                        onLongPress()
+                        true
+                    })
+                }
+            }
             .pointerInput(widget.id) {
                 detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
             }
@@ -1232,6 +1278,21 @@ internal fun AppCell(
                     onLongPress(app)
                 },
             )
+        }
+        .semantics {
+            contentDescription = app.label
+            role = Role.Button
+            if (!editing) {
+                this.onClick(action = {
+                    onLaunch(app)
+                    true
+                })
+                this.onLongClick(action = {
+                    PressedIcon.rect = bounds
+                    onLongPress(app)
+                    true
+                })
+            }
         },
     ) {
         Box {
@@ -1331,11 +1392,26 @@ private fun FolderCell(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val openFolder = onClick
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.pointerInput(folder.id, editing) {
             if (editing) return@pointerInput
-            detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+            detectTapGestures(onTap = { openFolder() }, onLongPress = { onLongPress() })
+        }
+        .semantics {
+            contentDescription = folder.name
+            role = Role.Button
+            if (!editing) {
+                this.onClick(action = {
+                    openFolder()
+                    true
+                })
+                this.onLongClick(action = {
+                    onLongPress()
+                    true
+                })
+            }
         },
     ) {
         Box {
@@ -1412,7 +1488,12 @@ private fun EditPill(label: String, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.24f))
             .border(0.6.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
             .padding(horizontal = 18.dp, vertical = 7.dp),
     )
 }
@@ -1424,7 +1505,12 @@ private fun MenuItem(label: String, icon: Int?, color: Color = Color.White, onCl
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1497,14 +1583,20 @@ private fun PageDots(page: Int, count: Int) {
 private fun SearchPill(onClick: () -> Unit) {
     Box(
         Modifier
-            .height(32.dp)
-            .width(46.dp)
-            .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f))
-            .clickable(onClick = onClick)
+            .size(48.dp)
+            .clickable(role = Role.Button, onClickLabel = "Search", onClick = onClick)
             .semantics { contentDescription = "Search" },
         contentAlignment = Alignment.Center,
     ) {
-        MagnifyingGlass(Color.White.copy(alpha = 0.92f), 15.dp)
+        Box(
+            Modifier
+                .height(32.dp)
+                .width(46.dp)
+                .glass(corner = 16.dp, tint = Color.White.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MagnifyingGlass(Color.White.copy(alpha = 0.92f), 15.dp)
+        }
     }
 }
 
@@ -1518,9 +1610,11 @@ private fun SetDefaultChip(onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(EditBarHeight).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
         Row(
             Modifier
+                .heightIn(min = 48.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.16f))
-                .clickable(onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = "Set as home app", onClick = onClick)
+                .semantics { contentDescription = "Set as home app" }
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

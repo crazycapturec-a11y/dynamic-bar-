@@ -32,7 +32,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.R
-import com.liquidglass.suite.notify.EdgeStyle
 import com.liquidglass.suite.notify.HistoryItem
 import com.liquidglass.suite.notify.HistoryRules
 import com.liquidglass.suite.notify.NoticeHistory
@@ -48,8 +47,6 @@ internal fun ColumnScope.SmartFeaturesPage(openHistory: () -> Unit) {
     val context = LocalContext.current
     val codePill by SmartPrefs.codePill.collectAsState()
     val autoCopy by SmartPrefs.codeAutoCopy.collectAsState()
-    val edge by SmartPrefs.edgeLighting.collectAsState()
-    val edgeStyle by SmartPrefs.edgeStyle.collectAsState()
     val readAloud by SmartPrefs.readAloud.collectAsState()
     val history by SmartPrefs.history.collectAsState()
     val historyItems by NoticeHistory.items.collectAsState()
@@ -81,27 +78,6 @@ internal fun ColumnScope.SmartFeaturesPage(openHistory: () -> Unit) {
     Footnote("Codes are found on this phone only and are never stored or sent anywhere.")
 
     SectionHeader("Notifications")
-    ToggleRow(
-        "Edge lighting",
-        checked = edge,
-        onCheckedChange = { SmartPrefs.setEdgeLighting(it) },
-        subtitle = "The screen edges glow when a notification arrives.",
-        icon = R.drawable.ic_cc_brightness,
-        tint = SetUi.Purple,
-    )
-    if (edge) {
-        RowGap()
-        SegmentedCard(listOf("Rainbow", "App colour", "White"), edgeStyle.coerceIn(0, 2)) {
-            SmartPrefs.setEdgeStyle(
-                when (it) {
-                    1 -> EdgeStyle.APP_COLOUR
-                    2 -> EdgeStyle.WHITE
-                    else -> EdgeStyle.RAINBOW
-                }
-            )
-        }
-    }
-    RowGap()
     ToggleRow(
         "Announce notifications",
         checked = readAloud,

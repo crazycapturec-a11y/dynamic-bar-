@@ -3,6 +3,14 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.79
+
+- **Simpler Lidox Hub:** Simple UI now uses a plain app grid and a flat searchable App Library, with fewer decorative animations.
+- **Accessibility:** Added TalkBack labels and actions, 48dp touch targets, and an Accessibility settings shortcut.
+- **Island notifications:** Notification cards now measure their content height so long text, reply fields, and action buttons are not clipped.
+- Removed **Edge Lighting** and **Hide island in screenshots**; the explicit Screenshot action remains.
+- Fixed simple-UI state updates and slider semantics.
+
 ## 1.78
 
 - **Fix: Lock Screen depth effect over the clock and date**:

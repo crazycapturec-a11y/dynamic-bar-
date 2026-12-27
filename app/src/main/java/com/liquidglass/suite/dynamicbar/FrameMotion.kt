@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import com.liquidglass.suite.ui.UiPrefs
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -62,7 +63,7 @@ internal class FrameAnimatable(initial: Float) {
         easing: Easing = FastOutSlowInEasing,
     ) {
         val start = value
-        if (durationMs <= 0 || start == target) {
+        if (UiPrefs.simple || durationMs <= 0 || start == target) {
             snapTo(target)
             return
         }
@@ -94,6 +95,10 @@ internal class FrameAnimatable(initial: Float) {
         rest: Float = 0.3f,
         restVelocity: Float = 6f,
     ) {
+        if (UiPrefs.simple) {
+            snapTo(target)
+            return
+        }
         var last = 0L
         while (true) {
             var done = false

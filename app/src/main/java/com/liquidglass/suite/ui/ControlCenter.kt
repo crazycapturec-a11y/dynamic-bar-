@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -101,6 +102,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -365,7 +369,7 @@ fun ControlCenter(onDismiss: () -> Unit) {
                 val byWidth = (maxWidth - gap * 8 - 44.dp) / 8
                 // Left half: the top bar, the 2 × 2 row and the sliders (4 units high).
                 val byHeight = (maxHeight - 64.dp - CloseBarHeight - gap * 3) / 4
-                minOf(byWidth, byHeight).coerceIn(40.dp, 70.dp)
+                minOf(byWidth, byHeight).coerceIn(48.dp, 70.dp)
             } else {
                 // Room on the right for the iOS page icons.
                 val byWidth = (maxWidth - gap * 3 - 30.dp) / 4
@@ -1002,7 +1006,7 @@ private fun MediaCard(
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(music?.artwork, 46.dp, 10.dp)
+            Artwork(music?.artwork, 46.dp, 10.dp, description = music?.title ?: "Music artwork")
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1021,15 +1025,13 @@ private fun MediaCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .clickable(role = Role.Button, onClickLabel = "Audio output", onClick = onOutput),
-                contentAlignment = Alignment.Center,
+            AccessibleIconButton(
+                label = "Audio output",
+                visualSize = 36.dp,
+                background = Color.White.copy(alpha = 0.14f),
+                onClick = onOutput,
             ) {
-                Icon(painterResource(R.drawable.ic_cc_airplay), "Audio output", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(painterResource(R.drawable.ic_cc_airplay), null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.weight(1f))
@@ -1162,7 +1164,7 @@ private fun MediaTile(
             .padding(horizontal = 12.dp, vertical = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(music?.artwork, 32.dp, 8.dp)
+            Artwork(music?.artwork, 32.dp, 8.dp, description = music?.title ?: "Music artwork")
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1306,17 +1308,15 @@ private fun ControlCenterPages(page: Int, onPage: (Int) -> Unit) {
     val labels = listOf("Favourites", "Now Playing", "Connectivity")
     icons.forEachIndexed { index, icon ->
         val selected = index == page
-        Box(
-            Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(if (selected) Color.White else Color.White.copy(alpha = 0.16f))
-                .clickable(role = Role.Button, onClickLabel = labels[index]) { onPage(index) },
-            contentAlignment = Alignment.Center,
+        AccessibleIconButton(
+            label = labels[index],
+            visualSize = 30.dp,
+            background = if (selected) Color.White else Color.White.copy(alpha = 0.16f),
+            onClick = { onPage(index) },
         ) {
             Icon(
                 painterResource(icon),
-                contentDescription = labels[index],
+                contentDescription = null,
                 tint = if (selected) Ink else Color.White,
                 modifier = Modifier.size(15.dp),
             )
@@ -1410,19 +1410,30 @@ private fun CircleButton(
             .background(background)
     }
     Box(
-        if (onLongClick != null) {
-            styled.combinedClickable(role = Role.Button, onClickLabel = label, onLongClick = onLongClick, onClick = onClick)
-        } else {
-            styled.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-        },
+        Modifier
+            .defaultMinSize(minWidth = A11yTouchTarget, minHeight = A11yTouchTarget)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = label,
+                        onLongClick = onLongClick,
+                        onClick = onClick,
+                    ).a11yLabel(label)
+                } else {
+                    Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick).a11yLabel(label)
+                }
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(size * 0.44f),
-        )
+        Box(styled, contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(size * 0.44f),
+            )
+        }
     }
 }
 
@@ -1435,15 +1446,19 @@ private fun PlainIcon(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Icon(
-        painter = painterResource(icon),
-        contentDescription = label,
-        tint = tint,
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    )
+    AccessibleIconButton(
+        label = label,
+        visualSize = size,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(size),
+        )
+    }
 }
 
 /** Tall iOS slider: white fill rises from the bottom; drag or tap to set. */
@@ -1465,6 +1480,7 @@ private fun VerticalSlider(
         Modifier
             .size(width, height)
             .liquidGlass(RoundedCornerShape(width / 2), fill = 0.07f, border = 0.42f, elevation = 6.dp)
+            .a11ySlider(label, level, onValueChange)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     onChange((1f - offset.y / size.height).coerceIn(0f, 1f))
@@ -1491,7 +1507,7 @@ private fun VerticalSlider(
         )
         Icon(
             painter = painterResource(icon),
-            contentDescription = label,
+            contentDescription = null,
             // Coloured on the white fill, white on the glass.
             tint = if (level > 0.2f) iconTint else Color.White,
             modifier = Modifier
@@ -1635,15 +1651,13 @@ private fun ExpandedPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .clickable(role = Role.Button, onClickLabel = "Audio output", onClick = onOutput),
-                    contentAlignment = Alignment.Center,
+                AccessibleIconButton(
+                    label = "Audio output",
+                    visualSize = 40.dp,
+                    background = Color.White.copy(alpha = 0.14f),
+                    onClick = onOutput,
                 ) {
-                    Icon(painterResource(R.drawable.ic_cc_airplay), "Audio output", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(painterResource(R.drawable.ic_cc_airplay), null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -1703,7 +1717,8 @@ private fun HorizontalLevel(value: Float, onValueChange: (Float) -> Unit, modifi
     val thickness by androidx.compose.animation.core.animateDpAsState(if (dragging) 12.dp else 7.dp, label = "levelThickness")
     Box(
         modifier
-            .height(28.dp)
+            .height(A11yTouchTarget)
+            .a11ySlider("Volume", value, onValueChange)
             .pointerInput(Unit) {
                 detectTapGestures { offset -> onChange((offset.x / size.width).coerceIn(0f, 1f)) }
             }
@@ -1763,9 +1778,11 @@ private fun TileGrid(
             Modifier
                 .fillMaxWidth()
                 .height(unit)
+                .defaultMinSize(minHeight = A11yTouchTarget)
                 .clip(RoundedCornerShape(unit / 2))
                 .background(Color.White.copy(alpha = 0.06f))
-                .clickable(onClick = onLongPress),
+                .clickable(onClick = onLongPress)
+                .a11yLabel("Add controls"),
             contentAlignment = Alignment.Center,
         ) {
             Text("Tap + to add controls", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
@@ -1787,6 +1804,19 @@ private fun TileGrid(
                             Modifier
                                 .size(unit)
                                 .graphicsLayer { rotationZ = wobble }
+                                .a11yClickAction(
+                                    label = "${tile.label}, ${if (on) "on" else "off"}${if (editing) ", remove" else ""}",
+                                    action = { if (editing) remove(tile) else click(tile) },
+                                )
+                                .semantics {
+                                    stateDescription = if (on) "On" else "Off"
+                                    if (!editing) {
+                                        this.onLongClick(action = {
+                                            longPress()
+                                            true
+                                        })
+                                    }
+                                }
                                 .pointerInput(editing) {
                                     detectTapGestures(
                                         onLongPress = { if (!editing) longPress() },
@@ -1808,7 +1838,7 @@ private fun TileGrid(
                                 ) {
                                     Icon(
                                         painterResource(R.drawable.ic_cc_minus),
-                                        contentDescription = "Remove ${tile.label}",
+                                        contentDescription = null,
                                         tint = Color(0xFF6C6C70),
                                         modifier = Modifier.size(14.dp),
                                     )
@@ -1841,7 +1871,7 @@ private fun TileFace(tile: CcTile, on: Boolean, size: Dp) {
     Box(styled, contentAlignment = Alignment.Center) {
         Icon(
             painter = painterResource(tile.icon),
-            contentDescription = tile.label,
+            contentDescription = null,
             tint = if (on) (if (onColor == Color.White || onColor == IosYellow) Ink else Color.White) else Color.White,
             modifier = Modifier.size(size * 0.44f),
         )
@@ -1905,7 +1935,9 @@ private fun AddControls(
             fontSize = 15.sp,
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = A11yTouchTarget)
                 .clickable(onClick = onReset)
+                .a11yLabel("Reset controls")
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         )
     }
@@ -1916,7 +1948,9 @@ private fun AddRow(@DrawableRes icon: Int, label: String, adding: Boolean, onCli
     Row(
         Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = A11yTouchTarget)
             .clickable(onClick = onClick)
+            .a11yLabel(if (adding) "Add $label" else "Remove $label")
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

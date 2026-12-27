@@ -102,7 +102,6 @@ internal class SidePill(private val context: Context) {
             x = left
             y = top
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            if (IslandPrefs.hideInScreenshots.value) flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
         if (runCatching { wm.addView(view, params) }.isSuccess) {
             pill = view
