@@ -19,9 +19,18 @@ import kotlinx.coroutines.launch
  * Android's animator duration scale.
  */
 internal object NormalMotion : MotionDurationScale {
-    /** Simple UI uses the platform's immediate-animation behaviour everywhere. */
+    /** Simple UI uses the platform's immediate-animation behaviour for launcher decoration. */
     override val scaleFactor: Float
         get() = if (UiPrefs.simple) 0f else 1f
+}
+
+/**
+ * The system island is functional UI, not launcher decoration. Keep its own
+ * full-speed clock so Simple UI can simplify the launcher without removing the
+ * island's springs, pressed feedback, or swipe tracking.
+ */
+internal object IslandMotionClock : MotionDurationScale {
+    override val scaleFactor: Float = 1f
 }
 
 /**

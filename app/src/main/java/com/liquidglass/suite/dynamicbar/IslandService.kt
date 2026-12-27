@@ -59,7 +59,7 @@ import com.liquidglass.suite.lockscreen.DepthCaptureService
 import com.liquidglass.suite.lockscreen.LockTrigger
 import com.liquidglass.suite.standby.StandByTrigger
 import com.liquidglass.suite.ui.LiquidGlassTheme
-import com.liquidglass.suite.ui.NormalMotion
+import com.liquidglass.suite.ui.IslandMotionClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import kotlinx.coroutines.Job
@@ -909,7 +909,7 @@ class IslandService : Service() {
 
     private fun islandRecomposer(): Recomposer {
         recomposer?.let { return it }
-        val context = AndroidUiDispatcher.CurrentThread + NormalMotion
+        val context = AndroidUiDispatcher.CurrentThread + IslandMotionClock
         val created = Recomposer(context)
         // If the island's composition ever dies (an error in an effect or a tap
         // handler), it would sit there frozen and ignore every touch. Rebuild it.
