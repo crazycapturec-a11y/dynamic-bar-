@@ -999,7 +999,7 @@ fun DynamicIsland(
                                 IslandDragAxis.Horizontal -> {
                                     val distance = swipe.value
                                     if (IslandGestureMath.shouldSwitch(
-                                            distance = distance,
+                                            distancePx = distance,
                                             velocityPxPerSecond = velocity.x,
                                             canSwitch = canSwitchNow,
                                             distanceThresholdPx = 40.dp.toPx(),
