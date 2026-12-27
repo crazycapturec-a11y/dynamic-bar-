@@ -78,13 +78,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.checked
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -655,7 +656,9 @@ fun SetRow(
                     Modifier.semantics {
                         contentDescription = description
                         this.role = role
-                        if (checked != null) this.checked = checked
+                        if (checked != null) {
+                            this.toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                        }
                     }
                 } else {
                     Modifier
@@ -761,7 +764,9 @@ fun ToggleRow(
     tint = tint,
     subtitle = subtitle,
     onClick = { onCheckedChange(!checked) },
-    trailing = { IosSwitch(checked, onCheckedChange, label = title) },
+    // The row is the single switch target. The visual switch must not add a
+    // second clickable semantics node (which TalkBack would focus twice).
+    trailing = { IosSwitch(checked, onCheckedChange, label = title, interactive = false) },
     role = Role.Switch,
     checked = checked,
 )
@@ -786,6 +791,7 @@ fun IosSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     label: String? = null,
+    interactive: Boolean = true,
 ) {
     val position by animateFloatAsState(
         if (checked) 1f else 0f,
@@ -807,17 +813,29 @@ fun IosSwitch(
             .width(52.dp)
             .defaultMinSize(minHeight = A11yTouchTarget)
             .clip(shape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Switch,
-                onClickLabel = label ?: "Toggle",
-            ) { onCheckedChange(!checked) }
-            .semantics {
-                this.checked = checked
-                this.role = Role.Switch
-                if (label != null) contentDescription = label
-            }
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Switch,
+                        onClickLabel = label ?: "Toggle",
+                    ) { onCheckedChange(!checked) }
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (interactive) {
+                    Modifier.semantics {
+                        this.toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                        this.role = Role.Switch
+                        if (label != null) contentDescription = label
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .padding(vertical = (A11yTouchTarget - 31.dp) / 2),
         contentAlignment = Alignment.Center,
     ) {
@@ -957,16 +975,16 @@ fun IosSlider(
                     .height(A11yTouchTarget)
                     .semantics {
                         contentDescription = label
-                        role = Role.Slider
+                        role = Role.ValuePicker
                         progressBarRangeInfo = ProgressBarRangeInfo(
                             currentValue = value.coerceIn(0f, 1f),
                             range = 0f..1f,
                             valueText = valueText,
                         )
-                        setProgress = { next ->
+                        this.setProgress(action = { next ->
                             onValueChange(next.coerceIn(0f, 1f))
                             true
-                        }
+                        })
                     }
                     .pointerInput(Unit) {
                         awaitEachGesture {

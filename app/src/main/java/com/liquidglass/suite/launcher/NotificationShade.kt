@@ -87,6 +87,8 @@ import com.liquidglass.suite.ui.AccessibleTextButton
 import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay

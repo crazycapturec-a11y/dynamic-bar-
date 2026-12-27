@@ -41,10 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.checked
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -351,7 +353,7 @@ fun HomeCustomiseSheet(
                 .clickable(role = Role.Switch, onClickLabel = iphoneLabel) { onIphone(!iphone) }
                 .semantics {
                     contentDescription = iphoneLabel
-                    this.checked = iphone
+                    this.toggleableState = if (iphone) ToggleableState.On else ToggleableState.Off
                     role = Role.Switch
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -389,7 +391,7 @@ fun HomeCustomiseSheet(
                 .clickable(role = Role.Switch, onClickLabel = "Notification badges") { HomePrefs.setBadges(!badges) }
                 .semantics {
                     contentDescription = "Notification badges"
-                    this.checked = badges
+                    this.toggleableState = if (badges) ToggleableState.On else ToggleableState.Off
                     role = Role.Switch
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp),

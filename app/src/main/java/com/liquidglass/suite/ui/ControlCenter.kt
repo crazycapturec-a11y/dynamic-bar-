@@ -1811,10 +1811,10 @@ private fun TileGrid(
                                 .semantics {
                                     stateDescription = if (on) "On" else "Off"
                                     if (!editing) {
-                                        onLongClick = {
+                                        this.onLongClick(action = {
                                             longPress()
                                             true
-                                        }
+                                        })
                                     }
                                 }
                                 .pointerInput(editing) {

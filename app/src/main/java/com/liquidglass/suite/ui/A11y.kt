@@ -1,5 +1,6 @@
 package com.liquidglass.suite.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -127,25 +128,25 @@ fun Modifier.a11yClickAction(
     contentDescription = label
     role = Role.Button
     if (enabled) {
-        onClick = {
+        this.onClick(label = label, action = {
             action()
             true
-        }
+        })
     }
 }
 
 /** TalkBack progress and adjustment actions for a custom drag slider. */
 fun Modifier.a11ySlider(label: String, value: Float, onValueChange: (Float) -> Unit): Modifier = semantics {
     contentDescription = label
-    role = Role.Slider
+    role = Role.ValuePicker
     progressBarRangeInfo = ProgressBarRangeInfo(
         currentValue = value.coerceIn(0f, 1f),
         range = 0f..1f,
     )
-    setProgress = { next ->
+    this.setProgress(action = { next ->
         onValueChange(next.coerceIn(0f, 1f))
         true
-    }
+    })
 }
 
 /** Convenience for a text-only accessible button used by small custom controls. */

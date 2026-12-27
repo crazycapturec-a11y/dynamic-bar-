@@ -183,10 +183,10 @@ private fun TodayWidget(
             )
             .semantics {
                 if (!editing) {
-                    onLongClick = {
+                    this.onLongClick(action = {
                         onLongPress()
                         true
-                    }
+                    })
                 }
             }
             .pointerInput(widget.id, editing) {

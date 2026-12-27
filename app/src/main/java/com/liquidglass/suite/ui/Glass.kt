@@ -60,10 +60,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.checked
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -157,7 +158,13 @@ fun Modifier.liquidGlass(
 
 @Composable
 fun LiquidBackground(modifier: Modifier = Modifier) {
-    val simple = UiPrefs.simple
+    // Do not even start an infinite transition in Simple UI. Keeping the
+    // transition alive while merely freezing its values still wakes the frame
+    // clock on every screen.
+    if (UiPrefs.simple) {
+        LiquidBackgroundCanvas(modifier, 0f, 0f, 0f)
+        return
+    }
     val transition = rememberInfiniteTransition(label = "liquid-background")
     val a by transition.animateFloat(
         0f, 6.28318f,
@@ -174,7 +181,11 @@ fun LiquidBackground(modifier: Modifier = Modifier) {
         infiniteRepeatable(tween(21000, easing = LinearEasing), RepeatMode.Restart),
         label = "c",
     )
+    LiquidBackgroundCanvas(modifier, a, b, c)
+}
 
+@Composable
+private fun LiquidBackgroundCanvas(modifier: Modifier, a: Float, b: Float, c: Float) {
     Canvas(modifier.blur(72.dp)) {
         drawRect(Color(0xFF05070F))
         val w = size.width
@@ -192,13 +203,10 @@ fun LiquidBackground(modifier: Modifier = Modifier) {
             )
         }
 
-        val aa = if (simple) 0f else a
-        val bb = if (simple) 0f else b
-        val cc = if (simple) 0f else c
-        orb(w * (0.22f + 0.09f * cos(aa)), h * (0.20f + 0.05f * sin(aa)), w * 0.80f, Color(0xCC1B57FF))
-        orb(w * (0.88f + 0.07f * sin(bb)), h * (0.12f + 0.04f * cos(bb)), w * 0.66f, Color(0xCC9A44FF))
-        orb(w * (0.52f + 0.10f * cos(cc)), h * (0.74f + 0.05f * sin(cc)), w * 0.92f, Color(0xB012BFA8))
-        orb(w * (0.12f + 0.06f * cos(bb)), h * (0.94f + 0.03f * sin(aa)), w * 0.60f, Color(0xAAFF4E9B))
+        orb(w * (0.22f + 0.09f * cos(a)), h * (0.20f + 0.05f * sin(a)), w * 0.80f, Color(0xCC1B57FF))
+        orb(w * (0.88f + 0.07f * sin(b)), h * (0.12f + 0.04f * cos(b)), w * 0.66f, Color(0xCC9A44FF))
+        orb(w * (0.52f + 0.10f * cos(c)), h * (0.74f + 0.05f * sin(c)), w * 0.92f, Color(0xB012BFA8))
+        orb(w * (0.12f + 0.06f * cos(b)), h * (0.94f + 0.03f * sin(a)), w * 0.60f, Color(0xAAFF4E9B))
     }
 }
 
@@ -344,7 +352,7 @@ fun GlassSwitch(
                 onClickLabel = label,
             ) { onCheckedChange(!checked) }
             .semantics {
-                this.checked = checked
+                this.toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
                 role = Role.Switch
                 contentDescription = label
             }
@@ -450,6 +458,13 @@ fun LiquidSlider(
 
 @Composable
 fun PulsingDot(color: Color, diameter: Dp) {
+    if (UiPrefs.simple) {
+        Canvas(Modifier.size(diameter * 2.2f)) {
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color, radius = size.minDimension * 0.21f, center = centre)
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "pulse")
     val t by transition.animateFloat(
         0f, 1f,

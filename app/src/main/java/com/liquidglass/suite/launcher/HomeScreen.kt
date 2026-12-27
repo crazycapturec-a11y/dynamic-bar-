@@ -1244,15 +1244,15 @@ internal fun AppCell(
             contentDescription = app.label
             role = Role.Button
             if (!editing) {
-                onClick = {
+                this.onClick(action = {
                     onLaunch(app)
                     true
-                }
-                onLongClick = {
+                })
+                this.onLongClick(action = {
                     PressedIcon.rect = bounds
                     onLongPress(app)
                     true
-                }
+                })
             }
         },
     ) {
@@ -1364,14 +1364,14 @@ private fun FolderCell(
             contentDescription = folder.name
             role = Role.Button
             if (!editing) {
-                onClick = {
+                this.onClick(action = {
                     openFolder()
                     true
-                }
-                onLongClick = {
+                })
+                this.onLongClick(action = {
                     onLongPress()
                     true
-                }
+                })
             }
         },
     ) {
