@@ -117,6 +117,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.liquidglass.suite.ui.AppFont
 import com.liquidglass.suite.ui.AccessibleIconButton
+import com.liquidglass.suite.ui.a11yClickAction
 import androidx.compose.runtime.CompositionLocalProvider
 import com.liquidglass.suite.ui.Backdrop
 import com.liquidglass.suite.ui.BackdropArea
@@ -229,16 +230,31 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val dockApps = remember(dockKeys, apps) { dockKeys.mapNotNull { byKey[it] }.take(4) }
 
     // Like iOS, an app in the dock is not on the pages too, and removed apps
-    // live on only in the App Library.
+    // live on only in the App Library. Simple mode keeps every app except the
+    // dock apps, but flattens folders/widgets into a plain app grid.
     val offPages = remember(hidden, dockApps) { hidden + dockApps.map { it.key } }
-    val items = remember(order, apps, folders, widgets, offPages) {
-        HomeGrid.items(order, apps, folders, widgets, offPages)
+    val items = remember(order, apps, folders, widgets, offPages, dockApps, simpleUi) {
+        if (simpleUi) {
+            HomeGrid.simpleItems(order, apps, dockApps.map { it.key }.toSet())
+        } else {
+            HomeGrid.items(order, apps, folders, widgets, offPages)
+        }
     }
     val tokens = remember(items) { items.map { HomeGrid.token(it) } }
     val spots = remember(items) { HomeGrid.pack(items.map { HomeGrid.span(it) }) }
     val pageCount = HomeGrid.pageCount(spots)
-    // Pages: Today View, the Home Screen pages, App Library (like iOS).
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { pageCount + 2 })
+    // Full UI: Today View, Home pages, App Library. Simple UI: Home pages and
+    // a flat App Library only, with no widget or folder browsing to learn.
+    val showToday = !simpleUi
+    val firstHomePage = if (showToday) 1 else 0
+    val pagerPageCount = pageCount + if (showToday) 2 else 1
+    val pagerState = rememberPagerState(initialPage = firstHomePage, pageCount = { pagerPageCount })
+    LaunchedEffect(simpleUi) {
+        val target = firstHomePage.coerceIn(0, pagerPageCount - 1)
+        if (pagerState.currentPage != target || pagerState.currentPage >= pagerPageCount) {
+            pagerState.scrollToPage(target)
+        }
+    }
     val todayWidgets by LayoutStore.today.collectAsState()
     var todayEditing by remember { mutableStateOf(false) }
     var galleryForToday by remember { mutableStateOf(false) }
@@ -335,7 +351,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         val nothingOpen = panel == HomePanel.None && !editing && !todayEditing && menuApp == null &&
             !searching && openFolder == null
         // iOS: Home on an empty home screen goes back to the first page.
-        if (nothingOpen && pagerState.currentPage != 1) pagerState.animateScrollToPage(1)
+        val homePage = if (simpleUi) 0 else 1
+        if (nothingOpen && pagerState.currentPage != homePage) pagerState.animateScrollToPage(homePage)
         todayEditing = false
         panel = HomePanel.None
         editing = false
@@ -518,8 +535,8 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
                 ),
             ) { index ->
-                val page = index - 1
-                if (index == 0) {
+                val page = index - if (showToday) 1 else 0
+                if (showToday && index == 0) {
                     TodayView(
                         widgets = todayWidgets,
                         data = widgetData,
@@ -624,36 +641,45 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             // iOS 26: the Search pill above the dock turns into page dots while
             // the pages move (and in jiggle mode). Today View and App Library
             // show neither.
-            val onHomePages = pagerState.currentPage in 1..pageCount
-            val showDots = pagerState.isScrollInProgress || editing
+            val onHomePages = pagerState.currentPage in firstHomePage..(firstHomePage + pageCount - 1)
+            val showDots = !simpleUi && (pagerState.isScrollInProgress || editing)
             val dotsLevel by animateFloatAsState(if (showDots) 1f else 0f, tween(180), label = "dotsLevel")
             // Follows the finger: fully shown on Home Screen pages, gone on Today View and App Library.
-            val bottomLevel by remember(pageCount) {
+            val bottomLevel by remember(pageCount, simpleUi) {
                 derivedStateOf {
-                    val pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                    when {
-                        pageOffset < 1f -> pageOffset.coerceIn(0f, 1f)
-                        pageOffset > pageCount -> (pageCount + 1 - pageOffset).coerceIn(0f, 1f)
-                        else -> 1f
+                    if (simpleUi) {
+                        1f
+                    } else {
+                        val pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        when {
+                            pageOffset < 1f -> pageOffset.coerceIn(0f, 1f)
+                            pageOffset > pageCount -> (pageCount + 1 - pageOffset).coerceIn(0f, 1f)
+                            else -> 1f
+                        }
                     }
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .graphicsLayer { alpha = bottomLevel },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (dotsLevel < 0.99f) {
-                    Box(Modifier.graphicsLayer { alpha = 1f - dotsLevel; scaleX = 1f - 0.2f * dotsLevel }) {
-                        SearchPill { if (onHomePages) openSearch() }
+            if (!simpleUi) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .graphicsLayer { alpha = bottomLevel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (dotsLevel < 0.99f) {
+                        Box(Modifier.graphicsLayer { alpha = 1f - dotsLevel; scaleX = 1f - 0.2f * dotsLevel }) {
+                            SearchPill { if (onHomePages) openSearch() }
+                        }
                     }
-                }
-                // iOS hides the dots when there is only one Home Screen page.
-                if (dotsLevel > 0.01f && pageCount > 1) {
-                    Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
-                        PageDots(page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1), count = pageCount)
+                    // iOS hides the dots when there is only one Home Screen page.
+                    if (dotsLevel > 0.01f && pageCount > 1) {
+                        Box(Modifier.graphicsLayer { alpha = dotsLevel }) {
+                            PageDots(
+                                page = (pagerState.currentPage - firstHomePage).coerceIn(0, pageCount - 1),
+                                count = pageCount,
+                            )
+                        }
                     }
                 }
             }
@@ -771,7 +797,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     if (galleryForToday) {
                         LayoutStore.addTodayWidget(kind, size)
                     } else {
-                        val page = (pagerState.currentPage - 1).coerceIn(0, pageCount - 1)
+                        val page = (pagerState.currentPage - firstHomePage).coerceIn(0, pageCount - 1)
                         val index = spots.indexOfFirst { it.page == page }.takeIf { it >= 0 } ?: tokens.size
                         LayoutStore.addWidget(kind, size, tokens, index)
                     }
@@ -1141,6 +1167,19 @@ private fun WidgetCell(
             .fillMaxSize()
             .padding(horizontal = 10.dp)
             .padding(top = 6.dp, bottom = 2.dp)
+            .a11yClickAction(
+                label = "${widget.kind.title} widget",
+                enabled = !editing,
+                action = onClick,
+            )
+            .semantics {
+                if (!editing) {
+                    this.onLongClick(action = {
+                        onLongPress()
+                        true
+                    })
+                }
+            }
             .pointerInput(widget.id) {
                 detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
             }

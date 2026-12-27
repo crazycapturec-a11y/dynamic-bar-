@@ -584,7 +584,7 @@ private fun MainPage(
                 title = "Simple UI",
                 checked = simpleUi,
                 onCheckedChange = { UiPrefs.setSimple(it) },
-                subtitle = "Fewer animations and decorative effects",
+                subtitle = "Simple Launcher, fewer animations and decorative effects",
                 icon = R.drawable.ic_set_tune,
                 tint = SetUi.Teal,
             )
@@ -1869,6 +1869,13 @@ private fun LauncherHomeTab() {
         onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } },
     )
     Footnote("Make Lidox your home app so the Home button opens it.")
+    RowGap()
+    SetRow(
+        "Accessibility & TalkBack",
+        subtitle = "Open Android Accessibility to enable TalkBack. Lidox labels controls and keeps 48dp touch targets.",
+        action = "Open",
+        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+    )
 
     SectionHeader("Status bar")
     val hideStatusBar by HomePrefs.hideStatusBar.collectAsState()

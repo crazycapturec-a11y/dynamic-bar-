@@ -65,6 +65,21 @@ class HomeGridTest {
     }
 
     @Test
+    fun `simple grid keeps folder apps but removes widgets and dock duplicates`() {
+        val apps = listOf(app("a"), app("b"), app("c"), app("d"))
+        val folder = Folder("f1", "Games", listOf("b/Main"))
+        val widget = HomeWidget("w1", WidgetKind.Clock, WidgetSize.Small)
+        val items = HomeGrid.items(emptyList(), apps, listOf(folder), listOf(widget))
+        assertTrue(items.any { it is HomeItem.WidgetItem || it is HomeItem.FolderItem })
+
+        val simple = HomeGrid.simpleItems(emptyList(), apps, setOf("d/Main"))
+        assertEquals(
+            listOf("app:a/Main", "app:b/Main", "app:c/Main"),
+            simple.map { HomeGrid.token(it) },
+        )
+    }
+
+    @Test
     fun `move before and after`() {
         val order = listOf("a", "b", "c", "d")
         assertEquals(listOf("b", "c", "a", "d"), HomeGrid.move(order, "a", "d"))

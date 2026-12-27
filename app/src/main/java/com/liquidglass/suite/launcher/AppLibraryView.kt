@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.AppFont
 import com.liquidglass.suite.ui.AccessibleTextButton
+import com.liquidglass.suite.ui.UiPrefs
 import com.liquidglass.suite.ui.a11yLabel
 import com.liquidglass.suite.ui.glass
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,7 @@ internal fun AppLibraryView(
     onLongPress: (AppEntry) -> Unit,
 ) {
     val context = LocalContext.current
+    val simpleUi = UiPrefs.simple
     val launches by HomePrefs.launches.collectAsState()
     var info by remember { mutableStateOf<Map<String, LibraryInfo>>(emptyMap()) }
     LaunchedEffect(apps) {
@@ -103,9 +105,17 @@ internal fun AppLibraryView(
     var openFolder by remember { mutableStateOf<LibraryFolder?>(null) }
     BackHandler(enabled = openFolder != null) { openFolder = null }
     BackHandler(enabled = searching && openFolder == null) { searching = false }
+    LaunchedEffect(simpleUi) {
+        if (simpleUi) {
+            searching = false
+            openFolder = null
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
-        if (searching) {
+        if (simpleUi) {
+            LibrarySearch(apps, style, onLaunch, onLongPress, onCancel = {}, simple = true)
+        } else if (searching) {
             LibrarySearch(apps, style, onLaunch, onLongPress, onCancel = { searching = false })
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -437,13 +447,16 @@ private fun LibrarySearch(
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
     onCancel: () -> Unit,
+    simple: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        runCatching { focus.requestFocus() }
-        keyboard?.show()
+    LaunchedEffect(simple) {
+        if (!simple) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
     val shown = remember(apps, query) {
         val q = query.trim().lowercase()
@@ -459,8 +472,8 @@ private fun LibrarySearch(
             Row(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .glass(corner = 20.dp, tint = Color.White.copy(alpha = 0.12f))
+                    .height(48.dp)
+                    .glass(corner = 24.dp, tint = Color.White.copy(alpha = 0.12f))
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -479,19 +492,21 @@ private fun LibrarySearch(
                     )
                 }
             }
-            Text(
-                "Cancel",
-                color = Color.White,
-                fontSize = 16.sp,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .padding(start = 12.dp)
-                    .clickable(role = Role.Button, onClickLabel = "Cancel") {
-                        keyboard?.hide()
-                        onCancel()
-                    }
-                    .a11yLabel("Cancel"),
-            )
+            if (!simple) {
+                Text(
+                    "Cancel",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(start = 12.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Cancel") {
+                            keyboard?.hide()
+                            onCancel()
+                        }
+                        .a11yLabel("Cancel"),
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         LazyColumn(Modifier.fillMaxSize()) {

@@ -65,7 +65,7 @@ internal object NoticeLayout {
         val spacing = if (controls > 0) 8 else 0
         // 22dp vertical padding; 48dp is the minimum header/open-button height.
         return (22 + textHeight(title, body, groupedLines, behind, charsPerLine) + spacing + controls)
-            .coerceIn(112, 320)
+            .coerceAtLeast(112)
     }
 
     /** Height of the automatic CardAlert preview (quick actions are hidden). */
@@ -75,5 +75,5 @@ internal object NoticeLayout {
         groupedLines: List<String>,
         behind: Int,
         charsPerLine: Int = 24,
-    ): Int = (22 + textHeight(title, body, groupedLines, behind, charsPerLine)).coerceIn(104, 240)
+    ): Int = (22 + textHeight(title, body, groupedLines, behind, charsPerLine)).coerceAtLeast(104)
 }

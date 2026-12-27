@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -160,6 +161,15 @@ private data class BodyState(
     val height: Dp,
     /** The Face ID square's state while [presentation] is [Presentation.Auth]. */
     val auth: AuthState? = null,
+)
+
+/** Identifies one notification layout so an old measurement cannot resize a new card. */
+private data class NoticeMeasureKey(
+    val content: IslandContent.Notice,
+    val presentation: Presentation,
+    val replyOpen: Boolean,
+    val width: Dp,
+    val actions: List<NoticeAction>,
 )
 
 /** Same key = same body, updated in place; a new key = blur / scale transition. */
@@ -500,9 +510,27 @@ fun DynamicIsland(
     val noticeActions = remember(notice?.key) {
         NotificationRelay.actionsFor(notice?.key).take(2)
     }
+    // Text wrapping and font scaling are known only after Compose lays the card
+    // out. Keep the estimate as the first frame, then use the measured height
+    // whenever it is larger so no notification text or action is clipped.
+    val noticeMeasureKey = (content as? IslandContent.Notice)?.let { noticeContent ->
+        if (presentation == Presentation.Expanded || presentation == Presentation.CardAlert) {
+            NoticeMeasureKey(noticeContent, presentation, noticeReplyOpen, openWidth, noticeActions)
+        } else {
+            null
+        }
+    }
+    var measuredNoticeHeight by remember { mutableStateOf<Pair<NoticeMeasureKey, Dp>?>(null) }
+    val currentNoticeHeight = noticeMeasureKey?.let { key ->
+        measuredNoticeHeight?.takeIf { it.first == key }?.second
+    }
+    fun fittedNoticeHeight(estimated: Dp): Dp =
+        if (content is IslandContent.Notice) maxOf(estimated, currentNoticeHeight ?: 0.dp) else estimated
     val wantedHeight = if (idleHidden) HiddenSize else when (presentation) {
-        Presentation.Expanded -> expandedHeight(content, noticeActions.isNotEmpty(), noticeReplyOpen, openWidth)
-        Presentation.CardAlert -> alertCardHeight(content, openWidth)
+        Presentation.Expanded -> fittedNoticeHeight(
+            expandedHeight(content, noticeActions.isNotEmpty(), noticeReplyOpen, openWidth),
+        )
+        Presentation.CardAlert -> fittedNoticeHeight(alertCardHeight(content, openWidth))
         Presentation.WideAlert -> WideHeight
         Presentation.FaceId -> RestingHeight
         Presentation.Auth -> AuthSize
@@ -993,6 +1021,9 @@ fun DynamicIsland(
             IslandBodies(
                 target = BodyState(presentation, content, badge, targetWidth, targetHeight, authView),
                 blurOn = blurOn,
+                onNoticeHeightChange = { height ->
+                    noticeMeasureKey?.let { key -> measuredNoticeHeight = key to height }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) { state, emerge ->
                 Body(
@@ -1023,6 +1054,7 @@ fun DynamicIsland(
 private fun IslandBodies(
     target: BodyState,
     blurOn: Boolean,
+    onNoticeHeightChange: (Dp) -> Unit = {},
     modifier: Modifier = Modifier,
     body: @Composable (BodyState, emerge: Float) -> Unit,
 ) {
@@ -1051,6 +1083,7 @@ private fun IslandBodies(
                     grows = grows,
                     blurOn = blurOn,
                     onGone = { leaving = null },
+                    onNoticeHeightChange = onNoticeHeightChange,
                     body = body,
                 )
             }
@@ -1061,6 +1094,7 @@ private fun IslandBodies(
                 entering = true,
                 grows = grows,
                 blurOn = blurOn,
+                onNoticeHeightChange = onNoticeHeightChange,
                 body = body,
             )
         }
@@ -1075,8 +1109,12 @@ private fun IslandBodyLayer(
     grows: Boolean,
     blurOn: Boolean,
     onGone: () -> Unit = {},
+    onNoticeHeightChange: (Dp) -> Unit = {},
     body: @Composable (BodyState, emerge: Float) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val measureNotice = entering && state.content is IslandContent.Notice &&
+        (state.presentation == Presentation.Expanded || state.presentation == Presentation.CardAlert)
     val alpha = remember { FrameAnimatable(if (entering) 0f else 1f) }
     val scale = remember {
         FrameAnimatable(if (!entering) 1f else if (grows) 0.86f else 1.08f)
@@ -1106,10 +1144,33 @@ private fun IslandBodyLayer(
         }
     }
     val radius = if (blurOn && renderEffectSupported) blur.value.coerceAtLeast(0f) else 0f
+    val bodySize = if (measureNotice) {
+        Modifier
+            .layout { measurable, _ ->
+                // Measure at the real card width with unlimited height. The
+                // parent can then grow to this value instead of cutting off
+                // wrapped text or the accessible action row.
+                val widthPx = state.width.toPx().roundToInt()
+                val placeable = measurable.measure(
+                    Constraints(
+                        minWidth = widthPx,
+                        maxWidth = widthPx,
+                        minHeight = 0,
+                        maxHeight = Constraints.Infinity,
+                    ),
+                )
+                val heightPx = placeable.height.coerceAtLeast(1)
+                layout(widthPx, heightPx) { placeable.place(0, 0) }
+            }
+            .onGloballyPositioned { coordinates ->
+                onNoticeHeightChange(with(density) { coordinates.size.height.toDp() })
+            }
+    } else {
+        Modifier.requiredSize(state.width, state.height)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier
-                .requiredSize(state.width, state.height)
+            bodySize
                 .graphicsLayer {
                     this.alpha = alpha.value.coerceIn(0f, 1f)
                     scaleX = scale.value
@@ -2487,7 +2548,8 @@ private fun ExpandedNotice(
 
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .wrapContentHeight()
             .padding(start = CardSide - 4.dp, end = CardSide - 6.dp, top = 12.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.Top,
     ) {
