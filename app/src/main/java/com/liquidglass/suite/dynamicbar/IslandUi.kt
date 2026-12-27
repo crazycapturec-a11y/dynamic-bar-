@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -13,7 +12,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -102,6 +101,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.liquidglass.suite.ui.TabularDigits
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -319,7 +320,8 @@ fun DynamicIsland(
         else -> LockBadge.None
     }
 
-    var expanded by remember { mutableStateOf(false) }
+    val expandedState = remember { mutableStateOf(false) }
+    var expanded by expandedState
     var noticeReplyOpen by remember { mutableStateOf(false) }
     LaunchedEffect(content::class) { expanded = false }
     LaunchedEffect(collapseKey) { expanded = false }
@@ -656,7 +658,9 @@ fun DynamicIsland(
         if (pressed && expandable) 1f else 0f,
         islandSpring(0.55f, 700f),
     )
-    val pull = remember { Animatable(0f) }
+    // Gesture offsets use the same raw frame clock as the island springs. In
+    // particular, Simple UI must not turn a drag into a jump to its end value.
+    val pull = rememberFrameAnimatable(0f)
     val stretch = rubberBand(with(density) { pull.value.toDp() }, 26.dp)
 
     // iOS 27 Liquid Glass: the open card turns see-through (Settings →
@@ -682,10 +686,15 @@ fun DynamicIsland(
     val glowClock = rememberFrameMillis(active = cardGlowLevel > 0.001f)
 
     // Swipe the island sideways to bring the next activity in (iPhone).
-    val swipe = remember { Animatable(0f) }
+    val swipe = rememberFrameAnimatable(0f)
+    val gestureSettle = remember { mutableStateOf<Job?>(null) }
     val canSwitch = (secondary != null || tertiary != null) &&
         (presentation == Presentation.Compact || presentation == Presentation.Expanded)
     val canSwitchNow by rememberUpdatedState(canSwitch)
+    // Gesture callbacks outlive a recomposition (timers and notifications update
+    // often), so read the current content and action rather than a stale capture.
+    val contentNow by rememberUpdatedState(content)
+    val actionNow by rememberUpdatedState(onAction)
     // Pull down: "Search or Ask" (iOS 27) or Control Centre (Settings → Dynamic Island).
     val pullAction by IslandPrefs.pullAction.collectAsState()
     val pullNow by rememberUpdatedState(pullAction)
@@ -748,9 +757,28 @@ fun DynamicIsland(
     LaunchedEffect(windowWidthPx, touchHeightPx) { onTouchArea(windowWidthPx, touchHeightPx) }
 
     fun setExpanded(value: Boolean) {
-        if (value == expanded) return
-        expanded = value
+        if (value == expandedState.value) return
+        expandedState.value = value
         if (value) IslandHaptics.expand(hapticView) else IslandHaptics.collapse(hapticView)
+    }
+
+    fun cancelGestureSettle() {
+        gestureSettle.value?.cancel()
+        gestureSettle.value = null
+    }
+
+    /** Spring both axes home together; a new drag cancels this instead of fighting it. */
+    fun settleGesture() {
+        cancelGestureSettle()
+        val spec = islandSpring(0.72f, 420f)
+        gestureSettle.value = scope.launch {
+            launch { pull.springTo(0f, spec.damping, spec.stiffness, rest = 0.5f, restVelocity = 20f) }
+            launch { swipe.springTo(0f, spec.damping, spec.stiffness, rest = 0.5f, restVelocity = 20f) }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { gestureSettle.value?.cancel() }
     }
 
     Box(
@@ -849,11 +877,10 @@ fun DynamicIsland(
             Modifier
                 // Below resting height (shrinking into the camera) it stays centred on the camera.
                 .offset(y = ((RestingHeight - boxHeight) / 2).coerceAtLeast(0.dp))
-                // Follows a sideways swipe a little, like it is being pushed.
+                // Follow the finger directly, then add resistance instead of
+                // showing only 30% of the drag and snapping back abruptly.
                 .graphicsLayer {
-                    val limit = 14.dp.toPx()
-                    val v = swipe.value * 0.3f
-                    translationX = v.coerceIn(-limit, limit)
+                    translationX = IslandGestureMath.rubberBand(swipe.value, 32.dp.toPx())
                 }
                 .width(boxWidth)
                 .height(boxHeight)
@@ -940,62 +967,113 @@ fun DynamicIsland(
                         }
                     },
                 )
-                // Pull the island down: Control Centre or Search (the tap already
-                // opens the card). Push it up: fold the card away.
+                // One drag recognizer owns the gesture. Separate horizontal and
+                // vertical detectors compete for the same pointer, which made
+                // the island feel as if it was not following the finger.
                 .pointerInput(Unit) {
-                    val settle = { scope.launch { pull.animateTo(0f, spring(0.5f, 380f)) } }
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            val p = pull.value
-                            if (p > 34.dp.toPx()) {
-                                setExpanded(false)
-                                IslandHaptics.select(hapticView)
-                                // On a notice card, pulling down opens the app it is from.
-                                if (content is IslandContent.Notice) {
-                                    onAction(IslandAction.OpenSource)
-                                } else {
-                                    onAction(
-                                        if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch
-                                        else IslandAction.OpenControlCenter
-                                    )
-                                }
-                            }
-                            if (p < -22.dp.toPx()) {
-                                setExpanded(false)
-                                // Swiping a notice up closes the card and clears that
-                                // notification from the phone, like the shade.
-                                if (content is IslandContent.Notice) {
-                                    IslandHaptics.select(hapticView)
-                                    onAction(IslandAction.DismissNoticeEverywhere)
-                                }
-                            }
-                            settle()
-                        },
-                        onDragCancel = { settle() },
-                    ) { change, amount ->
-                        change.consume()
-                        scope.launch { pull.snapTo(pull.value + amount) }
+                    val tracker = VelocityTracker()
+                    var axis: IslandDragAxis? = null
+                    var totalX = 0f
+                    var totalY = 0f
+                    var startX = swipe.value
+                    var startY = pull.value
+
+                    fun beginDrag() {
+                        cancelGestureSettle()
+                        tracker.resetTracking()
+                        axis = null
+                        totalX = 0f
+                        totalY = 0f
+                        startX = swipe.value
+                        startY = pull.value
+                        // Stop the previous spring without jumping its value.
+                        swipe.snapTo(startX)
+                        pull.snapTo(startY)
                     }
-                }
-                // Swipe left: the next activity (right bubble); right: the previous one.
-                .pointerInput(Unit) {
-                    var dx = 0f
-                    val settle = { scope.launch { swipe.animateTo(0f, spring(0.6f, 420f)) } }
-                    detectHorizontalDragGestures(
-                        onDragStart = { dx = 0f },
+
+                    detectDragGestures(
+                        onDragStart = { beginDrag() },
                         onDragEnd = {
-                            if (canSwitchNow && abs(dx) > 40.dp.toPx()) {
-                                IslandHaptics.select(hapticView)
-                                onAction(if (dx < 0f) IslandAction.SwitchNext else IslandAction.SwitchPrevious)
+                            val velocity = tracker.calculateVelocity()
+                            when (axis) {
+                                IslandDragAxis.Horizontal -> {
+                                    val distance = swipe.value
+                                    if (IslandGestureMath.shouldSwitch(
+                                            distancePx = distance,
+                                            velocityPxPerSecond = velocity.x,
+                                            canSwitch = canSwitchNow,
+                                            distanceThresholdPx = 40.dp.toPx(),
+                                            flingDistancePx = 12.dp.toPx(),
+                                            flingVelocityPxPerSecond = 1_000f,
+                                        )
+                                    ) {
+                                        IslandHaptics.select(hapticView)
+                                        // A short fast fling follows its velocity;
+                                        // a long drag follows the finger direction.
+                                        val direction = if (abs(distance) > 1f) distance else velocity.x
+                                        actionNow(
+                                            if (direction < 0f) IslandAction.SwitchNext
+                                            else IslandAction.SwitchPrevious
+                                        )
+                                    }
+                                }
+                                IslandDragAxis.Vertical -> {
+                                    when (IslandGestureMath.verticalGesture(
+                                        distancePx = pull.value,
+                                        velocityPxPerSecond = velocity.y,
+                                        downDistancePx = 34.dp.toPx(),
+                                        upDistancePx = 22.dp.toPx(),
+                                        flingDistancePx = 10.dp.toPx(),
+                                        flingVelocityPxPerSecond = 1_000f,
+                                    )) {
+                                        IslandVerticalGesture.PullDown -> {
+                                            setExpanded(false)
+                                            IslandHaptics.select(hapticView)
+                                            // On a notice card, pulling down opens
+                                            // the app it is from.
+                                            if (contentNow is IslandContent.Notice) {
+                                                actionNow(IslandAction.OpenSource)
+                                            } else {
+                                                actionNow(
+                                                    if (pullNow == PullAction.SEARCH) IslandAction.OpenSearch
+                                                    else IslandAction.OpenControlCenter
+                                                )
+                                            }
+                                        }
+                                        IslandVerticalGesture.PushUp -> {
+                                            setExpanded(false)
+                                            // Swiping a notice up closes the card and
+                                            // clears that notification like the shade.
+                                            if (contentNow is IslandContent.Notice) {
+                                                IslandHaptics.select(hapticView)
+                                                actionNow(IslandAction.DismissNoticeEverywhere)
+                                            }
+                                        }
+                                        IslandVerticalGesture.None -> Unit
+                                    }
+                                }
+                                null -> Unit
                             }
-                            settle()
+                            settleGesture()
                         },
-                        onDragCancel = { settle() },
+                        onDragCancel = { settleGesture() },
                     ) { change, amount ->
-                        if (canSwitchNow) {
-                            change.consume()
-                            dx += amount
-                            scope.launch { swipe.snapTo(dx) }
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        totalX += amount.x
+                        totalY += amount.y
+                        if (axis == null) {
+                            axis = IslandGestureMath.axis(totalX, totalY, 8.dp.toPx())
+                        }
+                        when (axis) {
+                            IslandDragAxis.Horizontal -> {
+                                change.consume()
+                                swipe.snapTo(startX + totalX)
+                            }
+                            IslandDragAxis.Vertical -> {
+                                change.consume()
+                                pull.snapTo(startY + totalY)
+                            }
+                            null -> Unit
                         }
                     }
                 }

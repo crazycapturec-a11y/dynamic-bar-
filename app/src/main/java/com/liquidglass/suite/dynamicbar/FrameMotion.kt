@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import com.liquidglass.suite.ui.UiPrefs
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -25,9 +24,11 @@ import kotlin.math.sqrt
  * value in a single frame, so the island snapped open instead of springing and
  * motion blur never got a frame to show.
  *
- * [withFrameNanos] is not scaled by that setting, so anything moved with this
- * class keeps its motion whatever the phone's animation setting says. The
- * island's size and its body transitions run on it.
+ * Frame callbacks provide the schedule, while timing reads `System.nanoTime()`
+ * directly: a `MotionDurationScale` can scale the timestamp supplied to the
+ * callback. Anything moved with this class therefore keeps its motion whatever
+ * the phone's animation setting says. The island's size and body transitions
+ * run on it.
  */
 internal class FrameAnimatable(initial: Float) {
 
@@ -63,14 +64,15 @@ internal class FrameAnimatable(initial: Float) {
         easing: Easing = FastOutSlowInEasing,
     ) {
         val start = value
-        if (UiPrefs.simple || durationMs <= 0 || start == target) {
+        if (durationMs <= 0 || start == target) {
             snapTo(target)
             return
         }
-        val startNanos = withFrameNanos { it }
+        val startNanos = System.nanoTime()
         while (true) {
             var done = false
-            withFrameNanos { now ->
+            withFrameNanos {
+                val now = System.nanoTime()
                 val t = ((now - startNanos) / 1_000_000f / durationMs).coerceIn(0f, 1f)
                 value = start + (target - start) * easing.transform(t)
                 done = t >= 1f
@@ -95,14 +97,13 @@ internal class FrameAnimatable(initial: Float) {
         rest: Float = 0.3f,
         restVelocity: Float = 6f,
     ) {
-        if (UiPrefs.simple) {
-            snapTo(target)
-            return
-        }
         var last = 0L
         while (true) {
             var done = false
-            withFrameNanos { now ->
+            withFrameNanos {
+                // Use the real monotonic clock, not the callback timestamp:
+                // MotionDurationScale can scale that timestamp to zero.
+                val now = System.nanoTime()
                 // Clamp dt so a dropped frame or a wake-up cannot explode the spring.
                 val dt = if (last == 0L) {
                     1f / 60f

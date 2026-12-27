@@ -3,6 +3,12 @@
 Each `## <version>` section becomes the GitHub release notes when that
 `versionName` reaches `main`.
 
+## 1.80
+
+- **iOS-like island motion:** Fixed Simple UI skipping the island's spring animations; essential island motion now runs independently of launcher simplification.
+- **Fluid island gestures:** Swipes and pulls follow the finger directly, lock to one axis, recognize flings, and settle with a spring.
+- Added gesture regression tests.
+
 ## 1.79
 
 - **Simpler Lidox Hub:** Simple UI now uses a plain app grid and a flat searchable App Library, with fewer decorative animations.
